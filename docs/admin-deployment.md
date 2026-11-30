@@ -121,3 +121,27 @@ HSRULE_BOOTSTRAP_TEST_DSN='<private disposable test DSN>' \
 ```
 
 초기화 회귀 점검은 비어 있는 env의 거부, 특수문자 비밀번호의 안전한 생성, 두 번째 실행 시 비밀번호 유지, 앱 역할의 행 접근과 스키마 생성 금지를 실제 PostgreSQL에서 검증한다.
+
+## 2026-11-30 공개 배포 기록
+
+공개 호스트 **https://hs.officeworkkit.com**를 Oracle Cloud의 전용 `hsrule-admin` Compose 프로젝트에 연결했다. [관리자 로그인](https://hs.officeworkkit.com/login-page?next=upload)에서 로그인하면 [문서 관리](https://hs.officeworkkit.com/upload)를 사용한다. 계정 비밀번호·JWT·DB 연결 문자열·Tunnel 토큰은 이 문서나 이슈에 기록하지 않고 소유자 전용 파일로 전달한다.
+
+| 항목 | 배포 기준 |
+|---|---|
+| 런타임 빌드 소스 | `65123805569e15a50a8edb831df9482e9beaf425` ([PR #98](https://github.com/soil0119/HS-RULE/pull/98), `develop` 대상) |
+| 서버 릴리스 | `/home/ubuntu/hs-rule/releases/20261130-admin-01` |
+| API·web 이미지 | `hsrule-api:65123805569e`, `hsrule-web:65123805569e` |
+| Tunnel | `hs-rule`, `03f745d9-5636-4019-9c8a-505c3aa50a42`; `hs.officeworkkit.com` → `http://web:8080` |
+| 복구 경로 | 이전 릴리스·이미지 `443611695513`와 private env 백업 보존. 기존 정적 Worker `https://hs-rule.soil0119.workers.dev/` 유지 |
+
+런타임 소스의 최신 푸터 아이콘을 빌드·Docker·Nginx 허용 목록에 포함했고, QA의 관리자 라벨 공백과 대화 영역 이미지 검사를 갱신했다. 실제 이미지 ID와 소스 파일 수는 서버 릴리스의 `release.json`에 기록했다. 이후 이 문서만 변경하는 커밋은 위 런타임 빌드 소스와 구분한다. 기존 Worker에서는 해당 custom domain만 분리했으며, 기존 포트폴리오·Caddy·다른 도메인은 변경하지 않았다.
+
+| 검증 구간 | 확인 결과 |
+|---|---|
+| UI·패키징 | UI 회귀 633개, 공개 파일 13개와 해시, 로컬 Nginx HTTP 19항목 통과 |
+| 내부 서버 | 33항목 통과. 실제 인증·비공개 PDF CRUD·Range/해시 및 DB·API 재생성 후 원문 보존 확인 |
+| 공개 HTTPS | 30항목 통과. 실제 로그인 성공/실패·미인증 차단·비공개 PDF CRUD/Range/해시 확인; 시험 문서는 삭제 |
+| 실제 브라우저 | 관리자 자격증명으로 로그인한 뒤 문서 관리 진입·인증된 목록·새로고침 후 로그인 유지 확인 |
+| 공개 자산·경계 | HTTPS 19개 경로/자산이 로컬 빌드와 일치하고 비공개 파일 404. HTTP→HTTPS 및 HTTPS 재전환 없음 확인 |
+
+`/health/live`는 200, 미인증 `/uploaded-rules`는 401이다. 이 배포는 **관리자·문서 API 연결**까지이며, 공식 수집 데이터의 RAG 주입·모델 답변은 아직 연결하지 않았다. `/rules`는 빈 목록, `/health`와 `/query`는 503이며 설정 저장도 비활성 상태다. 실제 RAG/출처 계약은 #20/#66/#67, 종단 통합은 #32, 관리자 설정 저장은 #75에서 이어간다. 전체 UI 번역·PC/모바일 한영 검증은 #13/#14에 남긴다. `main`·보호 규칙과 사용자 최종 머지 절차는 유지한다.
