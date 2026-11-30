@@ -335,9 +335,29 @@ def parse_content(html: str, expected_title: str) -> dict:
     if not out.articles:
         raise PageError("shell", "조문·부칙이 하나도 없는 본문")
     text = out.text
+    warnings.extend(_disambiguate_labels(out.articles))
     warnings.extend(boundary_warnings(text, out.articles))
     return {"title": title, "text": text, "articles": out.articles, "attachments": attachments,
             "history_notes": history_notes, "warnings": warnings}
+
+
+def _disambiguate_labels(articles: list[dict]) -> list[str]:
+    """한 개정 안에서 라벨은 유일해야 한다(원천 DB 키 (regulation_id, label), #18).
+    사이트 원문에 같은 조 번호가 두 번 나오면(2026-11-30 전체 수집: SEQ 82 '제8조(평가항목)'·'제8조(삭제)',
+    85·319의 제9조) 두 번째부터 '#2', '#3'을 붙이고 경고한다. 이미 쓰인 라벨과도 겹치지 않게 한다."""
+    warnings, seen, used = [], {}, {article["label"] for article in articles}
+    for article in articles:
+        label = article["label"]
+        seen[label] = seen.get(label, 0) + 1
+        if seen[label] == 1:
+            continue
+        number = seen[label]
+        while f"{label}#{number}" in used:
+            number += 1
+        article["label"] = f"{label}#{number}"
+        used.add(article["label"])
+        warnings.append(f"같은 조 번호가 다시 나옴: {article['heading']!r} → 라벨 {article['label']}")
+    return warnings
 
 
 def boundary_warnings(text: str, articles: list[dict]) -> list[str]:

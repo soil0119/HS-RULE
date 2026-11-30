@@ -68,6 +68,18 @@ class CatalogTests(unittest.TestCase):
         self.assertTrue(same_title("학 사 운 영 규 정", "학사운영규정(舊 학사운영내규)"))
         self.assertTrue(same_title("기 자 재 관 리 규 정", "기자재관리규정"))
         self.assertFalse(same_title("학교법인 한성학원 정관", "한성대학교 학칙"))
+        # 2026-11-30 전체 수집에서 나온 실제 쌍: 가운뎃점 종류·'.'·띄어쓰기만 다르다.
+        for listed, shown in [("연구·사업용공간 사용에 관한 규정", "연구ㆍ사업용 공간사용에 관한 규정"),
+                              ("공유‧협력사업 지원에 관한 규정", "공유ㆍ협력사업 지원에 관한 규정"),
+                              ("AI.SW교육단규정", "AIㆍSW교육단규정"),
+                              ("교원 국내·외 파견 및 연구년제에 관한 규정", "교원 국내외파견 및 연구년제에 관한 규정"),
+                              ("고시반 운영관리 시행세칙", "고시반 운영ㆍ관리 시행세칙")]:
+            self.assertTrue(same_title(listed, shown), listed)
+        # 실제로 이름이 다른 쌍은 계속 거부한다.
+        for listed, shown in [("산학협력단 부설 연구원 설립 및 운영에 관한 규정", "산학협력단 부설 연구기관 설립 및 운영에 관한 규정"),
+                              ("한성대학교 특화산업 기업협업센터 규정", "한성대학교 특화산업 기업협업센터(ICC) 규정"),
+                              ("대학일자리플러스센터 거점형 특화프로그램 운영 시행세칙", "대학일자리플러스센터")]:
+            self.assertFalse(same_title(listed, shown), listed)
         self.assertFalse(same_title("", ""))
 
     def test_error_redirect_is_not_an_empty_catalog(self):
@@ -240,6 +252,16 @@ class ContentParserTests(unittest.TestCase):
                          ["제1조", "제3조", "제5조의4", "제9조", "제17조"])
         self.assertEqual(len(result["warnings"]), 1)
         self.assertIn("청커에서 조항 시작으로 인식", result["warnings"][0])
+
+    def test_repeated_article_number_gets_a_distinct_label(self):
+        # 실제 HTML(SEQ 85 개정 1584, 2026-11-30): 원문에 '제 9 조'가 두 번 나온다. 원천 DB 키는 개정 안에서 유일한 라벨이다.
+        result = parse_content(fixture("content_85_1584.html"), "계약직원 평정내규")
+        nines = [a for a in result["articles"] if a["label"].startswith("제9조")]
+        self.assertEqual([(a["label"], a["heading"]) for a in nines],
+                         [("제9조", "제 9 조 (평정 결과 활용)"), ("제9조#2", "제 9 조(보칙)")])
+        labels = [a["label"] for a in result["articles"]]
+        self.assertEqual(len(labels), len(set(labels)))
+        self.assertIn("같은 조 번호가 다시 나옴: '제 9 조(보칙)' → 라벨 제9조#2", result["warnings"])
 
     def test_unknown_block_is_kept_with_warning(self):
         # 합성: 사이트가 새 블록 종류를 추가한 경우. 본문을 버리지 않고 경고로 알린다.

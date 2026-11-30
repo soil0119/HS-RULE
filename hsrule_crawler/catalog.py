@@ -65,10 +65,15 @@ def split_former_names(title: str) -> tuple[str, tuple[str, ...]]:
     return match.group(1), former
 
 
+# 같은 규정이 목록·상세·본문에서 다른 가운뎃점(· U+00B7, ㆍ U+318D, ‧ U+2027, ・, ∙)이나 '.'(AI.SW)으로 적힌다(2026-11-30 전체 수집 7건).
+_TITLE_NOISE = re.compile(r"[\s\u00b7\u318d\u2027\u30fb\uff65\u2219.]+")
+
+
 def same_title(left: str, right: str) -> bool:
-    """공백 차이('학 사 운 영 규 정')와 옛 명칭·폐지 표기를 무시하고 같은 규정명인지 본다."""
+    """공백·가운뎃점 차이('학 사 운 영 규 정', '국내·외'↔'국내ㆍ외'↔'국내외')와 옛 명칭·폐지 표기를 무시하고
+    같은 규정명인지 본다. 다른 개정·규정 본문이 섞이는 것은 이 비교가 아니라 개정 신원 대조(#61)가 막는다."""
     def key(value):
-        return re.sub(r"\s+", "", split_former_names(split_abolished(value)[0])[0])
+        return _TITLE_NOISE.sub("", split_former_names(split_abolished(value)[0])[0])
     return bool(key(left)) and key(left) == key(right)
 
 
