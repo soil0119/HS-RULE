@@ -107,6 +107,9 @@ python -m hsrule_crawler.store --database-url "$OWNER_URL" save $S/latest.json
 - 잘못된 항목은 발행하지 않음, 목록 실패 시 아무것도 만들지 않음
 - 시간 제한 → 재개(성공한 규정은 다시 받지 않음), 끝나지 않은 실행의 발행 거부와 `--allow-partial`
 - 보류한 규정을 옮겨 실을 직전 항목이 없으면 complete가 아님. 실제 색인기 `sync_snapshot`의 삭제 판단으로, 기존 색인이 지워지지 않는 것을 확인했다(PR #97 리뷰 재현).
+  - 실제 색인 DB(PostgreSQL 16.16 + pgvector, `OfficialRepository`, 대역 임베딩)에서도 같은 시나리오를 돌렸다. 정상 수집본으로 18·20·54를 색인한 뒤, 새 작업 폴더에서 20을 보류하고 수집했다.
+    - 수정 전(`ec6848c`): `complete: true`로 발행되고 색인기가 20을 지웠다(`removed: ['20']`).
+    - 수정 후: `complete: false`로 발행되고 20은 `removal_skipped`(`partial_snapshot`) 후보로만 남았다. 색인은 그대로다.
 - 보류 항목을 옮겨 실은 complete 스냅샷에서는 목록에서 실제로 사라진 규정만 색인에서 지워짐. complete 스냅샷에 목록 규정이 빠지면 발행 거부.
 - 잘린 체크포인트 줄. 이 테스트로 잘린 줄 뒤에 새 기록이 붙어 두 줄이 함께 깨지는 버그를 찾아 고쳤다.
 - 이전 실패의 재시도, 일부 수집이 기준선을 바꾸지 않음
