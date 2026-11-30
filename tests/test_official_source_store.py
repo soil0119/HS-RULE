@@ -113,7 +113,22 @@ class ValidateItemTests(unittest.TestCase):
                 self.assertEqual([i["revision_id"] for i in read_items(root / name)], ["20:10", "20:11"])
 
 
-@unittest.skipUnless(DSN, "set HSRULE_TEST_DATABASE_URL (or HSRULE_WEB_TEST_DSN) to a disposable PostgreSQL")
+class StoreCliTests(unittest.TestCase):
+    def test_save_skips_failures_and_carried_over_items(self):
+        from hsrule_crawler import store as module
+
+        saved = []
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "snap.json"
+            path.write_text(json.dumps({"regulations": [make_item(10), make_item(11, rid="21") | {"carried_over": True},
+                                                        {"seq": 22, "error": "title_mismatch"}]}))
+            with patch.object(module.SourceStore, "save_item",
+                              lambda self, item, **kw: saved.append(item["revision_id"]) or {"result": "changed"}):
+                self.assertEqual(module.main(["--database-url", "postgresql://unused", "save", str(path)]), 0)
+        self.assertEqual(saved, ["20:10"])
+
+
+@unittest.skipUnless(DSN,"set HSRULE_TEST_DATABASE_URL (or HSRULE_WEB_TEST_DSN) to a disposable PostgreSQL")
 class SourceStoreTests(unittest.TestCase):
     def setUp(self):
         import psycopg2
