@@ -18,61 +18,47 @@
 <main class="page" id="main-content" tabindex="-1" data-od-id="document-workspace"><div class="page-heading"><div><h1 data-i18n="documentsTitle" data-od-id="documents-title">문서 관리</h1><p data-i18n="documentsDescription">공식 규정은 크롤링으로 수집합니다. 이 화면은 관리자 보조자료용입니다.</p></div></div>
     <section class="admin-bar" id="auth-bar" data-od-id="admin-access"><svg class="icon" aria-hidden="true"><use href="icons.svg#lock"></use></svg><p id="auth-message" data-i18n="adminRequired">문서 관리에는 관리자 로그인이 필요합니다.</p><a class="button" href="login.html?next=upload" data-route="login" data-next="upload" data-od-id="admin-login"><span data-i18n="adminLogin">관리자 로그인</span><svg class="icon" aria-hidden="true"><use href="icons.svg#arrow-right"></use></svg></a></section>
 
-    <!-- AI 검색 및 답변 설정: 관리자 인증 후 app.js에서 표시하도록 준비 -->
-    <section class="admin-section rag-settings-section" id="rag-settings" hidden>
+    <section class="admin-section rag-settings-section" id="rag-settings" hidden aria-labelledby="rag-settings-title">
         <div class="rag-settings-heading">
-            <div>
-                <h2>AI 검색 및 답변 설정</h2>
-                <p>규정 검색과 AI 답변 생성에 사용하는 설정값입니다.</p>
-            </div>
-            <span class="status-label">관리자 전용</span>
+            <h2 id="rag-settings-title" data-i18n="ragSettingsTitle">검색·답변 설정</h2>
+            <p data-i18n="ragSettingsDescription">규정 검색 범위와 답변 생성 방식을 조정합니다.</p>
         </div>
-
         <fieldset id="rag-settings-controls" disabled>
-            <legend class="sr-only">AI 검색 및 답변 설정</legend>
-
-            <div class="rag-setting-item">
-                <div class="rag-setting-label">
-                    <label for="rag-retrieval-k">검색 근거 개수 (Retrieval K)</label>
-                    <output id="rag-retrieval-k-value" for="rag-retrieval-k">6</output>
-                    <span class="rag-default-value">기본값: 6</span>
-                    <span class="rag-modified" id="rag-retrieval-k-modified" hidden>수정됨</span>
+            <legend class="sr-only" data-i18n="ragSettingsTitle">검색·답변 설정</legend>
+            <div class="rag-settings-grid">
+                <div class="rag-setting-item">
+                    <div class="rag-setting-label">
+                        <label for="rag-retrieval-k"><span data-i18n="ragRetrievalLabel">검색 근거 수</span><small>Retrieval K</small></label>
+                        <output id="rag-retrieval-k-value" for="rag-retrieval-k">6</output>
+                    </div>
+                    <input type="range" id="rag-retrieval-k" min="1" max="12" step="1" value="6" aria-describedby="rag-retrieval-k-hint">
+                    <p id="rag-retrieval-k-hint" data-i18n="ragRetrievalHint">답변에 참고할 규정 근거의 개수입니다.</p>
+                    <div class="rag-setting-meta"><span data-i18n="ragRetrievalDefault">기본값 6</span><span class="rag-modified" id="rag-retrieval-k-modified" hidden data-i18n="ragModified">변경됨</span></div>
                 </div>
-                <input type="range" id="rag-retrieval-k" min="1" max="12" step="1" value="6">
-                <p>AI가 답변을 생성할 때 참고할 규정 근거의 개수입니다.</p>
-            </div>
-
-            <div class="rag-setting-item">
-                <div class="rag-setting-label">
-                    <label for="rag-min-cosine">최소 검색 유사도 (Minimum Cosine)</label>
-                    <output id="rag-min-cosine-value" for="rag-min-cosine">0.25</output>
-                    <span class="rag-default-value">기본값: 0.25</span>
-                    <span class="rag-modified" id="rag-min-cosine-modified" hidden>수정됨</span>
+                <div class="rag-setting-item">
+                    <div class="rag-setting-label">
+                        <label for="rag-min-cosine"><span data-i18n="ragSimilarityLabel">최소 검색 유사도</span><small>Minimum cosine</small></label>
+                        <output id="rag-min-cosine-value" for="rag-min-cosine">0.25</output>
+                    </div>
+                    <input type="range" id="rag-min-cosine" min="0" max="1" step="0.05" value="0.25" aria-describedby="rag-min-cosine-hint">
+                    <p id="rag-min-cosine-hint" data-i18n="ragSimilarityHint">검색 후보에 적용할 최소 유사도입니다.</p>
+                    <div class="rag-setting-meta"><span data-i18n="ragSimilarityDefault">기본값 0.25</span><span class="rag-modified" id="rag-min-cosine-modified" hidden data-i18n="ragModified">변경됨</span></div>
                 </div>
-                <input type="range" id="rag-min-cosine" min="0" max="1" step="0.05" value="0.25">
-                <p>벡터 검색 후보에 적용하는 최소 유사도 기준입니다.</p>
-            </div>
-
-            <div class="rag-setting-item">
-                <div class="rag-setting-label">
-                    <label for="rag-temperature">답변 생성 Temperature</label>
-                    <output id="rag-temperature-value" for="rag-temperature">0.0</output>
-                    <span class="rag-default-value">기본값: 0.0</span>
-                    <span class="rag-modified" id="rag-temperature-modified" hidden>수정됨</span>
+                <div class="rag-setting-item">
+                    <div class="rag-setting-label">
+                        <label for="rag-temperature"><span data-i18n="ragTemperatureLabel">답변 다양성</span><small>Temperature</small></label>
+                        <output class="sr-only" id="rag-temperature-value" for="rag-temperature">0.0</output>
+                    </div>
+                    <input type="number" id="rag-temperature" min="0" max="2" step="0.1" value="0.0" aria-describedby="rag-temperature-hint">
+                    <p id="rag-temperature-hint" data-i18n="ragTemperatureHint">낮을수록 일관된 답변을 생성합니다.</p>
+                    <div class="rag-setting-meta"><span data-i18n="ragTemperatureDefault">기본값 0.0</span><span class="rag-modified" id="rag-temperature-modified" hidden data-i18n="ragModified">변경됨</span></div>
                 </div>
-                <input type="number" id="rag-temperature" min="0" max="2" step="0.1" value="0.0">
-                <p>AI 답변 생성의 무작위성을 조절합니다. 허용 범위는 백엔드 설정과 일치시켜야 합니다.</p>
             </div>
-
             <div class="rag-settings-footer">
-                <span id="rag-settings-status" role="status">설정 API 연동 대기 중</span>
+                <span id="rag-settings-status" role="status" data-i18n="ragSavePending">화면에서 값 조정 가능 · 저장 API 연동 대기 중</span>
                 <div class="rag-settings-actions">
-                    <button class="button" id="reset-rag-settings" type="button">
-                        기본값 초기화
-                    </button>
-                    <button class="button button-primary" id="save-rag-settings" type="button" disabled>
-                        설정 저장
-                    </button>
+                    <button class="button button-quiet" id="reset-rag-settings" type="button" data-i18n="ragReset">기본값 복원</button>
+                    <button class="button button-primary" id="save-rag-settings" type="button" disabled data-i18n="ragSave">설정 저장</button>
                 </div>
             </div>
         </fieldset>
