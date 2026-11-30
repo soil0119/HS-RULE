@@ -226,7 +226,13 @@ class Harvest:
         missing = [] if run["subset"] else sorted(set(previous_items) - target_ids, key=int)
         changes.extend({"regulation_id": rid, "change": "missing_from_catalog"} for rid in missing)
         finished = run["status"] != "collecting"
-        complete = finished and not run["subset"] and not failures and not run["catalog_skipped"]
+        # 보류는 직전 발행본의 정상 항목을 옮겨 실을 수 있을 때만 완전성을 지킨다. 옮겨 실을 항목이 없는데
+        # complete로 내면 그 규정이 '목록 전체'에서 빠진 것이 되어 색인기가 기존 색인을 지운다(PR #97 리뷰).
+        reasons = [reason for reason, applies in (
+            ("unfinished", not finished), ("subset", run["subset"]), ("failures", bool(failures)),
+            ("catalog_skipped", bool(run["catalog_skipped"])),
+            ("held_without_previous", any(not hold["carried_over"] for hold in held))) if applies]
+        complete = not reasons
         counts = {"catalog_total": run["catalog_total"], "catalog_skipped": len(run["catalog_skipped"]),
                   "targets": len(run["targets"]), "published": len(regulations),
                   "succeeded": sum(1 for r in results.values() if r["ok"]),
@@ -237,10 +243,10 @@ class Harvest:
             "schema_version": SCHEMA_VERSION, "complete": complete, "failures": failures,
             "generated_at": self._now().isoformat(timespec="seconds"), "run_id": run["run_id"],
             "today": run["today"], "started_at": run["started_at"], "subset": run["subset"],
-            "finished": finished, "counts": counts, "held": held, "catalog_skipped": run["catalog_skipped"],
+            "finished": finished, "incomplete_reasons": reasons, "counts": counts, "held": held, "catalog_skipped": run["catalog_skipped"],
             "changes": changes, "regulations": regulations,
         }
-        check_snapshot(snapshot)
+        check_snapshot(snapshot, target_ids)
         return snapshot
 
     def publish(self, run_dir: Path, *, allow_unfinished: bool = False) -> tuple[Path, dict]:
@@ -284,7 +290,7 @@ def load_holds(path: Path, today: date) -> dict[tuple[int, str], dict]:
     return holds
 
 
-def check_snapshot(snapshot: dict) -> None:
+def check_snapshot(snapshot: dict, target_ids: set[str]) -> None:
     """발행 전 스키마 검사. 하나라도 어긋나면 발행하지 않는다."""
     ids = [item["regulation_id"] for item in snapshot["regulations"]]
     if len(ids) != len(set(ids)):
@@ -296,6 +302,10 @@ def check_snapshot(snapshot: dict) -> None:
             raise HarvestError(f"{item.get('regulation_id')}: {exc}") from None
     if snapshot["complete"] and (snapshot["failures"] or not snapshot["finished"] or snapshot["subset"]):
         raise HarvestError("실패가 있거나 끝나지 않은 실행을 complete로 발행할 수 없습니다")
+    published = {item["regulation_id"] for item in snapshot["regulations"]}
+    if snapshot["complete"] and target_ids - published:
+        # 색인기는 complete 스냅샷에 없는 규정을 지운다. 목록의 규정이 하나라도 빠졌으면 complete가 아니다.
+        raise HarvestError(f"complete 스냅샷에 목록 규정이 빠졌습니다: {sorted(target_ids - published, key=int)}")
     failed = {failure["regulation_id"] for failure in snapshot["failures"] + snapshot["held"]}
     if failed & {item["regulation_id"] for item in snapshot["regulations"] if not item.get("carried_over")}:
         raise HarvestError("실패한 규정에 새 항목이 들어 있습니다")
@@ -303,7 +313,8 @@ def check_snapshot(snapshot: dict) -> None:
 
 def summarize(snapshot: dict, path: Path | None = None) -> dict:
     return {"published": str(path) if path else None, "run_id": snapshot["run_id"],
-            "complete": snapshot["complete"], "finished": snapshot["finished"], "counts": snapshot["counts"],
+            "complete": snapshot["complete"], "incomplete_reasons": snapshot.get("incomplete_reasons", []),
+            "finished": snapshot["finished"], "counts": snapshot["counts"],
             "failures": [{k: f[k] for k in ("regulation_id", "code", "message", "carried_over")}
                          for f in snapshot["failures"]],
             "held": [{k: f[k] for k in ("regulation_id", "code", "hold_reason")} for f in snapshot["held"]],

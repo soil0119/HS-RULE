@@ -166,17 +166,80 @@ class HarvestTests(unittest.TestCase):
         self.assertEqual(snapshot["failures"][0]["carried_over"], False)
         self.assertNotIn("20", [r["regulation_id"] for r in snapshot["regulations"]])
 
-    def test_held_failure_does_not_break_completeness_until_it_expires(self):
+    def test_held_failure_with_previous_item_keeps_completeness_until_it_expires(self):
+        self.run_all(Script())  # 20의 정상 항목이 있는 직전 발행본
         (self.root / "holds.json").write_text(json.dumps([
             {"seq": 20, "code": "title_mismatch", "reason": "사이트 명칭 정정 대기(PM 확인)", "until": "2026-12-31"}]))
         _, snapshot = self.run_all(Script(s20=[PageError("title_mismatch", "x")]))
         self.assertTrue(snapshot["complete"])
-        self.assertEqual(snapshot["failures"], [])
-        self.assertEqual(snapshot["held"][0]["code"], "title_mismatch")
+        self.assertEqual((snapshot["failures"], snapshot["incomplete_reasons"]), ([], []))
+        self.assertEqual((snapshot["held"][0]["code"], snapshot["held"][0]["carried_over"]), ("title_mismatch", True))
+        self.assertIn("20", [r["regulation_id"] for r in snapshot["regulations"]])
         self.assertEqual(load_holds(self.root / "holds.json", date(2027, 1, 1)), {})
         # 다른 사유의 실패는 보류에 해당하지 않는다.
         _, snapshot = self.run_all(Script(s20=[PageError("revision_mismatch", "x")]))
         self.assertFalse(snapshot["complete"])
+
+    def test_held_failure_without_previous_item_is_not_complete(self):
+        # PR #97 리뷰 재현: 직전 발행본이 없는(첫 운영·작업 폴더 유실) 상태에서 보류한 규정이 빠진 채 complete로 나가면
+        # 색인기가 '목록 전체에 없는 규정'으로 보고 기존 색인을 지운다. 실제 색인기 sync_snapshot으로 확인한다.
+        (self.root / "holds.json").write_text(json.dumps([
+            {"seq": 20, "code": "title_mismatch", "reason": "사이트 명칭 정정 대기"}]))
+        _, snapshot = self.run_all(Script(s20=[PageError("title_mismatch", "x")]))
+        self.assertFalse(snapshot["complete"])
+        self.assertEqual(snapshot["incomplete_reasons"], ["held_without_previous"])
+        self.assertEqual((snapshot["failures"], snapshot["held"][0]["carried_over"]), ([], False))
+        report, remaining = self.index_with_real_sync(snapshot, already_indexed=["18", "54", "20", "197"])
+        self.assertEqual(report["removed"], [])
+        self.assertIn("20", remaining)
+
+    def test_complete_snapshot_with_held_item_keeps_it_in_the_index(self):
+        self.run_all(Script())
+        (self.root / "holds.json").write_text(json.dumps([
+            {"seq": 20, "code": "title_mismatch", "reason": "사이트 명칭 정정 대기"}]))
+        _, snapshot = self.run_all(Script(s20=[PageError("title_mismatch", "x")]))
+        self.assertTrue(snapshot["complete"])
+        report, remaining = self.index_with_real_sync(snapshot, already_indexed=["18", "54", "20", "197", "999"])
+        self.assertEqual(report["removed"], ["999"])  # 목록에서 실제로 사라진 규정만 지운다
+        self.assertEqual(remaining, ["18", "197", "20", "54"])
+
+    def test_complete_snapshot_must_cover_every_catalog_target(self):
+        # 마지막 방어선: 어떤 경로로든 목록 규정이 빠진 complete 스냅샷은 발행하지 않는다.
+        snapshot = {"regulations": [], "complete": True, "failures": [], "held": [], "finished": True, "subset": False}
+        with self.assertRaises(HarvestError) as caught:
+            module.check_snapshot(snapshot, {"197"})
+        self.assertIn("197", str(caught.exception))
+        module.check_snapshot(snapshot | {"complete": False}, {"197"})  # 완전하지 않다고 밝히면 발행할 수 있다
+
+    def index_with_real_sync(self, snapshot, already_indexed):
+        """색인기 sync_snapshot의 삭제 판단을 그대로 쓰고, 저장소와 규정별 색인만 메모리 대역으로 바꾼다."""
+        from hsrule import official_indexer
+
+        class MemoryIndex:
+            def __init__(self, ids):
+                self.ids = set(ids)
+
+            def regulation_ids(self):
+                return sorted(self.ids)
+
+            def delete_regulation(self, regulation_id):
+                self.ids.discard(regulation_id)
+                return 1
+
+            def prune_revisions(self, regulation_id, keep):
+                return 0
+
+        def index_one(regulation, repository, embeddings, **options):
+            repository.ids.add(regulation["regulation_id"])
+            return {"status": "abolished" if regulation.get("abolished") else "unchanged",
+                    "revision_id": regulation["revision_id"]}
+
+        index = MemoryIndex(already_indexed)
+        regulations, complete = official_indexer.read_snapshot(snapshot)
+        with patch.object(official_indexer, "index_regulation", index_one):
+            report = official_indexer.sync_snapshot(regulations, index, None, complete=complete,
+                                                    record_run=False, preflight=False)
+        return report, index.regulation_ids()
 
     def test_holds_file_requires_a_reason(self):
         (self.root / "holds.json").write_text(json.dumps([{"seq": 20, "code": "title_mismatch"}]))

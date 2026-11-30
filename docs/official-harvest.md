@@ -50,7 +50,8 @@ python -m hsrule_crawler.store --database-url "$OWNER_URL" save $S/latest.json
 - 그래서 색인기는 그 규정을 누락으로 보지 않는다. 원천 DB 저장(`store save`)은 옮겨 실은 항목을 건너뛴다.
 
 **보류(`holds.json`).** 사이트 자체의 오류처럼 운영자가 원인을 확인한 실패는 보류할 수 있다. 예를 들어 SEQ 253은 목록과 본문의 명칭이 다르다.
-- 보류한 실패는 `failures` 대신 `held`에 남고 완전성을 깨지 않는다. 항목은 위와 같이 옮겨 싣는다.
+- 보류한 실패는 `failures` 대신 `held`에 남는다. 항목은 위와 같이 직전 발행본에서 옮겨 싣는다.
+- **보류가 완전성을 지키는 것은 옮겨 실을 항목이 있을 때뿐이다.** 직전 발행본에 그 규정이 없으면 스냅샷은 `complete: false`가 되고, `incomplete_reasons`에 `held_without_previous`가 남는다. 첫 운영이나 작업 폴더 유실처럼 직전 발행본이 없는 경우가 여기에 해당한다. 이런 스냅샷을 complete로 내면 그 규정이 "목록 전체"에서 빠진 것이 되어, 색인기가 기존 색인을 지운다. PR #97 리뷰에서 이 문제를 지적받아 고쳤다. 그 규정이 한 번이라도 정상 수집되면, 다음부터는 옮겨 실어서 complete가 될 수 있다.
 - SEQ와 사유 코드가 모두 같을 때만 보류된다.
 - 사유(`reason`)는 필수이고, 기한(`until`)이 지나면 다시 실패로 센다.
 
@@ -68,15 +69,22 @@ python -m hsrule_crawler.store --database-url "$OWNER_URL" save $S/latest.json
 
 ```json
 {"schema_version": 1, "complete": true, "failures": [], "generated_at": "…", "run_id": "…", "today": "2026-11-30",
- "started_at": "…", "subset": false, "finished": true,
+ "started_at": "…", "subset": false, "finished": true, "incomplete_reasons": [],
  "counts": {"catalog_total": 323, "catalog_skipped": 0, "targets": 323, "published": 323, "succeeded": 322,
             "failed": 0, "held": 1, "carried_over": 1, "new": 0, "revised": 2, "content_changed": 0, "abolished": 0},
- "held": [{"regulation_id": "253", "code": "title_mismatch", "…": "…"}], "catalog_skipped": [],
+ "held": [{"regulation_id": "253", "code": "title_mismatch", "carried_over": true, "…": "…"}], "catalog_skipped": [],
  "changes": [{"regulation_id": "20", "change": "revised", "revision_id": "20:1717"}],
  "regulations": [{"regulation_id": "20", "…": "official-crawler.md의 항목"}]}
 ```
 
-- **`complete`가 true가 되는 조건**: 끝까지 수집했고, 일부 수집이 아니고, 보류하지 않은 실패가 없고, 목록에서 해석하지 못한 항목이 없을 때뿐이다. 색인기(`read_snapshot`)는 이 값이 true이고 `failures`가 비어 있을 때만 스냅샷에 없는 규정을 지운다. 그때도 20%가 넘게 지워야 하면 지우지 않는다.
+- **`complete`가 true가 되는 조건**: 아래 다섯 가지가 모두 맞을 때뿐이다. 하나라도 어긋나면 `incomplete_reasons`에 그 사유(`unfinished`, `subset`, `failures`, `catalog_skipped`, `held_without_previous`)가 남는다.
+  - 끝까지 수집했다.
+  - 일부 수집(`--only`)이 아니다.
+  - 보류하지 않은 실패가 없다.
+  - 목록에서 해석하지 못한 항목이 없다.
+  - 보류한 규정은 모두 옮겨 실었다.
+- **색인기의 삭제 조건**: 색인기(`read_snapshot`)는 `complete`가 true이고 `failures`가 비어 있을 때만 스냅샷에 없는 규정을 지운다. 그때도 20%가 넘게 지워야 하면 지우지 않는다.
+- **마지막 방어선**: `complete` 스냅샷에는 목록의 모든 규정이 들어 있어야 한다. 하나라도 빠졌으면 발행을 거부한다.
 - **발행 전 검사**: `regulation_id` 중복, 모든 항목의 `validate_item`(ID·URL·해시·조문 범위), 실패와 `complete`의 모순, 실패한 규정에 새 항목이 섞였는지를 본다.
 - **변경 감지(`changes`)**: 직전 발행본과 SEQ·개정·내용 해시로 비교한다.
 
@@ -90,7 +98,7 @@ python -m hsrule_crawler.store --database-url "$OWNER_URL" save $S/latest.json
 
 ## 검증
 
-**오프라인** (`tests/test_harvest.py`, 20개. 목록은 실제 HTML fixture, 규정 수집은 대역 함수)
+**오프라인** (`tests/test_harvest.py`, 23개. 목록은 실제 HTML fixture, 규정 수집은 대역 함수)
 - 완전한 발행과 색인기 `read_snapshot` 호환
 - 변경 감지 5종, 목록에서 사라진 규정
 - 실패 시 옮겨 싣기와 `complete: false`, 첫 실행 실패
@@ -98,12 +106,14 @@ python -m hsrule_crawler.store --database-url "$OWNER_URL" save $S/latest.json
 - 일시적 실패는 재시도·백오프, 영구 실패는 재시도하지 않음
 - 잘못된 항목은 발행하지 않음, 목록 실패 시 아무것도 만들지 않음
 - 시간 제한 → 재개(성공한 규정은 다시 받지 않음), 끝나지 않은 실행의 발행 거부와 `--allow-partial`
+- 보류한 규정을 옮겨 실을 직전 항목이 없으면 complete가 아님. 실제 색인기 `sync_snapshot`의 삭제 판단으로, 기존 색인이 지워지지 않는 것을 확인했다(PR #97 리뷰 재현).
+- 보류 항목을 옮겨 실은 complete 스냅샷에서는 목록에서 실제로 사라진 규정만 색인에서 지워짐. complete 스냅샷에 목록 규정이 빠지면 발행 거부.
 - 잘린 체크포인트 줄. 이 테스트로 잘린 줄 뒤에 새 기록이 붙어 두 줄이 함께 깨지는 버그를 찾아 고쳤다.
 - 이전 실패의 재시도, 일부 수집이 기준선을 바꾸지 않음
 - 발행 중 쓰기 실패 시 기존 `latest.json` 보존, `regulation_id` 중복 거부
 - `FetchError` 재시도 분류(503·429·연결·시간 초과는 재시도, 404·인증서 오류는 재시도 안 함)
 
-위 방어 코드 9곳을 하나씩 빼면 각각 테스트가 실패하는 것을 확인했다.
+위 방어 코드 11곳(PR #97 리뷰 수정 2곳 포함)을 하나씩 빼면 각각 테스트가 실패하는 것을 확인했다.
 
 **실제 공개 사이트** (2026-11-30, 요청 간격 1초)
 
@@ -111,7 +121,7 @@ python -m hsrule_crawler.store --database-url "$OWNER_URL" save $S/latest.json
 |---|---|
 | 1차 `run --max-seconds 90` | 48건에서 멈춤(종료 코드 2). `status`로 이어 받을 실행 확인 |
 | 같은 명령으로 이어 받기 | 나머지 275건만 받고 발행. 목록 323, 성공 309, **실패 14**, `complete: false`(종료 코드 1). 실패 내용은 아래 표 |
-| 수집기 수정과 보류 4건 등록 후 2차 전체 실행 | 성공 319, 실패 0, 보류 4, **`complete: true`**(종료 코드 0). 직전 발행본 대비 `new` 10건(1차 실패분), 나머지 변경 없음. 시행 중 285, 폐지 34 |
+| 수집기 수정과 보류 4건 등록 후 2차 전체 실행 | 성공 319, 실패 0, 보류 4. 직전 발행본 대비 `new` 10건(1차 실패분), 나머지 변경 없음. 시행 중 285, 폐지 34. 당시 코드는 `complete: true`로 발행했지만, 보류 4건은 1차에도 실패해서 옮겨 실은 항목이 없었다. 수정한 코드로 같은 실행 기록을 다시 판정하면 **`complete: false`**(`held_without_previous`)다. 보류 4건이 한 번 정상 수집되기 전까지는 색인기가 누락 삭제를 하지 않는다 |
 
 1차 실패 14건과 처리:
 
@@ -125,7 +135,7 @@ python -m hsrule_crawler.store --database-url "$OWNER_URL" save $S/latest.json
 2차 발행본(`latest.json`)으로 확인한 것:
 - 원천 DB에 `store save`로 저장: 319건 `changed`, 다시 저장하면 319건 `unchanged`
 - 저장한 조문 7,491개 모두 `substr(text, start+1, end-start)`가 `heading`으로 시작함
-- 색인기 `read_snapshot`: 319건, `complete: True`
+- 색인기 `read_snapshot`: 319건을 읽음. 당시 `complete: True`였고, 위 수정 뒤에는 `False`
 - 청커 `validate_dom_articles`: 시행 중 285건 모두 통과
 
 색인 자체는 실행하지 않았다. 색인은 @sumiiniee 담당이다.
