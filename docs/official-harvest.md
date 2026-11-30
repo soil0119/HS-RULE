@@ -1,0 +1,137 @@
+# 공식 규정 전체 수집·스냅샷 발행 (#17)
+
+`hsrule_crawler.harvest`는 공식 목록 전체를 받아서 변경을 감지하고, 검증한 스냅샷을 발행한다. 규정 하나를 받고 해석하는 방법은 [official-crawler.md](official-crawler.md), 원천 DB 저장은 [official-source-db.md](official-source-db.md), 색인기 쪽 계약은 [rag-contract.md](rag-contract.md)에 있다. **이 도구는 청킹·임베딩·색인을 하지 않는다.** 발행한 스냅샷 파일이 색인기와의 호출 계약이다.
+
+## 실행
+
+```sh
+S=/srv/hsrule-harvest      # 작업 폴더. 실행 기록과 발행본이 남는다.
+python -m hsrule_crawler.harvest --state-dir $S run --max-seconds 1800   # 시작 또는 이어 받기. 끝나면 발행
+python -m hsrule_crawler.harvest --state-dir $S status                    # 이어 받을 실행과 마지막 발행 요약
+python -m hsrule_crawler.harvest --state-dir $S publish [--allow-partial] # 수집만 한 실행(--no-publish)을 발행
+# 인계: 색인(@sumiiniee)과 원천 DB 저장
+python -m hsrule.official_indexer $S/latest.json
+python -m hsrule_crawler.store --database-url "$OWNER_URL" save $S/latest.json
+```
+
+| `run` 옵션 | 기본값 | 뜻 |
+|---|---|---|
+| `--max-seconds` | 없음 | 이번 실행의 수집 시간 제한. 넘으면 멈추고 종료 코드 2를 낸다. 같은 명령을 다시 실행하면 이어 받는다 |
+| `--retries` | 2 | 일시적 실패(연결·시간 초과, 429, 5xx)의 재시도 횟수. 대기는 5초, 10초, … |
+| `--min-interval` | 1.0 | 요청 사이 최소 간격(초) |
+| `--only SEQ…` | 전체 | 일부만 수집한다. 결과는 `complete: false`이고 기준선(`latest.json`)을 바꾸지 않는다 |
+| `--restart` | — | 이어 받을 실행을 버리고 새로 시작한다 |
+
+종료 코드는 다음과 같다.
+- **0**: 완전한 스냅샷을 발행했다.
+- **1**: 발행은 했지만 완전하지 않다(실패가 있음).
+- **2**: 수집이 끝나지 않았거나 실행할 수 없다.
+
+**재개.**
+- `runs/<run_id>/results.jsonl`에 규정마다 결과를 한 줄씩 붙이고, 줄마다 fsync한다.
+- 다시 실행하면 성공한 규정은 건너뛰고, 실패했거나 아직 받지 않은 규정만 받는다.
+- 강제 종료로 마지막 줄이 잘렸으면 그 규정은 다시 받는다. 다음 기록은 새 줄에 쓴다.
+- 실행의 기준일(`today`)이 오늘과 다르면 이어 받지 않는다. 시행 개정 판단이 날짜에 따라 달라지기 때문이다. 이때는 `--restart`로 새로 시작한다.
+
+## 실패 처리
+
+| 종류 | 재시도 | 처리 |
+|---|---|---|
+| 목록(`lawTree.do`)을 받지 못함·해석 실패 | — | 실행을 만들지 않는다. 아무것도 발행하지 않는다 |
+| `fetch_retryable`: 연결·시간 초과, 429, 5xx | `--retries`회 | 재시도 후에도 실패하면 기록한다. 다음 실행에서 다시 받는다 |
+| `fetch_failed`: 그 밖의 HTTP 오류, 인증서 오류 | 안 함 | 기록 |
+| 페이지 검증 실패(`title_mismatch`, `revision_mismatch`, `error_page` 등, [official-crawler.md](official-crawler.md)) | 안 함(다시 받아도 같다) | 기록 |
+| `invalid_item`·`duplicate_label`: 원천 DB 저장 규칙(`store.validate_item`) 위반 | 안 함 | 기록. 발행하지 않는다 |
+| `not_attempted` | — | `--allow-partial`로 끝나지 않은 실행을 발행할 때 남은 규정 |
+
+**부분 실패는 전체 완료가 아니다.**
+- 실패한 규정은 `failures`에 남고, 스냅샷은 `complete: false`가 된다.
+- 직전 발행본에 그 규정의 정상 항목이 있으면 그 항목을 그대로 싣고 `carried_over: true`를 붙인다.
+- 그래서 색인기는 그 규정을 누락으로 보지 않는다. 원천 DB 저장(`store save`)은 옮겨 실은 항목을 건너뛴다.
+
+**보류(`holds.json`).** 사이트 자체의 오류처럼 운영자가 원인을 확인한 실패는 보류할 수 있다. 예를 들어 SEQ 253은 목록과 본문의 명칭이 다르다.
+- 보류한 실패는 `failures` 대신 `held`에 남고 완전성을 깨지 않는다. 항목은 위와 같이 옮겨 싣는다.
+- SEQ와 사유 코드가 모두 같을 때만 보류된다.
+- 사유(`reason`)는 필수이고, 기한(`until`)이 지나면 다시 실패로 센다.
+
+```json
+[{"seq": 253, "code": "title_mismatch", "reason": "목록 '연구원', 본문 '연구기관'. 사이트 정정 대기(담당 확인 2026-11-30)", "until": "2026-12-31"}]
+```
+
+## 스냅샷
+
+`snapshots/<run_id>.json`과 `latest.json`(마지막 전체 발행본 사본)이다. 발행 순서는 다음과 같다.
+1. 스키마를 검사한다.
+2. 같은 폴더의 임시 파일에 쓰고 fsync한 뒤 `os.replace`로 바꾼다.
+
+읽는 쪽은 이전 파일이나 새 파일만 본다. 검사나 쓰기가 실패하면 기존 `latest.json`은 그대로이고, 실행도 발행 전 상태로 남는다.
+
+```json
+{"schema_version": 1, "complete": true, "failures": [], "generated_at": "…", "run_id": "…", "today": "2026-11-30",
+ "started_at": "…", "subset": false, "finished": true,
+ "counts": {"catalog_total": 323, "catalog_skipped": 0, "targets": 323, "published": 323, "succeeded": 322,
+            "failed": 0, "held": 1, "carried_over": 1, "new": 0, "revised": 2, "content_changed": 0, "abolished": 0},
+ "held": [{"regulation_id": "253", "code": "title_mismatch", "…": "…"}], "catalog_skipped": [],
+ "changes": [{"regulation_id": "20", "change": "revised", "revision_id": "20:1717"}],
+ "regulations": [{"regulation_id": "20", "…": "official-crawler.md의 항목"}]}
+```
+
+- **`complete`가 true가 되는 조건**: 끝까지 수집했고, 일부 수집이 아니고, 보류하지 않은 실패가 없고, 목록에서 해석하지 못한 항목이 없을 때뿐이다. 색인기(`read_snapshot`)는 이 값이 true이고 `failures`가 비어 있을 때만 스냅샷에 없는 규정을 지운다. 그때도 20%가 넘게 지워야 하면 지우지 않는다.
+- **발행 전 검사**: `regulation_id` 중복, 모든 항목의 `validate_item`(ID·URL·해시·조문 범위), 실패와 `complete`의 모순, 실패한 규정에 새 항목이 섞였는지를 본다.
+- **변경 감지(`changes`)**: 직전 발행본과 SEQ·개정·내용 해시로 비교한다.
+
+| 값 | 조건 |
+|---|---|
+| `new` | 직전 발행본에 없음, 또는 폐지였다가 다시 시행 중으로 나옴 |
+| `revised` | `revision_id`가 바뀜(새 개정 시행) |
+| `content_changed` | 같은 개정인데 `content_hash`가 바뀜(사이트 본문 수정이나 파서 변경). 원천 DB는 이 경우 `--replace-content` 없이는 덮어쓰지 않는다 |
+| `abolished` | 폐지 시행일이 지남 |
+| `missing_from_catalog` | 직전 발행본에 있었지만 목록에서 사라짐. 원천 DB 행은 지우지 않고 `last_seen_at`에 마지막 확인 시각이 남는다 |
+
+## 검증
+
+**오프라인** (`tests/test_harvest.py`, 20개. 목록은 실제 HTML fixture, 규정 수집은 대역 함수)
+- 완전한 발행과 색인기 `read_snapshot` 호환
+- 변경 감지 5종, 목록에서 사라진 규정
+- 실패 시 옮겨 싣기와 `complete: false`, 첫 실행 실패
+- 보류와 기한, 보류 파일 형식
+- 일시적 실패는 재시도·백오프, 영구 실패는 재시도하지 않음
+- 잘못된 항목은 발행하지 않음, 목록 실패 시 아무것도 만들지 않음
+- 시간 제한 → 재개(성공한 규정은 다시 받지 않음), 끝나지 않은 실행의 발행 거부와 `--allow-partial`
+- 잘린 체크포인트 줄. 이 테스트로 잘린 줄 뒤에 새 기록이 붙어 두 줄이 함께 깨지는 버그를 찾아 고쳤다.
+- 이전 실패의 재시도, 일부 수집이 기준선을 바꾸지 않음
+- 발행 중 쓰기 실패 시 기존 `latest.json` 보존, `regulation_id` 중복 거부
+- `FetchError` 재시도 분류(503·429·연결·시간 초과는 재시도, 404·인증서 오류는 재시도 안 함)
+
+위 방어 코드 9곳을 하나씩 빼면 각각 테스트가 실패하는 것을 확인했다.
+
+**실제 공개 사이트** (2026-11-30, 요청 간격 1초)
+
+| 실행 | 결과 |
+|---|---|
+| 1차 `run --max-seconds 90` | 48건에서 멈춤(종료 코드 2). `status`로 이어 받을 실행 확인 |
+| 같은 명령으로 이어 받기 | 나머지 275건만 받고 발행. 목록 323, 성공 309, **실패 14**, `complete: false`(종료 코드 1). 실패 내용은 아래 표 |
+| 수집기 수정과 보류 4건 등록 후 2차 전체 실행 | 성공 319, 실패 0, 보류 4, **`complete: true`**(종료 코드 0). 직전 발행본 대비 `new` 10건(1차 실패분), 나머지 변경 없음. 시행 중 285, 폐지 34 |
+
+1차 실패 14건과 처리:
+
+| 원인 | 건수 | 처리 |
+|---|---|---|
+| 가운뎃점 종류·`.`·띄어쓰기만 다른 제목 (45, 285, 313, 109, 114, 169, 170) | 7 | 수집기가 이 차이를 무시하도록 고침([official-crawler.md](official-crawler.md)) |
+| 원문에 같은 조 번호가 두 번 나옴 (82, 85, 319) | 3 | 두 번째부터 `#2` 라벨과 경고 |
+| 이름이 실제로 다름 (253 연구원↔연구기관, 288 `(ICC)`, 333 본문 제목 잘림) | 3 | 실패로 두고 보류 |
+| 최신 개정 1724의 시행일이 사이트에 비어 있음 (318) | 1 | 실패로 두고 보류. 부칙상 2027-03-01 시행이라 공포일로 대신했다면 시행 전 개정을 색인했을 것이다 |
+
+2차 발행본(`latest.json`)으로 확인한 것:
+- 원천 DB에 `store save`로 저장: 319건 `changed`, 다시 저장하면 319건 `unchanged`
+- 저장한 조문 7,491개 모두 `substr(text, start+1, end-start)`가 `heading`으로 시작함
+- 색인기 `read_snapshot`: 319건, `complete: True`
+- 청커 `validate_dom_articles`: 시행 중 285건 모두 통과
+
+색인 자체는 실행하지 않았다. 색인은 @sumiiniee 담당이다.
+
+## 미검증 범위
+
+- 사이트가 장시간 느리거나 429를 반복하는 상황. 재시도 분류와 백오프는 오프라인 대역으로만 확인했다.
+- 주기 실행(cron 등) 구성과 운영 서버의 작업 폴더 권한. 배포 구성(#93)에 넣는 것은 별도 작업이다.
+- 발행본으로 실제 색인을 만드는 단계(@sumiiniee 담당). 이 PR은 `read_snapshot`이 형식을 받아들이는 것까지만 확인했다.
