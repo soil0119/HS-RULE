@@ -256,7 +256,7 @@
       if (ragControls) ragControls.disabled = !verified;
       if (ragSave) ragSave.disabled = true; // 저장 API 계약이 확인되기 전에는 저장을 허용하지 않는다.
       const status = $('#rag-settings-status');
-      if (status) status.textContent = verified ? '화면에서 값 조정 가능 · 저장 API 연동 대기 중' : '관리자 인증 후 표시됩니다.';
+      if (status) status.textContent = t(verified ? 'ragSavePending' : 'ragLocked');
     }
     function updateRagSettingValues() {
       if (ragK && ragKValue) {
@@ -343,7 +343,7 @@
     }
 
     function renderAuth() {
-      const hasToken = API.authenticated(); $('#auth-bar').hidden = verified; $('#auth-status').textContent = t(verified ? 'sessionVerified' : documentState === 'pending' ? 'sessionChecking' : hasToken ? 'managementUnavailable' : 'loginRequired');
+      const hasToken = API.authenticated(); $('#auth-bar').hidden = verified;
       $('#auth-message').textContent = documentError ? errorText(documentError, 'management') : t(hasToken ? 'managementChecking' : 'adminRequired'); $('a', $('#auth-bar')).hidden = hasToken;
       $('#upload-controls').disabled = !verified || uploading || selecting; $('#conflict-controls').disabled = !verified || conflictBusy;
       $('#refresh-uploaded').disabled = !hasToken || documentState === 'pending'; startUpload.disabled = !verified || uploading || selecting || !queue.some(item => ['queued', 'failed'].includes(item.state)); $('#start-conflict').disabled = !verified || conflictBusy || !conflictFile;

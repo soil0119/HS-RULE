@@ -121,3 +121,39 @@ HSRULE_BOOTSTRAP_TEST_DSN='<private disposable test DSN>' \
 ```
 
 초기화 회귀 점검은 비어 있는 env의 거부, 특수문자 비밀번호의 안전한 생성, 두 번째 실행 시 비밀번호 유지, 앱 역할의 행 접근과 스키마 생성 금지를 실제 PostgreSQL에서 검증한다.
+
+## 2026-11-30 공개 배포 기록
+
+공개 호스트 **https://hs.officeworkkit.com**를 Oracle Cloud의 전용 `hsrule-admin` Compose 프로젝트에 연결했다. [관리자 로그인](https://hs.officeworkkit.com/login-page?next=upload)에서 로그인하면 [문서 관리](https://hs.officeworkkit.com/upload)를 사용한다. 계정 비밀번호·JWT·DB 연결 문자열·Tunnel 토큰은 이 문서나 이슈에 기록하지 않고 소유자 전용 파일로 전달한다.
+
+| 항목 | 배포 기준 |
+|---|---|
+| 런타임 빌드 소스 | `65123805569e15a50a8edb831df9482e9beaf425` ([PR #98](https://github.com/soil0119/HS-RULE/pull/98), `develop` 대상) |
+| 서버 릴리스 | `/home/ubuntu/hs-rule/releases/20261130-admin-01` |
+| API·web 이미지 | `hsrule-api:65123805569e`, `hsrule-web:65123805569e` |
+| Tunnel | `hs-rule`, `03f745d9-5636-4019-9c8a-505c3aa50a42`; `hs.officeworkkit.com` → `http://web:8080` |
+| 복구 경로 | 이전 릴리스·이미지 `443611695513`와 private env 백업 보존. 기존 정적 Worker `https://hs-rule.soil0119.workers.dev/` 유지 |
+
+런타임 소스의 최신 푸터 아이콘을 빌드·Docker·Nginx 허용 목록에 포함했고, QA의 관리자 라벨 공백과 대화 영역 이미지 검사를 갱신했다. 실제 이미지 ID와 소스 파일 수는 서버 릴리스의 `release.json`에 기록했다. 이후 이 문서만 변경하는 커밋은 위 런타임 빌드 소스와 구분한다. 기존 Worker에서는 해당 custom domain만 분리했으며, 기존 포트폴리오·Caddy·다른 도메인은 변경하지 않았다.
+
+| 검증 구간 | 확인 결과 |
+|---|---|
+| UI·패키징 | UI 회귀 633개, 공개 파일 13개와 해시, 로컬 Nginx HTTP 19항목 통과 |
+| 내부 서버 | 33항목 통과. 실제 인증·비공개 PDF CRUD·Range/해시 및 DB·API 재생성 후 원문 보존 확인 |
+| 공개 HTTPS | 30항목 통과. 실제 로그인 성공/실패·미인증 차단·비공개 PDF CRUD/Range/해시 확인; 시험 문서는 삭제 |
+| 실제 브라우저 | 관리자 자격증명으로 로그인한 뒤 문서 관리 진입·인증된 목록·새로고침 후 로그인 유지 확인 |
+| 공개 자산·경계 | HTTPS 19개 경로/자산이 로컬 빌드와 일치하고 비공개 파일 404. HTTP→HTTPS 및 HTTPS 재전환 없음 확인 |
+
+`/health/live`는 200, 미인증 `/uploaded-rules`는 401이다. 이 배포는 **관리자·문서 API 연결**까지이며, 공식 수집 데이터의 RAG 주입·모델 답변은 아직 연결하지 않았다. `/rules`는 빈 목록, `/health`와 `/query`는 503이며 설정 저장도 비활성 상태다. 실제 RAG/출처 계약은 #20/#66/#67, 종단 통합은 #32, 관리자 설정 저장은 #75에서 이어간다. 전체 UI 번역·PC/모바일 한영 검증은 #13/#14에 남긴다. `main`·보호 규칙과 사용자 최종 머지 절차는 유지한다.
+
+### 같은 날 관리자 화면 문구 반영
+
+브라우저 피드백에 따라 상단 로그인 상태 문구를 제거하고, PDF 형식·파일당20 MiB 제한을 파일 선택 영역의 한영 안내로 통합했다. web 소스·이미지는 `1db894daa8efa95018f86dad7e16d0629d1c17cc` / `hsrule-web:1db894daa8ef`, 릴리스는 `/home/ubuntu/hs-rule/releases/20261130-admin-ui-02`다. API는 기존 `hsrule-api:65123805569e`를 유지하고 web만 교체했다. 이전 릴리스와 private env 백업은 보존했다.
+
+UI 회귀625개·공개 HTTPS 자산/경계19항목을 통과했고, 실제 인증된 공개 브라우저에서 삭제·안내 이동과 한영 전환을 확인했다. 회귀 수 감소는 사용하지 않는 번역 키4개를 제거한 결과이며 검사 파일은 변경하지 않았다.
+
+### 관리자 설정 화면 디자인 정리
+
+기존 SUIT·구분선·입력창 스타일에 맞춰 검색/답변 설정의 외곽 박스와 중복 모바일 강제 스타일을 없애고, PC3열·모바일1열로 정리했다. 설정값·설명·기본값·변경 표시를 묶고 Temperature의 중복 값 표시를 줄였으며, 설정 안내 전체의 한영 전환을 연결했다. web 소스·이미지는 `0eba357f51110028ff7daf0f56687349d9342fba` / `hsrule-web:0eba357f5111`, 릴리스는 `/home/ubuntu/hs-rule/releases/20261130-admin-ui-03`다. API는 기존 이미지로 유지했다.
+
+UI 회귀657개 통과. 실제 공개 브라우저의1280px·390px 한영 화면에서 가로 넘침 없음, 설정 변경 표시·기본값 복원·미연결 저장 버튼의 비활성 상태를 확인했다. 인증 확인 전 설정 숨김·잠금과 서버 미연결 저장 상태는 유지하며, #75의 실제 설정 API 연동은 후속 작업이다.

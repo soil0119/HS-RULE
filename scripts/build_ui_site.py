@@ -10,7 +10,7 @@ SOURCE = ROOT / "design/hs-rule-ui"
 OUTPUT = ROOT / ".build/hs-rule-ui"
 FILES = (
     "index.html", "login.html", "upload.html", "styles.css", "app.js", "api.js",
-    "i18n.js", "icons.svg", "fonts/SUIT-Variable.woff2", "fonts/OFL-1.1.txt",
+    "i18n.js", "icons.svg", "github-icon.png", "fonts/SUIT-Variable.woff2", "fonts/OFL-1.1.txt",
 )
 EXTRA = {
     "_redirects": "/login-page /login.html 200\n",
