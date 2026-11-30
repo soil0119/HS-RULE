@@ -33,7 +33,7 @@
 
 ## 출력 계약 (스냅샷 항목)
 
-필수 필드는 RAG 색인기 `hsrule.official_indexer`의 입력과 같다. 나머지 필드는 #17(변경 감지)과 #18/#19(저장·API)에서 쓴다.
+필수 필드는 RAG 색인기 `hsrule.official_indexer`의 입력과 같다. 나머지 필드는 #17(변경 감지)과 #18/#19(저장·API)에서 쓴다. 원천 DB 저장은 [official-source-db.md](official-source-db.md)를 따른다.
 
 ```json
 {
