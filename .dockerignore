@@ -42,6 +42,7 @@ design/hs-rule-ui/**
 !design/hs-rule-ui/api.js
 !design/hs-rule-ui/i18n.js
 !design/hs-rule-ui/icons.svg
+!design/hs-rule-ui/github-icon.png
 !design/hs-rule-ui/fonts/
 design/hs-rule-ui/fonts/**
 !design/hs-rule-ui/fonts/SUIT-Variable.woff2
