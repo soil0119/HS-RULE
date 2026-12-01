@@ -13,7 +13,7 @@
 | `hs_reg_*` | RAG(@sumiiniee) | 원천의 스냅샷 | 개정 → 청크·벡터 | 다시 만들 수 있는 투영 |
 | `hs_documents`·`hs_chunks` | 레거시(PR #2 초안) | `build_db.py`의 PDF | 문서 → 페이지 청크 | 아래 참고 |
 
-**출처 타입.** 공식 규정은 `official_html`(조문 범위 `start`/`end`, 페이지 없음), 업로드 PDF는 `pdf`(페이지 범위)다. 웹 `SourceReference`를 두 형식으로 나누는 작업은 #66이다.
+**출처 타입.** 공식 규정은 `official_html`(조문 범위 `start`/`end`, 페이지 없음), 업로드 PDF는 `pdf`(페이지 범위)다. 질의 출처는 원천 DB의 현재 시행 개정·조문 라벨·범위·공개 범위로 확인한다(#66, `docs/api-contract.md`).
 
 **레거시 PDF 초안(`hs_documents`·`hs_chunks`).** `build_db.py`와 `hsrule/repository.py`가 `hsrule/schema.sql`로 만드는 테이블이다. 업로드 PDF 원본을 `web_documents`와 별도로 한 벌 더 저장하므로 역할이 겹친다. 웹 API와 공식 색인은 이 테이블을 쓰지 않는다(`rag-index-db.md`). 이번 변경은 이 테이블을 **지우거나 바꾸지 않는다.** 정리 경로는 다음과 같다.
 1. 운영 DB에 행이 있는지 확인한다(`SELECT count(*) FROM hs_documents`).
