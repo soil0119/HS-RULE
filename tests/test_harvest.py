@@ -459,6 +459,16 @@ class HarvestTests(unittest.TestCase):
         self.assertFalse(self.latest()["finished"])
         self.assertIsNone(harvest.open_run())
 
+    def test_recovery_rejects_a_snapshot_from_a_different_run(self):
+        _, first = self.run_all(Script())
+        harvest = self.harvest()
+        run_dir = harvest.start(TODAY)
+        (self.root / "snapshots" / f"{run_dir.name}.json").write_text(json.dumps(first))
+        with self.assertRaises(HarvestError):
+            harvest.publish(run_dir)
+        self.assertEqual(harvest.open_run(), run_dir)
+        self.assertEqual(self.latest(), first)
+
     def test_republishing_archived_run_cannot_roll_back_latest(self):
         first_run, first = self.run_all(Script())
         _, second = self.run_all(Script(s18=[lambda e: item_for(e, body="새 본문")]))

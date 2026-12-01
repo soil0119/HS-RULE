@@ -24,6 +24,8 @@ from dataclasses import asdict
 from datetime import date, datetime, timezone
 from pathlib import Path
 
+from filelock import FileLock, Timeout
+
 from .catalog import CatalogEntry, parse_catalog
 from .client import FetchError, OfficialClient
 from .collect import build_regulation
@@ -73,17 +75,29 @@ def _append_line(path: Path, record: dict) -> None:
         os.fsync(handle.fileno())
 
 
-def read_results(path: Path) -> dict[int, dict]:
+def read_results(path: Path, *, repair_tail: bool = False) -> dict[int, dict]:
     """규정별 마지막 기록. 강제 종료로 잘린 마지막 줄은 무시한다(그 규정은 다시 받는다)."""
     results: dict[int, dict] = {}
     if not path.exists():
         return results
-    for line in path.read_text(encoding="utf-8").splitlines():
-        try:
-            record = json.loads(line)
-        except json.JSONDecodeError:
-            continue
-        results[record["seq"]] = record
+    with path.open("rb+" if repair_tail else "rb") as handle:
+        for number, line in enumerate(handle, start=1):
+            try:
+                record = json.loads(line.decode("utf-8"))
+            except UnicodeDecodeError as exc:
+                if exc.reason != "unexpected end of data" or line.endswith(b"\n"):
+                    raise HarvestError(f"{path}:{number}: UTF-8 체크포인트가 손상됐습니다") from exc
+            except json.JSONDecodeError:
+                if line.endswith(b"\n"):
+                    # 이전 버전은 잘린 마지막 JSON 뒤에 줄바꿈을 붙이고 수집을 재개했다.
+                    continue
+            else:
+                results[record["seq"]] = record
+                continue
+            # 마지막 미완성 기록만 제거해야 다음 append 뒤에도 정상적으로 읽힌다.
+            if repair_tail:
+                handle.truncate(handle.tell() - len(line))
+            break
     return results
 
 
@@ -111,13 +125,11 @@ class Harvest:
         return self.state_dir / "latest.json"
 
     def open_run(self) -> Path | None:
-        """발행하지 않은 가장 최근 실행. 없으면 None."""
-        runs = sorted((self.state_dir / "runs").glob("*/run.json"))
-        for path in reversed(runs):
-            run = _load(path)
-            if run["status"] != "published":
-                return path.parent
-        return None
+        """가장 최근에 시작한 실행만 재개한다. 새 실행이 생기면 이전 체크포인트는 이력이다."""
+        newest = max((self.state_dir / "runs").glob("*/run.json"), default=None)
+        if newest is None or _load(newest)["status"] == "published":
+            return None
+        return newest.parent
 
     def start(self, today: date, only: list[int] | None = None) -> Path:
         """목록을 받아 새 실행을 만든다. 목록을 받지 못하면 예외가 나고 아무것도 만들지 않는다."""
@@ -144,7 +156,7 @@ class Harvest:
         run = _load(run_dir / "run.json")
         today = date.fromisoformat(run["today"])
         results_path = run_dir / "results.jsonl"
-        results = read_results(results_path)
+        results = read_results(results_path, repair_tail=True)
         deadline = None if max_seconds is None else self._clock() + max_seconds
         attempted = 0
         for raw in run["targets"]:
@@ -249,13 +261,29 @@ class Harvest:
         check_snapshot(snapshot, target_ids)
         return snapshot
 
+    def snapshot_path(self, run_dir: Path) -> Path:
+        return self.state_dir / "snapshots" / f"{run_dir.name}.json"
+
     def publish(self, run_dir: Path, *, allow_unfinished: bool = False) -> tuple[Path, dict]:
-        snapshot = self.build_snapshot(run_dir, allow_unfinished=allow_unfinished)
-        path = self.state_dir / "snapshots" / f"{snapshot['run_id']}.json"
-        _write_json_atomic(path, snapshot)
+        run = _load(run_dir / "run.json")
+        path = self.snapshot_path(run_dir)
+        snapshot = _load(path)
+        if snapshot is not None and (snapshot.get("run_id"), snapshot.get("subset")) != (run["run_id"], run["subset"]):
+            raise HarvestError(f"발행본과 수집 실행이 일치하지 않습니다: {path}")
+        if run["status"] == "published":
+            if snapshot is None:
+                raise HarvestError(f"발행한 실행의 스냅샷이 없습니다: {path}")
+            return path, snapshot
+        if self.open_run() != run_dir:
+            raise HarvestError("새 실행으로 대체된 수집 기록은 발행할 수 없습니다")
+        if snapshot is None:
+            snapshot = self.build_snapshot(run_dir, allow_unfinished=allow_unfinished)
+            _write_json_atomic(path, snapshot)
+        else:
+            # 재시도에서는 저장된 발행본을 검증하고 그대로 사용한다.
+            check_snapshot(snapshot, {str(target["seq"]) for target in run["targets"]})
         if not snapshot["subset"]:  # 일부 수집은 기준선(latest.json)을 바꾸지 않는다
             _write_json_atomic(self.latest_path, snapshot)
-        run = _load(run_dir / "run.json")
         run["status"], run["published_at"] = "published", snapshot["generated_at"]
         _write_json_atomic(run_dir / "run.json", run)
         return path, snapshot
@@ -351,22 +379,32 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(out, ensure_ascii=False, indent=1))
         return 0
 
+    args.state_dir.mkdir(parents=True, exist_ok=True)
+    try:
+        with FileLock(args.state_dir / ".harvest.lock", timeout=0):
+            return _write_command(args)
+    except Timeout:
+        print("같은 작업 폴더에서 수집 또는 발행 중입니다.", file=sys.stderr)
+        return 2
+
+
+def _write_command(args: argparse.Namespace) -> int:
     if args.command == "publish":
         harvest = Harvest(args.state_dir)
         run_dir = harvest.open_run()
         if run_dir is None:
             print("발행할 실행이 없습니다.", file=sys.stderr)
             return 2
-        path, snapshot = harvest.publish(run_dir, allow_unfinished=args.allow_partial)
-        print(json.dumps(summarize(snapshot, path), ensure_ascii=False, indent=1))
-        return 0 if snapshot["complete"] else 1
+        return _publish_result(harvest, run_dir, allow_partial=args.allow_partial)
 
     harvest = Harvest(args.state_dir, OfficialClient(min_interval=args.min_interval), retries=args.retries)
     today = date.today()
     run_dir = None if args.restart else harvest.open_run()
+    staged = False
     if run_dir is not None:
         info = _load(run_dir / "run.json")
-        if info["today"] != today.isoformat():
+        staged = harvest.snapshot_path(run_dir).is_file()
+        if not staged and info["today"] != today.isoformat():
             # 기준일이 바뀌면 시행 개정 판단이 달라진다. 섞지 않고 새로 시작해야 한다.
             print(f"이어 받을 실행 {info['run_id']}의 기준일({info['today']})이 오늘과 다릅니다. --restart로 새로 시작하세요.",
                   file=sys.stderr)
@@ -376,15 +414,21 @@ def main(argv: list[str] | None = None) -> int:
             return 2
     if run_dir is None:
         run_dir = harvest.start(today, args.only)
-    progress = harvest.collect(run_dir, max_seconds=args.max_seconds)
-    if not progress["finished"]:
-        print(json.dumps({"run_dir": str(run_dir), "finished": False, "attempted": progress["attempted"],
-                          "message": "시간 제한으로 멈췄습니다. 같은 명령으로 이어 받습니다."}, ensure_ascii=False))
-        return 2
+    if not staged:
+        progress = harvest.collect(run_dir, max_seconds=args.max_seconds)
+        if not progress["finished"]:
+            print(json.dumps({"run_dir": str(run_dir), "finished": False, "attempted": progress["attempted"],
+                              "message": "시간 제한으로 멈췄습니다. 같은 명령으로 이어 받습니다."}, ensure_ascii=False))
+            return 2
     if args.no_publish:
-        print(json.dumps({"run_dir": str(run_dir), "finished": True, "published": None}, ensure_ascii=False))
+        finished = _load(harvest.snapshot_path(run_dir))["finished"] if staged else True
+        print(json.dumps({"run_dir": str(run_dir), "finished": finished, "published": None}, ensure_ascii=False))
         return 0
-    path, snapshot = harvest.publish(run_dir)
+    return _publish_result(harvest, run_dir)
+
+
+def _publish_result(harvest: Harvest, run_dir: Path, *, allow_partial: bool = False) -> int:
+    path, snapshot = harvest.publish(run_dir, allow_unfinished=allow_partial)
     print(json.dumps(summarize(snapshot, path), ensure_ascii=False, indent=1))
     return 0 if snapshot["complete"] else 1
 
