@@ -1,0 +1,53 @@
+{
+  "chapters": [
+    {
+      "chapter": "제2편 학칙",
+      "rules": [
+        {
+          "kind": "official",
+          "regulation_id": "20",
+          "title": "한성대학교 학칙",
+          "name": "한성대학교 학칙",
+          "code": "2-1-1",
+          "dept": "공통",
+          "status": "in_force",
+          "revision_id": "20:1717",
+          "effective_date": "2026-11-11",
+          "url": "https://rule.hansung.ac.kr/lmxsrv/law/lawFullView.do?SEQ=20&SEQ_HISTORY=1717",
+          "api_url": "/official/regulations/20",
+          "uploaded": false
+        },
+        {
+          "kind": "official",
+          "regulation_id": "21",
+          "title": "대학원학칙",
+          "name": "대학원학칙",
+          "code": "2-2-1",
+          "dept": "대학원 교학팀",
+          "status": "in_force",
+          "revision_id": "21:1718",
+          "effective_date": "2026-10-01",
+          "url": "https://rule.hansung.ac.kr/lmxsrv/law/lawFullView.do?SEQ=21&SEQ_HISTORY=1718",
+          "api_url": "/official/regulations/21",
+          "uploaded": false
+        }
+      ]
+    }
+  ],
+  "total": 285,
+  "official": {
+    "available": true,
+    "snapshot": {
+      "run_id": "20261130T053431316609Z",
+      "generated_at": "2026-11-30T05:44:46Z",
+      "today": "2026-11-30",
+      "complete": false,
+      "incomplete_reasons": [
+        "held_without_previous"
+      ],
+      "regulation_count": 319,
+      "saved_at": "2026-12-01T02:25:06.045919Z"
+    },
+    "total": 285
+  }
+}

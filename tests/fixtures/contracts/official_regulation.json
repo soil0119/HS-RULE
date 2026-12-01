@@ -1,0 +1,53 @@
+{
+  "regulation_id": "20",
+  "code": "2-1-1",
+  "title": "한성대학교 학칙",
+  "department": "공통",
+  "path": [
+    "제2편 학칙",
+    "제1장 대학"
+  ],
+  "former_names": [],
+  "visibility": "public",
+  "status": "in_force",
+  "latest_history": 1717,
+  "listed": true,
+  "last_seen_at": "2026-11-30T05:37:43Z",
+  "current": {
+    "revision_id": "20:1717",
+    "history": 1717,
+    "kind": "개정",
+    "status": "current",
+    "effective_date": "2026-11-11",
+    "promulgation_date": "2026-11-11",
+    "has_text": true,
+    "official_url": "https://rule.hansung.ac.kr/lmxsrv/law/lawFullView.do?SEQ=20&SEQ_HISTORY=1717",
+    "api_url": "/official/regulations/20/revisions/1717"
+  },
+  "official_url": "https://rule.hansung.ac.kr/lmxsrv/law/lawFullView.do?SEQ=20&SEQ_HISTORY=1717",
+  "api_url": "/official/regulations/20",
+  "snapshot": {
+    "run_id": "20261130T053431316609Z",
+    "generated_at": "2026-11-30T05:44:46Z",
+    "today": "2026-11-30",
+    "complete": false,
+    "incomplete_reasons": [
+      "held_without_previous"
+    ],
+    "regulation_count": 319,
+    "saved_at": "2026-12-01T02:25:06.045919Z"
+  },
+  "revisions": [
+    {
+      "revision_id": "20:1717",
+      "history": 1717,
+      "kind": "개정",
+      "status": "current",
+      "effective_date": "2026-11-11",
+      "promulgation_date": "2026-11-11",
+      "has_text": true,
+      "official_url": "https://rule.hansung.ac.kr/lmxsrv/law/lawFullView.do?SEQ=20&SEQ_HISTORY=1717",
+      "api_url": "/official/regulations/20/revisions/1717"
+    }
+  ]
+}

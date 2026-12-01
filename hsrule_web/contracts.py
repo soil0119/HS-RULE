@@ -1,4 +1,5 @@
 import re
+from datetime import date, datetime
 from typing import Annotated, Any, Literal, Protocol, Self
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, FiniteFloat, ValidationError, model_validator
@@ -93,6 +94,8 @@ class QueryResponse(AnswerFields):
 
 
 class RuleItem(DocumentMetadata):
+    """업로드 PDF 목록 항목. 출처 단위는 문서·페이지다."""
+    kind: Literal["pdf"] = "pdf"
     name: str
     url: str
     code: str = ""
@@ -100,14 +103,135 @@ class RuleItem(DocumentMetadata):
     uploaded: bool = True
 
 
+# --- 공식 규정(#19). 출처 단위는 규정·개정·조문(라벨)·문자 범위이고 페이지가 없다. -------------------------
+
+OfficialStatus = Literal["in_force", "abolition_scheduled", "abolished"]
+RevisionStatus = Literal["current", "upcoming", "superseded", "abolition"]
+
+
+class OfficialSnapshotInfo(BaseModel):
+    """조회 결과의 기준인 마지막 반영 스냅샷(#17). complete=false면 일부 규정이 직전 수집본이거나 빠졌을 수 있다."""
+    run_id: str
+    generated_at: datetime
+    today: date
+    complete: bool
+    incomplete_reasons: list[str]
+    regulation_count: int
+    saved_at: datetime
+
+
+class OfficialRevisionMeta(BaseModel):
+    revision_id: str
+    history: int
+    kind: str
+    status: RevisionStatus
+    effective_date: date
+    promulgation_date: date | None
+    has_text: bool
+    official_url: str
+    api_url: str | None
+
+
+class OfficialRegulationSummary(BaseModel):
+    regulation_id: str
+    code: str
+    title: str
+    department: str
+    path: list[str]
+    former_names: list[str]
+    visibility: Literal["public", "private"]
+    status: OfficialStatus
+    latest_history: int
+    listed: bool | None  # 마지막 반영 스냅샷에 실렸는지. 반영한 적이 없으면 null
+    last_seen_at: datetime
+    current: OfficialRevisionMeta | None
+    official_url: str
+    api_url: str
+
+
+class OfficialRuleItem(BaseModel):
+    """`GET /rules`의 공식 규정 항목. 기존 화면이 쓰는 name·code·dept·url을 그대로 채운다."""
+    kind: Literal["official"] = "official"
+    regulation_id: str
+    title: str
+    name: str
+    code: str
+    dept: str
+    status: OfficialStatus
+    revision_id: str | None
+    effective_date: date | None
+    url: str  # 공식 사이트 원문(서버가 공식 호스트로 구성)
+    api_url: str
+    uploaded: Literal[False] = False
+
+
+class OfficialListing(BaseModel):
+    available: bool
+    snapshot: OfficialSnapshotInfo | None = None
+    total: int = 0
+
+
+class OfficialRegulationsResponse(BaseModel):
+    snapshot: OfficialSnapshotInfo | None
+    regulations: list[OfficialRegulationSummary]
+    total: int
+
+
+class OfficialRegulationDetail(OfficialRegulationSummary):
+    snapshot: OfficialSnapshotInfo | None
+    revisions: list[OfficialRevisionMeta]
+
+
+class OfficialArticle(BaseModel):
+    label: str
+    kind: Literal["article", "addendum"]
+    heading: str
+    chapter: str
+    site_article_id: str
+    start: int  # text의 문자(코드 포인트) 위치
+    end: int
+    deleted: bool
+    api_url: str
+
+
+class OfficialAttachment(BaseModel):
+    name: str
+    file_id: str
+
+
+class OfficialRevisionDetail(BaseModel):
+    snapshot: OfficialSnapshotInfo | None
+    regulation_id: str
+    title: str
+    status: OfficialStatus
+    listed: bool | None
+    revision: OfficialRevisionMeta
+    text: str
+    content_hash: str
+    fetched_at: datetime
+    articles: list[OfficialArticle]
+    attachments: list[OfficialAttachment]
+    warnings: list[str]
+
+
+class OfficialArticleDetail(BaseModel):
+    snapshot: OfficialSnapshotInfo | None
+    regulation_id: str
+    title: str
+    revision: OfficialRevisionMeta
+    article: OfficialArticle
+    text: str  # revision 본문의 [start:end]
+
+
 class RuleChapter(BaseModel):
     chapter: str
-    rules: list[RuleItem]
+    rules: list[Annotated[RuleItem | OfficialRuleItem, Field(discriminator="kind")]]
 
 
 class RulesResponse(BaseModel):
     chapters: list[RuleChapter]
     total: int
+    official: OfficialListing = Field(default_factory=lambda: OfficialListing(available=False))
 
 
 class AdminRulesResponse(BaseModel):
