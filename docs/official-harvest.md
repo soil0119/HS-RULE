@@ -20,7 +20,7 @@ python -m hsrule_crawler.store --database-url "$OWNER_URL" save $S/latest.json
 | `--retries` | 2 | 일시적 실패(연결·시간 초과, 429, 5xx)의 재시도 횟수. 대기는 5초, 10초, … |
 | `--min-interval` | 1.0 | 요청 사이 최소 간격(초) |
 | `--only SEQ…` | 전체 | 일부만 수집한다. 결과는 `complete: false`이고 기준선(`latest.json`)을 바꾸지 않는다 |
-| `--restart` | — | 이어 받을 실행을 버리고 새로 시작한다 |
+| `--restart` | — | 새 목록으로 실행을 시작한다. 새 실행이 만들어지면 이전 실행은 이력으로만 남는다. 목록 요청이 실패하면 기존 실행을 이어 받을 수 있다 |
 
 종료 코드는 다음과 같다.
 - **0**: 완전한 스냅샷을 발행했다.
@@ -30,8 +30,9 @@ python -m hsrule_crawler.store --database-url "$OWNER_URL" save $S/latest.json
 **재개.**
 - `runs/<run_id>/results.jsonl`에 규정마다 결과를 한 줄씩 붙이고, 줄마다 fsync한다.
 - 다시 실행하면 성공한 규정은 건너뛰고, 실패했거나 아직 받지 않은 규정만 받는다.
-- 강제 종료로 마지막 줄이 잘렸으면 그 규정은 다시 받는다. 다음 기록은 새 줄에 쓴다.
-- 실행의 기준일(`today`)이 오늘과 다르면 이어 받지 않는다. 시행 개정 판단이 날짜에 따라 달라지기 때문이다. 이때는 `--restart`로 새로 시작한다.
+- 강제 종료로 마지막 줄이 한글 문자 중간에서 잘려도 앞선 성공 기록은 보존한다. `status`는 파일을 읽기만 하고, `run`이 잘린 마지막 기록을 제거한 뒤 해당 규정을 다시 받는다.
+- 실행의 기준일(`today`)이 바뀌었는데 수집할 항목이 남았다면 `--restart`로 새 목록을 받는다. 실행별 스냅샷까지 쓴 뒤 발행만 중단됐다면 날짜가 바뀌어도 `publish` 또는 `run`으로 마칠 수 있다.
+- 같은 작업 폴더에서 `run`과 `publish`는 한 번에 하나만 실행된다. 이미 실행 중이면 두 번째 명령은 종료 코드 2를 반환한다. 진행 상황은 `status`로 확인한다.
 
 ## 실패 처리
 
@@ -62,10 +63,11 @@ python -m hsrule_crawler.store --database-url "$OWNER_URL" save $S/latest.json
 ## 스냅샷
 
 `snapshots/<run_id>.json`과 `latest.json`(마지막 전체 발행본 사본)이다. 발행 순서는 다음과 같다.
-1. 스키마를 검사한다.
-2. 같은 폴더의 임시 파일에 쓰고 fsync한 뒤 `os.replace`로 바꾼다.
+1. 직전 발행본과 변경 내역을 비교하고 검증한 결과를 `snapshots/<run_id>.json`에 저장한다.
+2. 전체 수집이면 그 사본으로 `latest.json`을 교체한다. 일부 수집(`--only`)은 이 단계를 건너뛴다.
+3. 마지막으로 `run.json`에 발행 완료를 기록한다.
 
-읽는 쪽은 이전 파일이나 새 파일만 본다. 검사나 쓰기가 실패하면 기존 `latest.json`은 그대로이고, 실행도 발행 전 상태로 남는다.
+각 파일은 같은 폴더의 임시 파일에 쓴 뒤 fsync와 `os.replace`로 교체한다. 2단계 직후 중단되면 조회자는 이미 새 `latest.json`을 볼 수 있다. 이때 `publish`를 다시 실행하면 실행별 스냅샷에 기록된 변경 목록과 생성 시각을 그대로 사용해 발행을 마친다.
 
 ```json
 {"schema_version": 1, "complete": true, "failures": [], "generated_at": "…", "run_id": "…", "today": "2026-11-30",
@@ -98,7 +100,7 @@ python -m hsrule_crawler.store --database-url "$OWNER_URL" save $S/latest.json
 
 ## 검증
 
-**오프라인** (`tests/test_harvest.py`, 23개. 목록은 실제 HTML fixture, 규정 수집은 대역 함수)
+**오프라인** (`tests/test_harvest.py`. 목록은 실제 HTML fixture, 규정 수집은 대역 함수)
 - 완전한 발행과 색인기 `read_snapshot` 호환
 - 변경 감지 5종, 목록에서 사라진 규정
 - 실패 시 옮겨 싣기와 `complete: false`, 첫 실행 실패
@@ -113,7 +115,9 @@ python -m hsrule_crawler.store --database-url "$OWNER_URL" save $S/latest.json
 - 보류 항목을 옮겨 실은 complete 스냅샷에서는 목록에서 실제로 사라진 규정만 색인에서 지워짐. complete 스냅샷에 목록 규정이 빠지면 발행 거부.
 - 잘린 체크포인트 줄. 이 테스트로 잘린 줄 뒤에 새 기록이 붙어 두 줄이 함께 깨지는 버그를 찾아 고쳤다.
 - 이전 실패의 재시도, 일부 수집이 기준선을 바꾸지 않음
-- 발행 중 쓰기 실패 시 기존 `latest.json` 보존, `regulation_id` 중복 거부
+- 재시작 후 이전 실행 재개 방지, 동시 쓰기 거부, UTF-8 마지막 기록 복구
+- 스냅샷 저장 전 쓰기 실패 시 이전 발행본 유지, 저장 후에는 최초 변경 목록을 보존해 발행 재개, 이전 실행 재발행 시 최신본 유지
+- `regulation_id` 중복 및 다른 실행의 스냅샷 거부
 - `FetchError` 재시도 분류(503·429·연결·시간 초과는 재시도, 404·인증서 오류는 재시도 안 함)
 
 위 방어 코드 11곳(PR #97 리뷰 수정 2곳 포함)을 하나씩 빼면 각각 테스트가 실패하는 것을 확인했다.
