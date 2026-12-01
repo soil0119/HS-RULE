@@ -15,15 +15,16 @@ from hsrule_web.auth import LoginLimiter, LoginRequest, LoginResponse, issue_tok
 from hsrule_web.contracts import (
     MAX_JSON_BODY, MAX_MULTIPART_BODY, AdminRulesResponse, DeleteResponse, HealthResponse, OfficialArticleDetail,
     OfficialListing, OfficialRegulationDetail, UploadListing, OfficialRegulationsResponse, OfficialRevisionDetail, OfficialRuleItem,
-    QueryRequest, QueryResponse, QuerySource, RagAnswer, RagBackend, RuleChapter, RuleItem, RulesResponse,
-    SourceReference, UploadResponse, call_rag, invalid_rag_response, require_rag, source_url,
+    OfficialQuerySource, OfficialSourceReference, PdfQuerySource, QueryRequest, QueryResponse, RagAnswer, RagBackend,
+    RuleChapter, RuleItem, RulesResponse, SourceReference, UploadResponse, call_rag, invalid_rag_response, require_rag,
+    source_url,
 )
 from hsrule_web.documents import DOCUMENT_ID_PATTERN, DocumentMetadata, DocumentStore, Visibility, read_upload
 from hsrule_web.errors import APIError, error_response
 from hsrule_web.file_response import SourcePDFResponse
 from hsrule_web.official import (
     LISTED_STATUSES, MAX_HISTORY, REGULATION_ID_PATTERN, OfficialSource, article_item, listed, not_found,
-    regulation_summary, revision_meta, snapshot_info,
+    regulation_summary, revision_meta, snapshot_info, verify_citation,
 )
 from hsrule_web.settings import BASE_DIR, Settings
 from routers.teacher import router as teacher_router
@@ -317,11 +318,18 @@ def create_app(
     @app.post("/query", response_model=QueryResponse, response_model_exclude_none=True, max_body_size=MAX_JSON_BODY)
     def query(data: QueryRequest):
         backend = require_rag(rag_backend)
-        store = get_store()
+        if document_store is None and official_source is None:
+            get_store()  # 출처를 확인할 저장소가 없으면 모델을 부르기 전에 503
         result = call_rag(backend.answer, RagAnswer, data.question.strip(),
                           [message.model_dump() for message in data.messages],
                           include_private=False, language=data.language)
-        sources = verified_sources(store, result.sources)
+        # 출처는 형식별 저장소로 확인한다. 쓰지 않는 저장소가 설정되지 않았거나 고장이어도 답변은 낸다.
+        official = [ref for ref in result.sources if isinstance(ref, OfficialSourceReference)]
+        pdfs = [ref for ref in result.sources if isinstance(ref, SourceReference)]
+        verified = dict(verified_sources(get_store(), pdfs) if pdfs else {})
+        if official:
+            verified.update(verified_official_sources(get_official(), official, include_private=False))
+        sources = [verified[id(ref)] for ref in result.sources]
         if result.found and not sources:
             raise invalid_rag_response()
         return QueryResponse(**result.model_dump(exclude={"sources"}), sources=sources)
@@ -393,8 +401,21 @@ def valid_host(authority: str, allowed_hosts: tuple[str, ...]) -> bool:
         return False
 
 
-def verified_sources(store: DocumentStore, references: list[SourceReference]) -> list[QuerySource]:
-    sources = []
+def verified_official_sources(official: OfficialSource, references: list[OfficialSourceReference], *,
+                              include_private: bool) -> dict[int, OfficialQuerySource]:
+    """공식 출처를 원천 DB로 확인한다(#66). 하나라도 허용되지 않으면 전체 응답을 502로 거부한다."""
+    revisions = official.cited_revisions(ref.revision_id for ref in references)
+    sources = {}
+    for reference in references:
+        item = verify_citation(reference, revisions.get(reference.revision_id), include_private=include_private)
+        if item is None:
+            raise invalid_rag_response()
+        sources[id(reference)] = OfficialQuerySource(**item)
+    return sources
+
+
+def verified_sources(store: DocumentStore, references: list[SourceReference]) -> dict[int, PdfQuerySource]:
+    sources = {}
     metadata_cache: dict[str, DocumentMetadata] = {}
     for reference in references:
         document_id = reference.document_id
@@ -407,8 +428,8 @@ def verified_sources(store: DocumentStore, references: list[SourceReference]) ->
         metadata = metadata_cache[document_id]
         if reference.page_end > metadata.page_count:
             raise invalid_rag_response()
-        sources.append(QuerySource(**reference.model_dump(), title=metadata.title,
-                                   url=source_url(document_id, reference.page_start)))
+        sources[id(reference)] = PdfQuerySource(**reference.model_dump(), title=metadata.title,
+                                                url=source_url(document_id, reference.page_start))
     return sources
 
 

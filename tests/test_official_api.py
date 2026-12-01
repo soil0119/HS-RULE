@@ -5,7 +5,6 @@ import tempfile
 import unittest
 from contextlib import closing
 from pathlib import Path
-from unittest.mock import patch
 from urllib.parse import quote
 from uuid import uuid4
 
@@ -294,6 +293,125 @@ class OfficialApiTests(unittest.TestCase):
                     cur.execute(statement)
                 conn.rollback()
 
+    # --- 질의 출처 (#66) ------------------------------------------------------------------------------
+
+    def answering_client(self, hits, citations=("S1",), **kwargs):
+        """실제 RegulationAdapter에 대역 모델·검색기를 넣은 앱. 검색 결과는 색인과 같은 청킹 코드로 만든다."""
+        from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
+        from langchain_core.messages import AIMessage
+
+        from hsrule.adapter import RegulationAdapter
+        from test_chains import StubSearcher
+
+        answer = json.dumps({"found": True, "answer": "근거 조항에 따라 가능합니다.", "citations": list(citations),
+                             "followups": []}, ensure_ascii=False)
+        model = GenericFakeChatModel(messages=iter([AIMessage(answer)]))
+        return self.client(rag_backend=RegulationAdapter(model, StubSearcher(hits)), **kwargs)
+
+    def test_query_with_official_html_sources_returns_verified_articles(self):
+        second = self.seed()
+        hits = official_hits(second[0])
+        article = next(h for h in hits if h["article_id"].startswith("제"))
+        addendum = next(h for h in hits if h["article_id"].startswith("부칙"))
+        client = self.answering_client([article, addendum], citations=("S1", "S2"))
+        response = client.post("/query", json={"question": "휴학은 언제 할 수 있나요?"})
+        self.assertEqual(response.status_code, 200, response.text)  # 수정 전: 502 rag_invalid_response
+        body = response.json()
+        current = client.get("/official/regulations/20/current").json()
+        labels = {a["label"] for a in current["articles"]}
+        for source, hit in zip(body["sources"], [article, addendum]):
+            with self.subTest(article=hit["article_id"]):
+                self.assertEqual(source["kind"], "official_html")
+                self.assertEqual((source["regulation_id"], source["revision_id"], source["history"]),
+                                 ("20", "20:1647", 1647))
+                self.assertEqual(source["title"], "한성대학교 학칙")
+                self.assertEqual(source["url"], "https://rule.hansung.ac.kr/lmxsrv/law/lawFullView.do?SEQ=20&SEQ_HISTORY=1647")
+                self.assertNotIn("page_start", source)
+                self.assertEqual(current["text"][source["start"]:source["end"]], hit["content"])
+                self.assertIn(source["article"], labels)
+                self.assertTrue(hit["article_id"].startswith(source["article"]))  # 부칙 안의 조는 그 부칙
+                self.assertEqual(client.get(source["api_url"]).json()["article"]["label"], source["article"])
+                self.assertEqual(source["score"], 0.8)
+        folder = Path(__file__).with_name("fixtures") / "contracts"
+        expected = json.loads((folder / "official_query.json").read_text(encoding="utf-8"))
+        self.assertEqual(key_shape(expected), key_shape(body))
+        # 리포트에는 가짜 페이지 없이 조문·시행일·공식 원문 주소를 적는다.
+        export = {"content": body["answer"], "question": "휴학", "sources": body["sources"]}
+        pdf = client.post("/export/pdf", json=export)
+        self.assertEqual((pdf.status_code, pdf.content[:4]), (200, b"%PDF"), pdf.text[:200])
+        docx = client.post("/export/docx", json=export)
+        self.assertEqual(docx.status_code, 200, docx.text)
+        text = docx_text(docx.content)
+        self.assertIn(f"한성대학교 학칙 {body['sources'][0]['article']} (공식 규정, 시행 ", text)
+        self.assertIn(body["sources"][0]["url"].replace("&", "&amp;"), text)
+        self.assertNotIn("(p. ", text)
+        forged = dict(body["sources"][0], url="https://evil.example/")
+        self.assertEqual(client.post("/export/docx", json=export | {"sources": [forged]}).status_code, 422)
+
+    def test_query_rejects_official_sources_not_backed_by_the_source_db(self):
+        second = self.seed()
+        hits = official_hits(second[0])
+        current = self.client().get("/official/regulations/20/current").json()
+        index = next(i for i, a in enumerate(current["articles"]) if a["kind"] == "article")
+        article = next(h for h in hits if h["article_id"] == current["articles"][index]["label"])
+        far = current["articles"][index + 3]["label"]
+        # 21: 현재 시행 중이지만 비공개(색인의 공개 표시가 낡은 경우). make_item의 부칙은 사이트 ID가 비어 있어 채운다.
+        private_item = second[1] | {"articles": [dict(a, id=a["id"] or "addendum") for a in second[1]["articles"]]}
+        private = official_hits(private_item)[1]
+        cases = {
+            "없는 조문": dict(article, article_id="제999조"),
+            "다른 조문 라벨": dict(article, article_id=far),
+            "조문 밖 구간이라고 주장": dict(article, article_id=""),
+            "이전 개정": dict(article, revision_id="20:1453"),
+            "시행 예정 개정(본문 없음)": dict(article, revision_id="20:1700"),
+            "없는 개정": dict(article, revision_id="20:9999"),
+            "다른 규정의 개정": dict(article, regulation_id="23"),
+            "폐지 규정": dict(article, regulation_id="22", revision_id="22:9"),
+            "본문 밖 범위": dict(article, source_end=len(current["text"]) + 1),
+            "빈 범위": dict(article, source_end=article["source_start"]),
+            "비공개 규정": private,
+        }
+        for name, hit in cases.items():
+            with self.subTest(name):
+                response = self.answering_client([hit]).post("/query", json={"question": "휴학?"})
+                self.assert_error(response, 502, "rag_invalid_response")
+        # 출처 하나라도 허용되지 않으면 전체 응답을 거부한다.
+        response = self.answering_client([article, cases["없는 조문"]], citations=("S1", "S2")).post(
+            "/query", json={"question": "휴학?"})
+        self.assert_error(response, 502, "rag_invalid_response")
+        self.assertEqual(self.answering_client([article]).post("/query", json={"question": "휴학?"}).status_code, 200)
+
+    def test_query_checks_each_source_kind_against_its_own_store(self):
+        from hsrule_web.official import OfficialSource
+        from psycopg2.extensions import make_dsn
+
+        second = self.seed()
+        official = {k: v for k, v in official_hits(second[0])[1].items() if k != "content"}
+        official = dict(official, source_kind="official_html", score=None)
+        pdf = {"document_id": PUBLIC, "page_start": 1, "page_end": 1}
+
+        class Backend:
+            def __init__(self, sources):
+                self.sources = sources
+
+            def answer(self, question, messages, include_private=False, *, language="ko"):
+                return {"answer": "답변", "found": True, "followups": [], "sources": self.sources}
+
+        both = self.client(rag_backend=Backend([official, pdf])).post("/query", json={"question": "q"})
+        self.assertEqual(both.status_code, 200, both.text)
+        self.assertEqual([s["kind"] for s in both.json()["sources"]], ["official_html", "pdf"])
+        # 쓰지 않는 저장소가 없거나 고장이어도 답변은 낸다. 필요한 저장소가 없으면 503이다.
+        self.assertEqual(configured_client(document_store=self.pdfs, rag_backend=Backend([pdf])).post(
+            "/query", json={"question": "q"}).status_code, 200)
+        self.assert_error(configured_client(document_store=self.pdfs, rag_backend=Backend([official])).post(
+            "/query", json={"question": "q"}), 503, "official_not_configured")
+        empty = "api_empty_" + uuid4().hex
+        self.admin_sql(self.sql.SQL("CREATE SCHEMA {}").format(self.sql.Identifier(empty)))
+        self.addCleanup(self.admin_sql, self.sql.SQL("DROP SCHEMA {} CASCADE").format(self.sql.Identifier(empty)))
+        broken = configured_client(document_store=self.pdfs, rag_backend=Backend([official]),
+                                   official_source=OfficialSource(make_dsn(DSN, options=f"-c search_path={empty}")))
+        self.assert_error(broken.post("/query", json={"question": "q"}), 503, "official_unavailable")
+
     # --- 공유 예시 ---------------------------------------------------------------------------------
 
     def test_examples_match_api_response_shape(self):
@@ -316,6 +434,25 @@ class OfficialApiTests(unittest.TestCase):
                 actual = actual | {"chapters": [c for c in actual["chapters"] if c["rules"][0]["kind"] == "official"]}
             with self.subTest(name=name):
                 self.assertEqual(key_shape(expected), key_shape(actual))
+
+
+def official_hits(item, visibility="public"):
+    """색인기(#23·#60)와 같은 청킹 코드로 만든 검색 결과. 실제 색인이 내는 출처 키·범위와 같다."""
+    from hsrule.official_chunking import chunk_regulation
+    from test_official_chunking import local_tokenizer
+
+    chunks = chunk_regulation(item, local_tokenizer(item["text"]))
+    return [{"content": c["content"], "id": c["id"], "regulation_id": c["regulation_id"],
+             "revision_id": c["revision_id"], "title": item["title"], "article_id": c["article_id"],
+             "official_url": c["official_url"], "source_start": c["source_start"], "source_end": c["source_end"],
+             "visibility": visibility, "cosine": 0.8} for c in chunks if not c["deleted"]]
+
+
+def docx_text(content: bytes) -> str:
+    from zipfile import ZipFile
+    import io
+
+    return ZipFile(io.BytesIO(content)).read("word/document.xml").decode("utf-8")
 
 
 def key_shape(value):
@@ -349,3 +486,43 @@ class CodeOrderTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CitationRuleTests(unittest.TestCase):
+    """verify_citation 규칙(#66). 본문 100자: 제1조 [10,30), 제2조 [30,60), 부칙#1 [70,90), 뒤는 별표."""
+
+    REVISION = {"regulation_id": "20", "history": 7, "revision_status": "current", "effective_date": None,
+                "text_length": 100, "title": "학칙", "visibility": "public", "status": "in_force",
+                "articles": [{"label": "제1조", "kind": "article", "start_offset": 10, "end_offset": 30},
+                             {"label": "제2조", "kind": "article", "start_offset": 30, "end_offset": 60},
+                             {"label": "부칙#1", "kind": "addendum", "start_offset": 70, "end_offset": 90}]}
+
+    def check(self, label, start, end, include_private=False, **changes):
+        from hsrule_web.contracts import OfficialSourceReference
+        from hsrule_web.official import verify_citation
+
+        reference = OfficialSourceReference(source_kind="official_html", regulation_id="20", revision_id="20:7",
+                                            article_id=label, source_start=start, source_end=end)
+        item = verify_citation(reference, self.REVISION | changes, include_private=include_private)
+        return None if item is None else item["article"] or ""
+
+    def test_accepted(self):
+        for args, article in [(("제1조", 0, 20), "제1조"),  # 앞의 장 제목부터 시작하는 청크
+                              (("제 2 조", 30, 60), "제2조"), (("제2조", 60, 70), "제2조"),
+                              (("부칙#1", 62, 68), "부칙#1"), (("부칙#1제2조", 75, 90), "부칙#1"),
+                              (("", 0, 8), ""), (("별표/서식", 90, 100), "")]:
+            with self.subTest(args=args):
+                self.assertEqual(self.check(*args), article)
+        self.assertEqual(self.check("제1조", 10, 20, include_private=True, visibility="private"), "제1조")
+
+    def test_rejected(self):
+        for args, changes in [(("제2조", 10, 20), {}), (("제1조", 25, 40), {}), (("제1조", 10, 20), {"text_length": 15}),
+                              (("", 25, 35), {}), (("제9조", 0, 8), {}), (("부칙", 92, 100), {}),
+                              (("부칙#1제2조x", 75, 85), {}), (("부칙#10제2조", 75, 85), {}),
+                              (("제1조", 10, 20), {"revision_status": "superseded"}),
+                              (("제1조", 10, 20), {"text_length": None}),
+                              (("제1조", 10, 20), {"visibility": "private"}),
+                              (("제1조", 10, 20), {"status": "abolished"}),
+                              (("제1조", 10, 20), {"regulation_id": "21"})]:
+            with self.subTest(args=args, changes=changes):
+                self.assertIsNone(self.check(*args, **changes))

@@ -145,7 +145,7 @@ class WebAPITests(unittest.TestCase):
         self.assertTrue(result["found"])
         self.assertEqual(result["followups"], ["관련 질문"])
         self.assertEqual(result["sources"], [
-            {"document_id": PUBLIC, "page_start": 1, "page_end": 2, "score": 0.9,
+            {"kind": "pdf", "document_id": PUBLIC, "page_start": 1, "page_end": 2, "score": 0.9,
              "title": "Official title", "url": f"/documents/{PUBLIC}/file#page=1"},
         ])
 
