@@ -81,7 +81,7 @@ python -m hsrule_crawler.store --database-url "$OWNER_URL" save items.jsonl     
 | `stale_item` | 저장된 것보다 먼저 수집한 항목(`fetched_at`), 최신 개정 번호가 줄어든 항목, 저장된 시행 개정보다 앞선 개정을 시행 중이라고 하는 항목. 늦게 끝난 수집이 새 상태를 되돌리지 않게 한다 |
 | `content_changed` | 이미 본문이 있는 개정의 본문 해시가 다름. 덮어쓰지 않는다. 파서 규칙을 바꿔 다시 해석했을 때처럼 의도한 경우에만 `--replace-content`로 교체한다(그 개정의 조문·첨부를 다시 넣는다) |
 
-**스냅샷 완전성.** 이번 범위가 아니다. 목록에서 사라진 규정을 원천에서 어떻게 표시할지는 #17에서 `complete`·`failures`와 함께 정한다. 그 전까지 `save`는 입력에 없는 규정을 건드리지 않는다.
+**스냅샷과의 관계(#17).** `save`는 입력에 없는 규정을 건드리지 않는다. 실패해서 직전 발행본에서 옮겨 실은 항목(`carried_over`)도 저장하지 않는다. 목록에서 사라진 규정은 스냅샷 `changes`에 `missing_from_catalog`로 남고, 원천 행은 지우지 않는다. 마지막 확인 시각은 `last_seen_at`에 남는다. 조회 API(#19)는 마지막 완전한 스냅샷보다 `last_seen_at`이 오래된 규정을 목록에서 빼야 한다. 자세한 내용은 [official-harvest.md](official-harvest.md)에 있다.
 
 ## migration·권한·복원
 

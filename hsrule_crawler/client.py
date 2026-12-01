@@ -16,7 +16,15 @@ REDIRECT_STATUSES = {301, 302, 303, 307, 308}
 
 
 class FetchError(RuntimeError):
-    """네트워크 오류나 200이 아닌 응답. 재시도 여부는 호출 측(#17)이 정한다."""
+    """네트워크 오류나 200이 아닌 응답. 재시도 여부는 호출 측(#17)이 retryable로 정한다.
+
+    retryable: 연결·시간 초과, 429, 5xx처럼 잠시 뒤 다시 하면 될 수 있는 실패.
+    """
+
+    def __init__(self, message: str, *, status: int | None = None, retryable: bool = False):
+        super().__init__(message)
+        self.status = status
+        self.retryable = retryable
 
 
 def _check_official(url: str, page: str) -> None:
@@ -56,12 +64,17 @@ class OfficialClient:
                 # verify는 넘기지 않는다(requests 기본값: 인증서 검증). 쿠키도 주입하지 않는다.
                 response = self.session.get(url, params=query, timeout=self.timeout, allow_redirects=False)
             except requests.RequestException as exc:
-                raise FetchError(f"{page} 요청 실패: {type(exc).__name__}") from None
+                # 인증서 오류는 다시 해도 같다. 연결·시간 초과만 재시도 대상이다.
+                transient = (isinstance(exc, (requests.ConnectionError, requests.Timeout))
+                             and not isinstance(exc, requests.exceptions.SSLError))
+                raise FetchError(f"{page} 요청 실패: {type(exc).__name__}", retryable=transient) from None
             current = response.url
             _check_official(current, page)
             if response.status_code not in REDIRECT_STATUSES:
                 if response.status_code != 200:
-                    raise FetchError(f"{page} 응답 {response.status_code}")
+                    status = response.status_code
+                    raise FetchError(f"{page} 응답 {status}", status=status,
+                                     retryable=status == 429 or status >= 500)
                 response.encoding = response.encoding or "utf-8"
                 return response.text
             location = response.headers.get("Location")

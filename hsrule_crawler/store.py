@@ -325,8 +325,8 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     failed = 0
     for item in read_items(args.items):
-        if "error" in item:
-            continue  # 수집 실패 항목은 저장 대상이 아니다(완전성 판단은 #17).
+        if "error" in item or item.get("carried_over"):
+            continue  # 수집 실패 항목과, 실패해서 직전 스냅샷에서 옮겨 실은 항목(#17)은 저장하지 않는다.
         try:
             result = store.save_item(item, replace_content=args.replace_content)
         except SourceStoreError as exc:
