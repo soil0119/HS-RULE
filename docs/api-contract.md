@@ -35,7 +35,7 @@ API 오류 응답에는 문자열 `detail`, 안정적인 `code`, `request_id`가
 
 | 요청 | 권한 | 성공 응답 |
 |---|---|---|
-| `GET /rules` | 공개 | `{chapters:[{chapter,rules}],total,official}`. 공식 규정은 편(`제2편 학칙` 등)별 장에, 공개 업로드 PDF는 마지막 `업로드 규정` 장에 모입니다. 항목의 `kind`가 `official`/`pdf`로 둘을 구분합니다. 형식은 아래 [공식 규정 조회](#공식-규정-조회-19)를 참고하세요. PDF 항목은 문서 메타데이터와 `name`·`url`·`code`·`dept`·`uploaded`이고, `name`은 제목, `url`은 원본 경로입니다. |
+| `GET /rules` | 공개 | `{chapters:[{chapter,rules}],total,official,uploads}`. 공식 규정은 편(`제2편 학칙` 등)별 장에, 공개 업로드 PDF는 마지막 `업로드 규정` 장에 모입니다. 항목의 `kind`가 `official`/`pdf`로 둘을 구분합니다. 형식은 아래 [공식 규정 조회](#공식-규정-조회-19)를 참고하세요. PDF 항목은 문서 메타데이터와 `name`·`url`·`code`·`dept`·`uploaded`이고, `name`은 제목, `url`은 원본 경로입니다. |
 | `GET /uploaded-rules` | 관리자 | `{rules:[문서 메타데이터]}`. 공개·비공개 문서를 포함합니다. |
 | `POST /upload-regulation` | 관리자 | multipart `file` 및 선택 `title`, `visibility`. 성공 시 201 `{success:true,document}`. |
 | `DELETE /uploaded-rules/{document_id}` | 관리자 | `{success:true,document_id}`. |
@@ -80,7 +80,15 @@ PDF 한 파일당 최대 20 MiB·1,000페이지이며, 같은 SHA-256의 파일�
   - 404 `official_article_not_found`
   - 503 `official_unavailable`: 원천 DB 연결·초기화·권한 문제
   - 503 `official_not_configured`: `DATABASE_URL` 없음
-  - `GET /rules`는 공식 저장소를 쓸 수 없어도 실패하지 않습니다. 업로드 PDF만 내고 `official.available:false`로 알립니다.
+  - `GET /rules`는 한쪽 저장소만 고장 나면 실패하지 않습니다.
+    - 공식 저장소를 쓸 수 없으면 업로드 PDF만 내고 `official.available:false`로 알립니다.
+    - 업로드 PDF 저장소를 쓸 수 없으면 공식 목록만 내고 `uploads.available:false`로 알립니다.
+    - 둘 다 쓸 수 없으면 PDF 저장소의 오류를 그대로 냅니다.
+- **시간 제한·동시 처리**:
+  - 공식 조회는 잠금 대기 2초, 쿼리 5초, 연결 3초를 넘으면 503 `official_unavailable`을 냅니다. 마이그레이션·백업 복원 중 테이블이 잠겨도 요청이 무한정 기다리지 않습니다.
+  - 이 제한은 `DATABASE_URL`의 기존 `options` 뒤에 덧붙입니다.
+  - `/official/…`도 문서 조회처럼 워커당 동시 8개 제한을 함께 쓰고, 넘으면 429와 `Retry-After`를 냅니다.
+  - 2026-12-01 오류 점검에서, 제한이 없을 때 잠긴 DB를 기다리는 요청 50개가 서버 전체(`/health/live` 포함)를 멈추게 하는 것을 재현하고 고쳤습니다.
 - **응답 예시**: `tests/fixtures/contracts/official_rules.json`, `official_regulation.json`, `official_revision.json`, `official_article.json`. 2026-11-30 실제 전체 수집 결과를 줄였습니다. API 응답의 키 구조가 예시와 달라지면 `tests/test_official_api.py`가 실패합니다.
 
 ### 출처 타입 구분

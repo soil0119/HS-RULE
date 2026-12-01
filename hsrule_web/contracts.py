@@ -171,6 +171,11 @@ class OfficialListing(BaseModel):
     total: int = 0
 
 
+class UploadListing(BaseModel):
+    available: bool
+    total: int = 0
+
+
 class OfficialRegulationsResponse(BaseModel):
     snapshot: OfficialSnapshotInfo | None
     regulations: list[OfficialRegulationSummary]
@@ -232,6 +237,7 @@ class RulesResponse(BaseModel):
     chapters: list[RuleChapter]
     total: int
     official: OfficialListing = Field(default_factory=lambda: OfficialListing(available=False))
+    uploads: UploadListing = Field(default_factory=lambda: UploadListing(available=True))
 
 
 class AdminRulesResponse(BaseModel):

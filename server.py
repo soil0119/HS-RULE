@@ -14,7 +14,7 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 from hsrule_web.auth import LoginLimiter, LoginRequest, LoginResponse, issue_token, optional_admin, require_admin
 from hsrule_web.contracts import (
     MAX_JSON_BODY, MAX_MULTIPART_BODY, AdminRulesResponse, DeleteResponse, HealthResponse, OfficialArticleDetail,
-    OfficialListing, OfficialRegulationDetail, OfficialRegulationsResponse, OfficialRevisionDetail, OfficialRuleItem,
+    OfficialListing, OfficialRegulationDetail, UploadListing, OfficialRegulationsResponse, OfficialRevisionDetail, OfficialRuleItem,
     QueryRequest, QueryResponse, QuerySource, RagAnswer, RagBackend, RuleChapter, RuleItem, RulesResponse,
     SourceReference, UploadResponse, call_rag, invalid_rag_response, require_rag, source_url,
 )
@@ -209,14 +209,24 @@ def create_app(
                 chapters = [RuleChapter(chapter=name, rules=items) for name, items in grouped.items()]
                 total = len(rows)
                 official = OfficialListing(available=True, snapshot=snapshot_info(snapshot), total=total)
-        public_documents = get_store().list() if document_store is not None or official_source is None else []
+        if official_source is None:
+            public_documents = get_store().list()  # 공식 저장소가 없으면 예전처럼 PDF 목록 오류를 그대로 낸다
+        else:
+            try:
+                public_documents = get_store().list()
+            except APIError:
+                # 업로드 PDF 저장소 장애가 공식 목록까지 막지 않게 한다. 둘 다 쓸 수 없으면 실패로 알린다.
+                if not official.available:
+                    raise
+                public_documents = None
         entries = [
             RuleItem(**metadata.model_dump(), name=metadata.title, url=source_url(metadata.id))
-            for metadata in public_documents if metadata.visibility == "public"
+            for metadata in public_documents or [] if metadata.visibility == "public"
         ]
         if entries:
             chapters.append(RuleChapter(chapter="업로드 규정", rules=entries))
-        return RulesResponse(chapters=chapters, total=total + len(entries), official=official)
+        return RulesResponse(chapters=chapters, total=total + len(entries), official=official,
+                             uploads=UploadListing(available=public_documents is not None, total=len(entries)))
 
     @app.get("/official/regulations", response_model=OfficialRegulationsResponse)
     def official_regulations(status: Literal["listed", "abolished", "all"] = "listed",
@@ -357,7 +367,7 @@ class RequestAdmission:
                 raise APIError(400, "invalid_host", "허용되지 않은 호스트입니다.")
             path = scope["path"]
             limited = (request.method in ("POST", "DELETE") or path in ("/health", "/rules", "/uploaded-rules")
-                       or path.startswith("/documents/"))
+                       or path.startswith(("/documents/", "/official/")))
             if limited and not self.slots.acquire(blocking=False):
                 raise APIError(429, "request_limit", "요청이 많습니다. 잠시 후 다시 시도해 주세요.",
                                {"Retry-After": "1"})

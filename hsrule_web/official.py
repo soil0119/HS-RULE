@@ -8,6 +8,7 @@ from contextlib import closing, contextmanager
 from urllib.parse import quote
 
 import psycopg2
+from psycopg2.extensions import make_dsn, parse_dsn
 from psycopg2.extras import RealDictCursor
 
 from hsrule_crawler.collect import official_url
@@ -16,6 +17,8 @@ from hsrule_web.errors import APIError
 REGULATION_ID_PATTERN = r"^[1-9][0-9]{0,9}$"
 MAX_HISTORY = 2_147_483_647
 LISTED_STATUSES = ("in_force", "abolition_scheduled")
+CONNECT_TIMEOUT = 3
+SESSION_OPTIONS = "-c lock_timeout=2000 -c statement_timeout=5000"  # ms. 넘으면 QueryCanceled → 503
 
 
 def regulation_path(regulation_id: str) -> str:
@@ -45,6 +48,15 @@ def unavailable() -> APIError:
     return APIError(503, "official_unavailable", "공식 규정 저장소를 사용할 수 없습니다.")
 
 
+def session_dsn(database_url: str) -> str:
+    """연결 문자열에 시간 제한을 더한다. connect(options=…)로 넘기면 URL에 이미 있는 options(search_path 등)를
+    덮어쓰므로, 기존 options 뒤에 붙인다. 운영자가 URL에 더 짧은 제한을 넣었으면 뒤에 오는 값이 이긴다."""
+    params = parse_dsn(database_url)
+    params["options"] = " ".join(filter(None, [SESSION_OPTIONS, params.get("options", "")]))
+    params.setdefault("connect_timeout", str(CONNECT_TIMEOUT))
+    return make_dsn(**params)
+
+
 REGULATION_COLUMNS = """
     g.regulation_id, g.code, g.title, g.department, g.path, g.former_names, g.visibility, g.status,
     g.latest_history, g.first_seen_at, g.last_seen_at, g.listed_run_id
@@ -54,16 +66,19 @@ REGULATION_COLUMNS = """
 class OfficialSource:
     def __init__(self, database_url: str):
         self.database_url = database_url
+        self._dsn = session_dsn(database_url)
 
     @contextmanager
     def _cursor(self):
         try:
-            with closing(psycopg2.connect(self.database_url, connect_timeout=3)) as conn:
+            # 마이그레이션·복원이 테이블을 잠그거나 쿼리가 느려도 요청이 무한정 기다리지 않게 한다. 기다린 요청이
+            # 워커 스레드를 모두 차지하면 서버 전체(/health/live 포함)가 응답하지 않는다(#19 오류 점검에서 재현).
+            with closing(psycopg2.connect(self._dsn)) as conn:
                 conn.set_session(readonly=True)
                 with conn, conn.cursor(cursor_factory=RealDictCursor) as cursor:
                     yield cursor
-        except (psycopg2.OperationalError, psycopg2.ProgrammingError):
-            # 연결 실패, 테이블 없음(init 전), 권한 없음(grant-read 전)
+        except (psycopg2.OperationalError, psycopg2.ProgrammingError, psycopg2.InterfaceError):
+            # 연결 실패·끊김, 잠금·시간 초과(QueryCanceled), 테이블 없음(init 전), 권한 없음(grant-read 전)
             raise unavailable() from None
 
     # --- 조회 -------------------------------------------------------------------------------------

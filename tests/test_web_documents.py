@@ -169,7 +169,8 @@ class PostgresDocumentTests(unittest.TestCase):
         )))
         # 공식 규정 원천(src_*)이 없는 DB: 업로드 PDF 목록만 내고 공식 저장소를 쓸 수 없다고 알린다(#19).
         self.assertEqual(automatic_store_client.get("/rules").json(), {
-            "chapters": [], "total": 0, "official": {"available": False, "snapshot": None, "total": 0}})
+            "chapters": [], "total": 0, "official": {"available": False, "snapshot": None, "total": 0},
+            "uploads": {"available": True, "total": 0}})
         token = client.post("/login", json={"username": "test-admin", "password": PASSWORD}).json()["token"]
         auth = {"Authorization": "Bearer " + token}
         data = make_pdf("First original page", "", "Third original page")

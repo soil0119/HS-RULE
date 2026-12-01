@@ -114,6 +114,35 @@ class OfficialApiTests(unittest.TestCase):
         self.assertEqual([c["chapter"] for c in body["chapters"]], ["업로드 규정"])
         self.assert_error(client.get("/official/regulations"), 503, "official_unavailable")
 
+    def test_rules_keeps_official_listing_when_the_pdf_store_fails(self):
+        from hsrule_web.errors import APIError
+
+        self.seed()
+
+        class BrokenPdfs:
+            def list(self, *, include_private=False):
+                raise APIError(503, "documents_unavailable", "down")
+
+        body = self.client(document_store=BrokenPdfs()).get("/rules").json()
+        self.assertEqual(body["uploads"], {"available": False, "total": 0})
+        self.assertTrue(body["official"]["available"])
+        self.assertEqual([c["chapter"] for c in body["chapters"]], ["제2편 학칙", "제3편 학사"])
+
+    def test_locked_tables_fail_fast_instead_of_hanging(self):
+        import time
+
+        self.seed()
+        holder = self.psycopg2.connect(self.dsn)
+        self.addCleanup(holder.close)
+        holder.cursor().execute("LOCK TABLE src_regulations IN ACCESS EXCLUSIVE MODE")  # 마이그레이션·복원 중
+        client = self.client()
+        started = time.monotonic()
+        self.assert_error(client.get("/official/regulations/20"), 503, "official_unavailable")
+        self.assertLess(time.monotonic() - started, 4)
+        self.assertEqual(client.get("/rules").json()["official"]["available"], False)
+        holder.rollback()
+        self.assertEqual(client.get("/official/regulations/20").status_code, 200)
+
     def test_listing_filters_and_freshness(self):
         second = self.seed()
         client = self.client()
@@ -296,6 +325,18 @@ def key_shape(value):
     if isinstance(value, list):
         return [key_shape(value[0])] if value and isinstance(value[0], (dict, list)) else []
     return None
+
+
+class SessionDsnTests(unittest.TestCase):
+    def test_timeouts_are_added_without_dropping_existing_options(self):
+        from psycopg2.extensions import parse_dsn
+
+        from hsrule_web.official import SESSION_OPTIONS, session_dsn
+
+        params = parse_dsn(session_dsn("postgresql://u:p@db:5432/app?options=-c%20search_path%3Dsrc&sslmode=require"))
+        self.assertEqual(params["options"], SESSION_OPTIONS + " -c search_path=src")
+        self.assertEqual((params["sslmode"], params["dbname"], params["connect_timeout"]), ("require", "app", "3"))
+        self.assertEqual(parse_dsn(session_dsn("dbname=app connect_timeout=1"))["connect_timeout"], "1")
 
 
 class CodeOrderTests(unittest.TestCase):
