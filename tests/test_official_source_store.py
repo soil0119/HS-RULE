@@ -16,6 +16,7 @@ from hsrule_crawler.store import SourceStoreError, read_items, validate_item
 
 DSN = os.getenv("HSRULE_TEST_DATABASE_URL") or os.getenv("HSRULE_WEB_TEST_DSN")
 FIXTURES = Path(__file__).parent / "fixtures" / "official"
+APPLIED = ["0001_official_source.sql", "0002_snapshot_listing.sql"]
 
 
 def make_item(history=10, *, rid="20", text=None, articles=None, fetched_at="2026-11-30T00:00:00+00:00",
@@ -141,7 +142,7 @@ class SourceStoreTests(unittest.TestCase):
         self.addCleanup(self.admin, sql.SQL("DROP SCHEMA {} CASCADE").format(sql.Identifier(self.schema)))
         self.dsn = make_dsn(DSN, options=f"-c search_path={self.schema}")
         self.store = self.make_store()
-        self.assertEqual(self.store.initialize(), ["0001_official_source.sql"])
+        self.assertEqual(self.store.initialize(), APPLIED)
 
     def make_store(self):
         from hsrule_crawler.store import SourceStore
@@ -177,7 +178,7 @@ class SourceStoreTests(unittest.TestCase):
 
         check_non_destructive(migration_files(MIGRATIONS_DIR))
         self.assertEqual(self.store.initialize(), [])
-        self.assertEqual(self.query("SELECT name FROM src_migrations"), [("0001_official_source.sql",)])
+        self.assertEqual(self.query("SELECT name FROM src_migrations ORDER BY name"), [(name,) for name in APPLIED])
         self.assertEqual(self.query("SELECT to_regclass('hs_reg_migrations'), to_regclass('web_migrations')"),
                          [(None, None)])
 
@@ -197,7 +198,7 @@ class SourceStoreTests(unittest.TestCase):
             cur.execute("INSERT INTO web_documents VALUES (%s, 't', 'f.pdf', 'public', 'h', 1, '{}')", ("a" * 32,))
         from hsrule_crawler.store import SourceStore
 
-        self.assertEqual(SourceStore(dsn).initialize(), ["0001_official_source.sql"])
+        self.assertEqual(SourceStore(dsn).initialize(), APPLIED)
         with closing(self.psycopg2.connect(dsn)) as conn, conn, conn.cursor() as cur:
             cur.execute("SELECT id FROM web_documents")
             self.assertEqual(cur.fetchall(), [("a" * 32,)])
@@ -226,7 +227,7 @@ class SourceStoreTests(unittest.TestCase):
         for thread in threads:
             thread.join()
         self.assertEqual(errors, [])
-        self.assertEqual(sorted(map(len, results)), [0, 0, 0, 1])
+        self.assertEqual(sorted(map(len, results)), [0, 0, 0, len(APPLIED)])  # 한 프로세스만 적용
 
     # --- 저장 ----------------------------------------------------------------------------------------
 
