@@ -1,8 +1,11 @@
 """전체 수집·체크포인트·변경 감지·스냅샷 발행 (#17). 네트워크 없이 목록 fixture와 대역 수집 함수로 검증한다."""
 import hashlib
+import io
 import json
+import os
 import tempfile
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import patch
@@ -105,6 +108,10 @@ class HarvestTests(unittest.TestCase):
 
     def latest(self):
         return json.loads((self.root / "latest.json").read_text(encoding="utf-8"))
+
+    def cli(self, *args):
+        with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+            return module.main(["--state-dir", str(self.root), *args])
 
     # --- 완전한 실행 -----------------------------------------------------------------------------------
 
@@ -283,6 +290,54 @@ class HarvestTests(unittest.TestCase):
 
     # --- 시간 제한·재개 --------------------------------------------------------------------------------
 
+    def test_restart_never_resumes_the_replaced_run(self):
+        script = Script(s18=[None, lambda e: item_for(e, body="최신 본문")])
+        with patch.object(module, "OfficialClient", return_value=FakeClient()), patch.object(module, "build_regulation", script):
+            self.assertEqual(self.cli("run", "--no-publish"), 0)
+            self.assertEqual(self.cli("run", "--restart"), 0)
+            replacement = self.latest()
+            self.assertIsNone(self.harvest().open_run())
+            self.assertEqual(self.cli("run"), 0)
+        self.assertGreater(self.latest()["run_id"], replacement["run_id"])
+        self.assertEqual(self.latest()["changes"], [])
+
+    def test_overlapping_restart_does_not_create_a_second_run(self):
+        def overlap(entry):
+            with patch.object(module, "build_regulation", Script()):
+                self.assertEqual(self.cli("run", "--restart"), 2)
+            return item_for(entry)
+
+        with patch.object(module, "OfficialClient", return_value=FakeClient()):
+            with patch.object(module, "build_regulation", Script(s18=[overlap])):
+                self.assertEqual(self.cli("run"), 0)
+        self.assertEqual(len(list((self.root / "snapshots").glob("*.json"))), 1)
+
+    def test_resume_recovers_a_multibyte_checkpoint_tail(self):
+        harvest = self.harvest()
+        run_dir = harvest.start(TODAY)
+        with patch.object(module, "build_regulation", Script()):
+            harvest.collect(run_dir)
+        path = run_dir / "results.jsonl"
+        first, second, *_ = path.read_bytes().splitlines(keepends=True)
+        first_non_ascii = next(i for i, byte in enumerate(second) if byte >= 128)
+        partial = second[:first_non_ascii + 1]
+        path.write_bytes(first + partial)
+        self.assertEqual(self.cli("status"), 0)
+        self.assertEqual(path.read_bytes(), first + partial)
+        script = Script()
+        _, snapshot = self.run_all(script, harvest)
+        self.assertEqual(script.calls, [54, 20, 197])
+        self.assertTrue(snapshot["complete"])
+        self.assertEqual(set(module.read_results(path)), set(SEQS))
+
+    def test_invalid_utf8_in_a_completed_checkpoint_is_reported(self):
+        path = self.root / "results.jsonl"
+        path.write_bytes(b'{"seq":18,"title":"\xff"}\n{"seq":20}\n')
+        before = path.read_bytes()
+        with self.assertRaises(HarvestError):
+            module.read_results(path)
+        self.assertEqual(path.read_bytes(), before)
+
     def test_time_limit_stops_and_resume_continues_without_refetching(self):
         def slow(entry):
             self.clock.t += 10
@@ -360,6 +415,56 @@ class HarvestTests(unittest.TestCase):
         self.assertEqual((self.root / "latest.json").read_bytes(), before)
         self.assertEqual([p.name for p in self.root.rglob(".*.tmp")], [])
         self.assertNotEqual(json.loads((run_dir / "run.json").read_text())["status"], "published")
+
+    def test_publish_retry_preserves_original_change_report(self):
+        self.run_all(Script())
+        harvest = self.harvest()
+        run_dir = harvest.start(TODAY)
+        with patch.object(module, "build_regulation", Script(s18=[lambda e: item_for(e, body="최신 본문")])):
+            harvest.collect(run_dir)
+        archive = self.root / "snapshots" / f"{run_dir.name}.json"
+        replace = os.replace
+
+        def fail_marker(source, destination):
+            if destination == run_dir / "run.json":
+                raise OSError("cannot replace run marker")
+            replace(source, destination)
+
+        with patch.object(module.os, "replace", side_effect=fail_marker), self.assertRaises(OSError):
+            harvest.publish(run_dir)
+        staged = archive.read_bytes()
+        self.assertEqual(self.latest()["changes"], [
+            {"regulation_id": "18", "change": "content_changed", "revision_id": "18:1660"}])
+        self.assertEqual(self.cli("publish"), 0)
+        self.assertEqual(archive.read_bytes(), staged)
+        self.assertEqual((self.root / "latest.json").read_bytes(), staged)
+        self.assertIsNone(harvest.open_run())
+
+    def test_run_finishes_staged_partial_publish_after_date_change(self):
+        harvest = self.harvest()
+        run_dir = harvest.start(date.today() - timedelta(days=1))
+        replace = os.replace
+
+        def fail_latest(source, destination):
+            if destination == harvest.latest_path:
+                raise OSError("cannot replace latest")
+            replace(source, destination)
+
+        with patch.object(module.os, "replace", side_effect=fail_latest), self.assertRaises(OSError):
+            harvest.publish(run_dir, allow_unfinished=True)
+        self.assertFalse(harvest.latest_path.exists())
+        staged = (self.root / "snapshots" / f"{run_dir.name}.json").read_bytes()
+        self.assertEqual(self.cli("run"), 1)
+        self.assertEqual(harvest.latest_path.read_bytes(), staged)
+        self.assertFalse(self.latest()["finished"])
+        self.assertIsNone(harvest.open_run())
+
+    def test_republishing_archived_run_cannot_roll_back_latest(self):
+        first_run, first = self.run_all(Script())
+        _, second = self.run_all(Script(s18=[lambda e: item_for(e, body="새 본문")]))
+        _, archived = self.harvest().publish(first_run)
+        self.assertEqual(self.latest(), second)
+        self.assertEqual(archived, first)
 
     def test_duplicate_regulation_ids_are_refused_at_publish(self):
         harvest = self.harvest()
