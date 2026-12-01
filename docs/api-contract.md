@@ -19,7 +19,7 @@ uvicorn server:app --host 127.0.0.1 --port 8000 --no-proxy-headers
 | `PUBLIC_ORIGIN` | 기본값 `https://hs.officeworkkt.com`. 허용 Host는 지정된 출처의 호스트, `localhost`, `127.0.0.1`입니다. CORS는 이 출처와 루프백 개발 출처를 허용합니다. |
 | `GROQ_API_KEY` | 외부 RAG 담당자가 사용하는 선택 설정입니다. 웹 서버에 필요한 설정은 위 행에 있습니다. |
 
-`create_app(settings=None, document_store=None, rag_backend=None)`는 설정을 읽고 의존성을 보관합니다. 초기화·연결 확인은 API 호출 또는 초기화 명령에서 수행합니다. 테스트에서 `Settings(allowed_hosts=("testserver",))`로 명시적 Host를 허용할 수 있습니다.
+`create_app(settings=None, document_store=None, rag_backend=None, official_source=None)`는 설정을 읽고 의존성을 보관합니다. `DATABASE_URL`이 있으면 공식 규정 원천 DB 조회(`hsrule_web.official.OfficialSource`)도 같은 DB로 만듭니다. 초기화·연결 확인은 API 호출 또는 초기화 명령에서 수행합니다. 테스트에서 `Settings(allowed_hosts=("testserver",))`로 명시적 Host를 허용할 수 있습니다.
 
 `GET /`, `GET /login-page`, `GET /upload`, `GET /HSU_logo.png`는 의존성 없이 서빙합니다. `GET /health/live`는 `{"ok":true}`를 반환합니다. `GET /health`는 관리자 설정, 문서 저장소 스키마·디렉터리, 주입된 RAG 어댑터가 모두 준비됐을 때 200입니다. 어댑터는 주입 여부를 확인합니다. 준비되지 않았으면 503 `not_ready`입니다.
 
@@ -35,7 +35,7 @@ API 오류 응답에는 문자열 `detail`, 안정적인 `code`, `request_id`가
 
 | 요청 | 권한 | 성공 응답 |
 |---|---|---|
-| `GET /rules` | 공개 | `{chapters:[{chapter,rules}],total}`. 현재 공개 문서는 `업로드 규정` 편에 모입니다. 각 항목은 문서 메타데이터와 `name`·`url`·`code`·`dept`·`uploaded`입니다. `name`은 제목, `url`은 원본 경로입니다. |
+| `GET /rules` | 공개 | `{chapters:[{chapter,rules}],total,official,uploads}`. 공식 규정은 편(`제2편 학칙` 등)별 장에, 공개 업로드 PDF는 마지막 `업로드 규정` 장에 모입니다. 항목의 `kind`가 `official`/`pdf`로 둘을 구분합니다. 형식은 아래 [공식 규정 조회](#공식-규정-조회-19)를 참고하세요. PDF 항목은 문서 메타데이터와 `name`·`url`·`code`·`dept`·`uploaded`이고, `name`은 제목, `url`은 원본 경로입니다. |
 | `GET /uploaded-rules` | 관리자 | `{rules:[문서 메타데이터]}`. 공개·비공개 문서를 포함합니다. |
 | `POST /upload-regulation` | 관리자 | multipart `file` 및 선택 `title`, `visibility`. 성공 시 201 `{success:true,document}`. |
 | `DELETE /uploaded-rules/{document_id}` | 관리자 | `{success:true,document_id}`. |
@@ -45,6 +45,62 @@ API 오류 응답에는 문자열 `detail`, 안정적인 `code`, `request_id`가
 문서 메타데이터는 `id`, `title`, `filename`, `visibility`, `content_hash`(SHA-256), `page_count`, `warnings`, `status:"stored"`, `index_status:"not_connected"`입니다. `id`는 서버가 생성한 32자리 소문자 16진 UUID입니다. 제목은 기본 파일명에서 확장자를 뺀 값이고, 공개 범위는 기본 `private`입니다. `visibility=public`은 공개 목록과 원본 접근을 허용합니다. 제목과 파일명은 표시용 원문으로, 브라우저에서 텍스트로 표시합니다.
 
 PDF 한 파일당 최대 20 MiB·1,000페이지이며, 같은 SHA-256의 파일은 409입니다. 손상되거나 모든 페이지에서 추출 가능한 텍스트가 없으면 422입니다. 일부 빈 페이지의 번호와 빈 텍스트는 그대로 저장되며 `warnings`에 페이지 안내가 포함됩니다. 원본은 `UPLOAD_DIR/<id>.pdf`에 기록합니다. DB를 백업할 때 원본 디렉터리도 같은 시점에 보관합니다. 저장·삭제·복구는 같은 쓰기 PostgreSQL에 연결해 문서별 세션 잠금으로 조정합니다. 커밋 후 연결이 끊기면 확정된 DB 상태를 확인할 때까지 원본을 보존합니다. 삭제 도중 중단된 원본은 `.<id>.pdf.deleting`에 남을 수 있으며, 해당 ID의 DB 행이 있으면 원래 이름으로 복구할 수 있습니다.
+
+## 공식 규정 조회 (#19)
+
+공식 규정은 수집기(#16·#17)가 원천 DB(`src_*`, [official-source-db.md](official-source-db.md))에 저장한 것을 **읽기만** 합니다. 출처 단위는 규정 → 개정 → 조문(라벨)·문자 범위이고 **페이지가 없습니다**. 업로드 PDF(문서 → 페이지)와 형식이 다릅니다. 모든 경로는 공개이고, 관리자 토큰이 있으면 비공개 규정도 보입니다.
+
+| 요청 | 성공 응답 |
+|---|---|
+| `GET /official/regulations?status=listed\|abolished\|all` | `{snapshot,regulations:[규정 요약],total}`. 기본 `listed`는 마지막 반영 스냅샷에 실린 시행 중·폐지 예정 규정입니다. `all`은 폐지 규정과 목록에서 사라진 규정(`listed:false`)도 포함합니다 |
+| `GET /official/regulations/{regulation_id}` | 규정 요약 + `snapshot`, `revisions:[개정 메타]`(최신순) |
+| `GET /official/regulations/{regulation_id}/current` | 현재 시행 개정의 원문(아래 개정 원문) |
+| `GET /official/regulations/{regulation_id}/revisions/{history}` | 해당 개정의 원문. 본문을 수집한 개정(`has_text:true`)만 가능합니다 |
+| `GET /official/regulations/{regulation_id}/revisions/{history}/articles/{label}` | `{snapshot,regulation_id,title,revision,article,text}`. `text`는 개정 본문의 `[start:end]`입니다. `label`은 경로 한 칸으로 URL 인코딩합니다(`제9조#2` → `%EC%A0%9C9%EC%A1%B0%232`). 응답의 `api_url`을 그대로 쓰면 됩니다 |
+
+- **ID**:
+  - `regulation_id`는 사이트 SEQ(숫자 문자열, 앞자리 0 없음)이고, `history`는 사이트 SEQ_HISTORY(양의 정수)입니다. 형식이 틀리면 422입니다.
+  - `revision_id`는 `"<regulation_id>:<history>"`입니다.
+  - 조문은 개정 안에서 유일한 `label`로 찾습니다. 같은 조문을 개정을 넘어 잇는 키는 `(regulation_id, label)`입니다(#68). `site_article_id`는 그 개정 안에서만 의미가 있습니다.
+- **URL은 서버가 만듭니다.**
+  - `official_url`은 항상 `https://rule.hansung.ac.kr/lmxsrv/law/lawFullView.do?SEQ=…&SEQ_HISTORY=…`입니다.
+  - `api_url`은 이 API의 상대 경로입니다.
+  - DB의 문자열을 링크로 그대로 내보내지 않습니다.
+- **신선도(`snapshot`)**: 조회 결과의 기준인 마지막 반영 스냅샷입니다(#17).
+  - `complete:false`면 실패나 보류가 있어서 일부 규정이 직전 수집본이거나 빠졌을 수 있습니다. 사유는 `incomplete_reasons`에 있습니다.
+  - 반영한 스냅샷이 없으면 `null`이고, 이때 `listed`도 `null`입니다(알 수 없음). 화면은 이 경우 "최신 여부 확인 불가"로 표시하세요.
+- **상태**:
+  - 규정 `status`는 `in_force`, `abolition_scheduled`, `abolished`입니다.
+  - 개정 `status`는 `current`, `upcoming`(시행 예정. 메타만 있음), `superseded`(이전 개정), `abolition`(폐지 기록)입니다.
+- **조문 범위**: `start`·`end`는 파이썬 문자(코드 포인트) 위치입니다. JavaScript에서는 `Array.from(text).slice(start, end).join("")`으로 자릅니다. 조문 API의 `text`를 쓰면 직접 자를 필요가 없습니다.
+- **오류**:
+  - 404 `official_regulation_not_found`: 없거나 비공개
+  - 404 `official_revision_not_found`
+  - 404 `official_revision_text_not_found`: 메타만 있는 예정·폐지 기록 등
+  - 404 `official_article_not_found`
+  - 503 `official_unavailable`: 원천 DB 연결·초기화·권한 문제
+  - 503 `official_not_configured`: `DATABASE_URL` 없음
+  - `GET /rules`는 한쪽 저장소만 고장 나면 실패하지 않습니다.
+    - 공식 저장소를 쓸 수 없으면 업로드 PDF만 내고 `official.available:false`로 알립니다.
+    - 업로드 PDF 저장소를 쓸 수 없으면 공식 목록만 내고 `uploads.available:false`로 알립니다.
+    - 둘 다 쓸 수 없으면 PDF 저장소의 오류를 그대로 냅니다.
+- **시간 제한·동시 처리**:
+  - 공식 조회는 잠금 대기 2초, 쿼리 5초, 연결 3초를 넘으면 503 `official_unavailable`을 냅니다. 마이그레이션·백업 복원 중 테이블이 잠겨도 요청이 무한정 기다리지 않습니다.
+  - 이 제한은 `DATABASE_URL`의 기존 `options` 뒤에 덧붙입니다.
+  - `/official/…`도 문서 조회처럼 워커당 동시 8개 제한을 함께 쓰고, 넘으면 429와 `Retry-After`를 냅니다.
+  - 2026-12-01 오류 점검에서, 제한이 없을 때 잠긴 DB를 기다리는 요청 50개가 서버 전체(`/health/live` 포함)를 멈추게 하는 것을 재현하고 고쳤습니다.
+- **응답 예시**: `tests/fixtures/contracts/official_rules.json`, `official_regulation.json`, `official_revision.json`, `official_article.json`. 2026-11-30 실제 전체 수집 결과를 줄였습니다. API 응답의 키 구조가 예시와 달라지면 `tests/test_official_api.py`가 실패합니다.
+
+### 출처 타입 구분
+
+| | 공식 규정(`official_html`) | 업로드 PDF(`pdf`) |
+|---|---|---|
+| 목록 항목 `kind` | `official` | `pdf` |
+| 식별 | `regulation_id`, `revision_id`, 조문 `label` | `document_id`(32자 16진) |
+| 위치 | 문자 범위 `start`·`end`(코드 포인트) | `page_start`·`page_end`(1부터) |
+| 원문 링크 | `official_url`(공식 사이트), `api_url`(이 API) | `/documents/{id}/file#page=N` |
+
+질의 응답(`POST /query`)의 출처를 이 두 형식으로 받는 작업은 #66입니다. 지금 `/query` 출처는 PDF 형식만 받습니다.
 
 ## 질의, 분석 및 내보내기
 

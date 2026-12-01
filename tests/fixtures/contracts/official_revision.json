@@ -1,0 +1,62 @@
+{
+  "snapshot": {
+    "run_id": "20261130T053431316609Z",
+    "generated_at": "2026-11-30T05:44:46Z",
+    "today": "2026-11-30",
+    "complete": false,
+    "incomplete_reasons": [
+      "held_without_previous"
+    ],
+    "regulation_count": 319,
+    "saved_at": "2026-12-01T02:25:06.045919Z"
+  },
+  "regulation_id": "20",
+  "title": "한성대학교 학칙",
+  "status": "in_force",
+  "listed": true,
+  "revision": {
+    "revision_id": "20:1717",
+    "history": 1717,
+    "kind": "개정",
+    "status": "current",
+    "effective_date": "2026-11-11",
+    "promulgation_date": "2026-11-11",
+    "has_text": true,
+    "official_url": "https://rule.hansung.ac.kr/lmxsrv/law/lawFullView.do?SEQ=20&SEQ_HISTORY=1717",
+    "api_url": "/official/regulations/20/revisions/1717"
+  },
+  "text": "한성대학교 학칙\n제 1 장 총 칙\n제 1 조 (목적)\n본 대학교는 대한민국의 교육이념에 입각하여 국가와 인류 사회발전에 기여하는 심오한 이론과 광범하고 치밀한 응용방법을 교수 연구하여 지도적 인격을 도야하는 것을 목적으로 한다.\n제 2 조 (편제)\n본 대학교에는 크리에이티브인문예술대학, 미래융합사회과학대학, 디자인대학, IT공과대학, 창의융합대학, 미래플러스대학, 상상력교양대학, 글로벌인재대학, 일반대학원, 특수대학원을 둔다. 대학원의 학칙과 학위수여에 관한 규정은 이를 따로 정한다. (2006.11.1) (2008.11.3) (2014.12.19) (2016. 5.31) (2017.2.20.) (2018.8.1.) (2020.2.21.) (2021.4.14.)(2024.4.18.)(2025.4.11.)",
+  "content_hash": "<sha256(전체 본문). 예시는 본문을 줄였다>",
+  "fetched_at": "2026-11-30T05:37:43Z",
+  "articles": [
+    {
+      "label": "제1조",
+      "kind": "article",
+      "heading": "제 1 조 (목적)",
+      "chapter": "제 1 장 총 칙",
+      "site_article_id": "111075",
+      "start": 19,
+      "end": 127,
+      "deleted": false,
+      "api_url": "/official/regulations/20/revisions/1717/articles/%EC%A0%9C1%EC%A1%B0"
+    },
+    {
+      "label": "제2조",
+      "kind": "article",
+      "heading": "제 2 조 (편제)",
+      "chapter": "제 1 장 총 칙",
+      "site_article_id": "111076",
+      "start": 128,
+      "end": 398,
+      "deleted": false,
+      "api_url": "/official/regulations/20/revisions/1717/articles/%EC%A0%9C2%EC%A1%B0"
+    }
+  ],
+  "attachments": [
+    {
+      "name": "(별표 1)대학별 학부 및 학과 입학정원.hwp",
+      "file_id": "4159"
+    }
+  ],
+  "warnings": []
+}

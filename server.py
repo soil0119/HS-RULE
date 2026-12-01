@@ -1,6 +1,6 @@
 import re
 from threading import BoundedSemaphore
-from typing import Annotated
+from typing import Annotated, Literal
 from urllib.parse import urlsplit
 from uuid import uuid4
 
@@ -13,13 +13,18 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 
 from hsrule_web.auth import LoginLimiter, LoginRequest, LoginResponse, issue_token, optional_admin, require_admin
 from hsrule_web.contracts import (
-    MAX_JSON_BODY, MAX_MULTIPART_BODY, AdminRulesResponse, DeleteResponse, HealthResponse, QueryRequest,
-    QueryResponse, QuerySource, RagAnswer, RagBackend, RuleChapter, RuleItem, RulesResponse, SourceReference,
-    UploadResponse, call_rag, invalid_rag_response, require_rag, source_url,
+    MAX_JSON_BODY, MAX_MULTIPART_BODY, AdminRulesResponse, DeleteResponse, HealthResponse, OfficialArticleDetail,
+    OfficialListing, OfficialRegulationDetail, UploadListing, OfficialRegulationsResponse, OfficialRevisionDetail, OfficialRuleItem,
+    QueryRequest, QueryResponse, QuerySource, RagAnswer, RagBackend, RuleChapter, RuleItem, RulesResponse,
+    SourceReference, UploadResponse, call_rag, invalid_rag_response, require_rag, source_url,
 )
 from hsrule_web.documents import DOCUMENT_ID_PATTERN, DocumentMetadata, DocumentStore, Visibility, read_upload
 from hsrule_web.errors import APIError, error_response
 from hsrule_web.file_response import SourcePDFResponse
+from hsrule_web.official import (
+    LISTED_STATUSES, MAX_HISTORY, REGULATION_ID_PATTERN, OfficialSource, article_item, listed, not_found,
+    regulation_summary, revision_meta, snapshot_info,
+)
 from hsrule_web.settings import BASE_DIR, Settings
 from routers.teacher import router as teacher_router
 
@@ -36,23 +41,31 @@ BODY_LIMITS = {
     "/upload-regulation": MAX_MULTIPART_BODY,
 }
 DocumentId = Annotated[str, Path(pattern=DOCUMENT_ID_PATTERN)]
+RegulationId = Annotated[str, Path(pattern=REGULATION_ID_PATTERN)]
+History = Annotated[int, Path(ge=1, le=MAX_HISTORY)]
+ArticleLabel = Annotated[str, Path(min_length=1, max_length=64)]
+OFFICIAL_CHAPTER_FALLBACK = "공식 규정"
 
 
 def create_app(
     settings: Settings | None = None,
     document_store: DocumentStore | None = None,
     rag_backend: RagBackend | None = None,
+    official_source: OfficialSource | None = None,
 ) -> FastAPI:
     if settings is None:
         settings = Settings.from_env()
     if document_store is None and settings.database_url:
         document_store = DocumentStore(settings.database_url, settings.upload_dir)
+    if official_source is None and settings.database_url:
+        official_source = OfficialSource(settings.database_url)
     allowed_hosts = settings.hosts
     public_origin = settings.origin
     app = FastAPI(form_limits={"max_files": 1, "max_fields": 2, "max_part_size": 4096})
     app.state.settings = settings
     app.state.document_store = document_store
     app.state.rag_backend = rag_backend
+    app.state.official_source = official_source
     login_limiter = LoginLimiter()
 
     app.add_middleware(
@@ -166,15 +179,108 @@ def create_app(
         login_limiter.reserve(request.client.host if request.client else "")
         return LoginResponse(token=issue_token(settings, data))
 
+    def get_official() -> OfficialSource:
+        if official_source is None:
+            raise APIError(503, "official_not_configured", "공식 규정 저장소가 설정되지 않았습니다.")
+        return official_source
+
     @app.get("/rules", response_model=RulesResponse)
     def rules():
-        public_documents = get_store().list()
+        """공식 규정(편별)과 공개 업로드 PDF('업로드 규정')를 함께 낸다. 공식 저장소를 쓸 수 없으면
+        업로드 PDF만 내고 official.available=false로 알린다(목록 전체가 실패하지 않게)."""
+        chapters, total, official = [], 0, OfficialListing(available=False)
+        if official_source is not None:
+            try:
+                snapshot, rows = official_source.regulations(include_private=False)
+            except APIError:
+                snapshot, rows = None, None
+            if rows is not None:
+                grouped: dict[str, list[OfficialRuleItem]] = {}
+                for row in sorted(rows, key=code_key):
+                    summary = regulation_summary(row, snapshot)
+                    current = summary["current"]
+                    grouped.setdefault(row["path"][0] if row["path"] else OFFICIAL_CHAPTER_FALLBACK, []).append(
+                        OfficialRuleItem(regulation_id=summary["regulation_id"], title=summary["title"],
+                                         name=summary["title"], code=summary["code"], dept=summary["department"],
+                                         status=summary["status"], url=summary["official_url"],
+                                         api_url=summary["api_url"],
+                                         revision_id=current["revision_id"] if current else None,
+                                         effective_date=current["effective_date"] if current else None))
+                chapters = [RuleChapter(chapter=name, rules=items) for name, items in grouped.items()]
+                total = len(rows)
+                official = OfficialListing(available=True, snapshot=snapshot_info(snapshot), total=total)
+        if official_source is None:
+            public_documents = get_store().list()  # 공식 저장소가 없으면 예전처럼 PDF 목록 오류를 그대로 낸다
+        else:
+            try:
+                public_documents = get_store().list()
+            except APIError:
+                # 업로드 PDF 저장소 장애가 공식 목록까지 막지 않게 한다. 둘 다 쓸 수 없으면 실패로 알린다.
+                if not official.available:
+                    raise
+                public_documents = None
         entries = [
             RuleItem(**metadata.model_dump(), name=metadata.title, url=source_url(metadata.id))
-            for metadata in public_documents if metadata.visibility == "public"
+            for metadata in public_documents or [] if metadata.visibility == "public"
         ]
-        chapters = [RuleChapter(chapter="업로드 규정", rules=entries)] if entries else []
-        return RulesResponse(chapters=chapters, total=len(entries))
+        if entries:
+            chapters.append(RuleChapter(chapter="업로드 규정", rules=entries))
+        return RulesResponse(chapters=chapters, total=total + len(entries), official=official,
+                             uploads=UploadListing(available=public_documents is not None, total=len(entries)))
+
+    @app.get("/official/regulations", response_model=OfficialRegulationsResponse)
+    def official_regulations(status: Literal["listed", "abolished", "all"] = "listed",
+                             admin: bool = Depends(optional_admin)):
+        """기본(listed)은 마지막 반영 스냅샷에 실린 시행 중·폐지 예정 규정이다. all은 목록에서 사라진 규정도 포함한다."""
+        statuses = {"listed": LISTED_STATUSES, "abolished": ("abolished",),
+                    "all": (*LISTED_STATUSES, "abolished")}[status]
+        snapshot, rows = get_official().regulations(include_private=admin, statuses=statuses,
+                                                    listed_only=status != "all")
+        regulations = [regulation_summary(row, snapshot) for row in sorted(rows, key=code_key)]
+        return OfficialRegulationsResponse(snapshot=snapshot_info(snapshot), regulations=regulations,
+                                           total=len(regulations))
+
+    @app.get("/official/regulations/{regulation_id}", response_model=OfficialRegulationDetail)
+    def official_regulation(regulation_id: RegulationId, admin: bool = Depends(optional_admin)):
+        snapshot, row, revisions = get_official().regulation(regulation_id, include_private=admin)
+        current = next((r for r in revisions if r["status"] == "current"), None)
+        if current is not None:
+            row = row | {"current_history": current["history"], "current_kind": current["kind"],
+                         "current_effective_date": current["effective_date"],
+                         "current_promulgation_date": current["promulgation_date"]}
+        return OfficialRegulationDetail(**regulation_summary(row, snapshot), snapshot=snapshot_info(snapshot),
+                                        revisions=[revision_meta(regulation_id, r) for r in revisions])
+
+    def official_revision_response(regulation_id: str, history: int | None, admin: bool) -> OfficialRevisionDetail:
+        snapshot, regulation, revision, articles, attachments = get_official().revision(
+            regulation_id, history, include_private=admin)
+        return OfficialRevisionDetail(
+            snapshot=snapshot_info(snapshot), regulation_id=regulation_id, title=regulation["title"],
+            status=regulation["status"], listed=listed(regulation, snapshot),
+            revision=revision_meta(regulation_id, revision), text=revision["text"],
+            content_hash=revision["content_hash"], fetched_at=revision["fetched_at"],
+            articles=[article_item(regulation_id, revision["history"], a) for a in articles],
+            attachments=attachments, warnings=list(revision["warnings"]))
+
+    @app.get("/official/regulations/{regulation_id}/current", response_model=OfficialRevisionDetail)
+    def official_current(regulation_id: RegulationId, admin: bool = Depends(optional_admin)):
+        return official_revision_response(regulation_id, None, admin)
+
+    @app.get("/official/regulations/{regulation_id}/revisions/{history}", response_model=OfficialRevisionDetail)
+    def official_revision(regulation_id: RegulationId, history: History, admin: bool = Depends(optional_admin)):
+        return official_revision_response(regulation_id, history, admin)
+
+    @app.get("/official/regulations/{regulation_id}/revisions/{history}/articles/{label}",
+             response_model=OfficialArticleDetail)
+    def official_article(regulation_id: RegulationId, history: History, label: ArticleLabel,
+                         admin: bool = Depends(optional_admin)):
+        detail = official_revision_response(regulation_id, history, admin)
+        article = next((a for a in detail.articles if a.label == label), None)
+        if article is None:
+            raise not_found("article")
+        return OfficialArticleDetail(snapshot=detail.snapshot, regulation_id=regulation_id, title=detail.title,
+                                     revision=detail.revision, article=article,
+                                     text=detail.text[article.start:article.end])
 
     @app.get("/uploaded-rules", response_model=AdminRulesResponse, dependencies=[Depends(require_admin)])
     def uploaded_rules():
@@ -223,6 +329,13 @@ def create_app(
     return app
 
 
+def code_key(row: dict) -> tuple:
+    """'2-1-10'이 '2-1-2' 뒤에 오도록 규정 코드를 숫자로 정렬한다. 코드가 없거나 숫자가 아니면 뒤로 보낸다."""
+    parts = row["code"].split("-") if row.get("code") else []
+    numbers = tuple(int(part) for part in parts if part.isdigit())
+    return (len(numbers) != len(parts) or not parts, numbers, int(row["regulation_id"]))
+
+
 def set_response_headers(request: Request, response, public_origin: str) -> None:
     # Middleware-generated errors still need the allowed-origin headers for browsers.
     origin = request.headers.get("origin")
@@ -254,7 +367,7 @@ class RequestAdmission:
                 raise APIError(400, "invalid_host", "허용되지 않은 호스트입니다.")
             path = scope["path"]
             limited = (request.method in ("POST", "DELETE") or path in ("/health", "/rules", "/uploaded-rules")
-                       or path.startswith("/documents/"))
+                       or path.startswith(("/documents/", "/official/")))
             if limited and not self.slots.acquire(blocking=False):
                 raise APIError(429, "request_limit", "요청이 많습니다. 잠시 후 다시 시도해 주세요.",
                                {"Retry-After": "1"})

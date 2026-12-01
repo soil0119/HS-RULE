@@ -17,6 +17,7 @@ from datetime import date, datetime
 from pathlib import Path
 
 import psycopg2
+from psycopg2 import sql
 from psycopg2.extras import Json, RealDictCursor, execute_values
 
 from hsrule.migrations import apply_migrations
@@ -25,6 +26,8 @@ from hsrule_crawler.collect import official_url
 MIGRATIONS_DIR = Path(__file__).with_name("migrations")
 MIGRATION_HISTORY = "src_migrations"
 MIGRATION_LOCK = int.from_bytes(hashlib.sha256(b"hsrule_crawler.migrations").digest()[:8], "big", signed=True)
+SNAPSHOT_LOCK = int.from_bytes(hashlib.sha256(b"hsrule_crawler.src_snapshots").digest()[:8], "big", signed=True)
+READ_TABLES = ("src_regulations", "src_revisions", "src_articles", "src_attachments", "src_snapshots")
 REQUIRED = ("regulation_id", "revision_id", "title", "official_url", "text", "abolished", "revision",
             "latest_history", "fetched_at")
 
@@ -142,6 +145,64 @@ class SourceStore:
         validate_item(item)
         with self._connect() as conn, conn, conn.cursor(cursor_factory=RealDictCursor) as cursor:
             return _save(cursor, item, replace_content)
+
+    def record_snapshot(self, snapshot: dict) -> dict:
+        """발행 스냅샷(#17)을 반영했다고 기록하고, 실린 규정(옮겨 실은 항목 포함)의 목록 포함 표시를 갱신한다.
+
+        항목 저장(save_item)이 모두 성공한 뒤에만 부른다. 일부 수집(subset)은 목록을 대표하지 않으므로 거부한다.
+        이미 더 나중에 생성된 스냅샷을 반영했으면 거부한다(늦게 끝난 반영이 목록을 되돌리지 않게).
+        """
+        for key in ("run_id", "generated_at", "today", "complete", "regulations"):
+            if key not in snapshot:
+                raise SourceStoreError("invalid_snapshot", f"스냅샷에 {key}가 없습니다")
+        if snapshot.get("schema_version") != 1:
+            raise SourceStoreError("invalid_snapshot", f"지원하지 않는 schema_version: {snapshot.get('schema_version')!r}")
+        if snapshot.get("subset"):
+            raise SourceStoreError("subset_snapshot", "일부 수집 스냅샷은 목록으로 반영하지 않습니다")
+        generated = _timestamp(snapshot["generated_at"])
+        ids = sorted({item["regulation_id"] for item in snapshot["regulations"]}, key=int)
+        reasons = snapshot.get("incomplete_reasons", [] if snapshot["complete"] else ["unknown"])
+        with self._connect() as conn, conn, conn.cursor(cursor_factory=RealDictCursor) as cursor:
+            cursor.execute("SELECT pg_advisory_xact_lock(%s)", (SNAPSHOT_LOCK,))  # 반영은 한 번에 하나
+            cursor.execute("SELECT run_id, generated_at FROM src_snapshots ORDER BY generated_at DESC LIMIT 1")
+            latest = cursor.fetchone()
+            if latest is not None and latest["run_id"] == snapshot["run_id"]:
+                return {"run_id": snapshot["run_id"], "result": "unchanged"}
+            if latest is not None and latest["generated_at"] >= generated:
+                raise SourceStoreError("stale_snapshot",
+                                       f"더 나중 스냅샷 {latest['run_id']}을 이미 반영했습니다")
+            cursor.execute("SELECT regulation_id FROM src_regulations WHERE regulation_id = ANY(%s)", (ids,))
+            missing = sorted(set(ids) - {row["regulation_id"] for row in cursor.fetchall()}, key=int)
+            if missing:
+                raise SourceStoreError("snapshot_not_saved", f"원천 DB에 없는 규정이 있습니다: {missing[:10]}")
+            cursor.execute("""
+                INSERT INTO src_snapshots (run_id, generated_at, today, complete, incomplete_reasons, counts,
+                                           failures, held, regulation_count)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+            """, (snapshot["run_id"], generated, _date(snapshot["today"], "today"), bool(snapshot["complete"]),
+                  Json([] if snapshot["complete"] else reasons), Json(snapshot.get("counts") or {}),
+                  Json(snapshot.get("failures") or []), Json(snapshot.get("held") or []), len(ids)))
+            cursor.execute("UPDATE src_regulations SET listed_run_id = %s WHERE regulation_id = ANY(%s)",
+                           (snapshot["run_id"], ids))
+            listed = cursor.rowcount
+        return {"run_id": snapshot["run_id"], "result": "recorded", "listed": listed}
+
+    def grant_read_role(self, role: str) -> None:
+        """웹 앱 계정에 원천 테이블 읽기 권한만 준다(#19). 쓰기는 수집 작업(소유자 계정)만 한다."""
+        with self._connect() as conn, conn, conn.cursor() as cursor:
+            cursor.execute("SELECT 1 FROM pg_roles WHERE rolname = %s", (role,))
+            if cursor.fetchone() is None:
+                raise SourceStoreError("invalid_role", f"DB 역할 {role!r}이 없습니다. 먼저 CREATE ROLE로 만드세요.")
+            cursor.execute("SELECT n.nspname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
+                           "WHERE c.oid = to_regclass('src_regulations')")
+            row = cursor.fetchone()
+            if row is None:
+                raise SourceStoreError("not_initialized", "src_regulations가 없습니다. 먼저 init을 실행하세요.")
+            schema, grantee = row[0], sql.Identifier(role)
+            cursor.execute(sql.SQL("GRANT USAGE ON SCHEMA {} TO {}").format(sql.Identifier(schema), grantee))
+            for table in READ_TABLES:
+                cursor.execute(sql.SQL("GRANT SELECT ON TABLE {} TO {}").format(
+                    sql.Identifier(schema, table), grantee))
 
 
 def _save(cursor, item: dict, replace_content: bool) -> dict:
@@ -298,6 +359,15 @@ def _store_current(cursor, item: dict, meta: dict, seen: datetime, replace_conte
                     for index, a in enumerate(item.get("attachments") or [])])
 
 
+def read_snapshot_file(path: Path) -> dict | None:
+    """발행 스냅샷 파일(#17)이면 그 내용을, 항목 목록(JSON 배열·JSONL)이면 None을 돌려준다."""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError:
+        return None
+    return data if isinstance(data, dict) and "regulations" in data and "run_id" in data else None
+
+
 def read_items(path: Path) -> list[dict]:
     """스냅샷(`{"regulations": [...]}`), JSON 배열, JSONL을 모두 받는다."""
     raw = path.read_text(encoding="utf-8")
@@ -318,11 +388,18 @@ def main(argv: list[str] | None = None) -> int:
     save = sub.add_parser("save", help="수집 항목 저장(항목마다 한 트랜잭션)")
     save.add_argument("items", type=Path)
     save.add_argument("--replace-content", action="store_true", help="같은 개정의 본문이 바뀌었으면 교체한다")
+    grant = sub.add_parser("grant-read", help="웹 앱 계정에 원천 테이블 SELECT 권한 부여")
+    grant.add_argument("role")
     args = parser.parse_args(argv)
     store = SourceStore(args.database_url)
     if args.command == "init":
         print(json.dumps({"applied": store.initialize()}, ensure_ascii=False))
         return 0
+    if args.command == "grant-read":
+        store.grant_read_role(args.role)
+        print(json.dumps({"granted": args.role, "tables": list(READ_TABLES)}, ensure_ascii=False))
+        return 0
+    snapshot = read_snapshot_file(args.items)
     failed = 0
     for item in read_items(args.items):
         if "error" in item or item.get("carried_over"):
@@ -333,6 +410,18 @@ def main(argv: list[str] | None = None) -> int:
             failed += 1
             result = {"regulation_id": item.get("regulation_id"), "error": exc.code, "message": str(exc)}
         print(json.dumps(result, ensure_ascii=False))
+    if snapshot is not None and not snapshot.get("subset"):
+        if failed:
+            # 항목 일부를 저장하지 못했으면 이 스냅샷을 목록으로 반영하지 않는다. 조회 API는 직전 반영을 계속 보여 준다.
+            print(json.dumps({"run_id": snapshot.get("run_id"), "result": "not_recorded",
+                              "message": "저장 실패 항목이 있어 스냅샷을 반영하지 않았습니다"}, ensure_ascii=False))
+        else:
+            try:
+                print(json.dumps(store.record_snapshot(snapshot), ensure_ascii=False))
+            except SourceStoreError as exc:
+                print(json.dumps({"run_id": snapshot.get("run_id"), "error": exc.code, "message": str(exc)},
+                                 ensure_ascii=False))
+                return 1
     return 1 if failed else 0
 
 

@@ -81,12 +81,17 @@ python -m hsrule_crawler.store --database-url "$OWNER_URL" save items.jsonl     
 | `stale_item` | 저장된 것보다 먼저 수집한 항목(`fetched_at`), 최신 개정 번호가 줄어든 항목, 저장된 시행 개정보다 앞선 개정을 시행 중이라고 하는 항목. 늦게 끝난 수집이 새 상태를 되돌리지 않게 한다 |
 | `content_changed` | 이미 본문이 있는 개정의 본문 해시가 다름. 덮어쓰지 않는다. 파서 규칙을 바꿔 다시 해석했을 때처럼 의도한 경우에만 `--replace-content`로 교체한다(그 개정의 조문·첨부를 다시 넣는다) |
 
-**스냅샷과의 관계(#17).** `save`는 입력에 없는 규정을 건드리지 않는다. 실패해서 직전 발행본에서 옮겨 실은 항목(`carried_over`)도 저장하지 않는다. 목록에서 사라진 규정은 스냅샷 `changes`에 `missing_from_catalog`로 남고, 원천 행은 지우지 않는다. 마지막 확인 시각은 `last_seen_at`에 남는다. 조회 API(#19)는 마지막 완전한 스냅샷보다 `last_seen_at`이 오래된 규정을 목록에서 빼야 한다. 자세한 내용은 [official-harvest.md](official-harvest.md)에 있다.
+**스냅샷과의 관계(#17).** `save`는 입력에 없는 규정을 건드리지 않는다. 실패해서 직전 발행본에서 옮겨 실은 항목(`carried_over`)도 저장하지 않는다. 목록에서 사라진 규정은 스냅샷 `changes`에 `missing_from_catalog`로 남고, 원천 행은 지우지 않는다. 마지막 확인 시각은 `last_seen_at`에 남는다. 조회 API(#19)는 `listed_run_id`로 마지막 반영 스냅샷에 실린 규정만 목록에 보인다(아래 migration 0002). 자세한 내용은 [official-harvest.md](official-harvest.md)에 있다.
 
 ## migration·권한·복원
 
 - 파일은 `hsrule_crawler/migrations/NNNN_*.sql`이다. #24의 비파괴 러너(`hsrule.migrations`)가 적용하고, 이력은 `src_migrations`에 남는다(`hs_reg_migrations`·`web_migrations`와 따로). 여러 프로세스가 동시에 실행해도 advisory lock으로 한 번만 적용된다.
-- 웹 API(#19)가 원천을 읽을 앱 계정 권한은 #19에서 정한다. 쓰기는 수집 작업(소유자 계정)만 한다.
+- **웹 앱 계정 권한(#19)**: `python -m hsrule_crawler.store --database-url "$OWNER_URL" grant-read hsrule_app`. `src_*` 5개 테이블에 `SELECT`만 준다. 쓰기는 수집 작업(소유자 계정)만 한다. 권한을 주기 전에는 조회 API가 503 `official_unavailable`을 낸다.
+- **`0002_snapshot_listing.sql`(#19)**: 스냅샷 반영 기록 `src_snapshots`와 `src_regulations.listed_run_id`를 추가한다.
+  - `save`에 발행 스냅샷 파일(`latest.json`)을 주면, 항목을 모두 저장한 뒤 그 스냅샷을 반영했다고 기록한다. 옮겨 실은 항목을 포함해 스냅샷에 실린 규정에는 그 `run_id`를 표시한다.
+  - 저장에 실패한 항목이 하나라도 있으면 반영하지 않는다(`not_recorded`). 조회 API는 직전 반영을 계속 기준으로 쓴다.
+  - 일부 수집(`subset`), 이미 반영한 것보다 앞선 스냅샷(`stale_snapshot`), 원천에 없는 규정이 실린 스냅샷(`snapshot_not_saved`)은 거부한다.
+  - 조회 API는 마지막 반영 스냅샷에 실린 규정만 목록에 보이고, 그 스냅샷의 `complete`·`incomplete_reasons`를 응답에 싣는다. 목록에서 사라진 규정은 `listed:false`로 남는다.
 - **백업·복원**은 `pg_dump`로 한다. #21의 `hsrule_web.backup`은 웹 문서 전용이고 `src_*`를 포함하지 않는다.
 
 ```sh

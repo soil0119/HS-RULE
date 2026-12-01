@@ -326,6 +326,27 @@ class WebStreamingTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([result[0]["status"] for result in results], [200] * 8)
         self.assertEqual((await self.get("/rules"))[0]["status"], 200)
 
+    async def test_official_routes_share_the_request_slots(self):
+        # #19 오류 점검: 공식 조회가 제한 밖이면, 잠긴 DB를 기다리는 요청이 워커 스레드를 모두 차지해 서버 전체가 멈춘다.
+        all_started, finish, count = asyncio.Event(), asyncio.Event(), 0
+
+        async def on_start():
+            nonlocal count
+            count += 1
+            if count == 8:
+                all_started.set()
+            await finish.wait()
+
+        requests = [asyncio.create_task(self.get(f"/documents/{PUBLIC}/file", on_start)) for _ in range(8)]
+        try:
+            await asyncio.wait_for(all_started.wait(), timeout=5)
+            for path in ("/official/regulations", "/official/regulations/20/current"):
+                self.assertEqual((await self.get(path))[0]["status"], 429, path)
+        finally:
+            finish.set()
+            await asyncio.gather(*requests)
+        self.assertEqual((await self.get("/official/regulations"))[0]["status"], 503)  # 슬롯 반환 후에는 설정 없음
+
     @unittest.skipIf(sys.platform == "win32", "Windows prevents unlink while the PDF is open")
     async def test_open_pdf_remains_readable_when_catalog_file_is_removed_after_response_starts(self):
         source = self.store.file_path(PUBLIC)
