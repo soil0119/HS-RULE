@@ -24,7 +24,7 @@ from hsrule_web.errors import APIError, error_response
 from hsrule_web.file_response import SourcePDFResponse
 from hsrule_web.official import (
     LISTED_STATUSES, MAX_HISTORY, REGULATION_ID_PATTERN, OfficialSource, article_item, listed, not_found,
-    regulation_summary, revision_meta, snapshot_info, verify_citation,
+    regulation_summary, require_official, revision_meta, snapshot_info, verify_citation,
 )
 from hsrule_web.settings import BASE_DIR, Settings
 from routers.teacher import router as teacher_router
@@ -181,9 +181,7 @@ def create_app(
         return LoginResponse(token=issue_token(settings, data))
 
     def get_official() -> OfficialSource:
-        if official_source is None:
-            raise APIError(503, "official_not_configured", "공식 규정 저장소가 설정되지 않았습니다.")
-        return official_source
+        return require_official(official_source)
 
     @app.get("/rules", response_model=RulesResponse)
     def rules():

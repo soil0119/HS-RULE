@@ -23,11 +23,13 @@ from reportlab.platypus import HRFlowable, Paragraph, SimpleDocTemplate, Spacer
 
 from hsrule_web.auth import require_admin
 from hsrule_web.contracts import (
-    MAX_JSON_BODY, MAX_MULTIPART_BODY, ConflictResponse, ConflictResult, ExportRequest,
+    MAX_JSON_BODY, MAX_MULTIPART_BODY, ConflictItem, ConflictResponse, ConflictResult, ExportRequest,
+    RecommendationDetail, invalid_rag_response,
     Locale, OfficialQuerySource, QuerySource, call_rag, require_rag, validate_text,
 )
 from hsrule_web.documents import MAX_PDF_BYTES, display_filename, parse_pdf, read_upload
 from hsrule_web.errors import APIError
+from hsrule_web.official import require_official, verify_evidence
 
 router = APIRouter(tags=["teacher"])
 
@@ -106,9 +108,44 @@ def analyze_conflict(
     backend = require_rag(request.app.state.rag_backend)
     filename = display_filename(file.filename or "")
     text = _extract_conflict(read_upload(file.file), filename)
+    official = require_official(request.app.state.official_source)  # 근거를 확인할 수 없으면 모델을 부르지 않는다
     result = call_rag(backend.analyze_conflict, ConflictResult, text, filename,
                       include_private=True, language=language)
-    return ConflictResponse(**result.model_dump(), filename=filename)
+    return verified_conflict(official, result, filename, language)
+
+
+RECOMMENDATION_BASIS = {"ko": "근거", "en": "basis"}
+
+
+def verified_conflict(official, result: ConflictResult, filename: str, language: str) -> ConflictResponse:
+    """지적·권고의 근거를 원천 DB로 확인한다(#67). 하나라도 허용되지 않으면 전체 결과를 502로 거부한다.
+
+    관리자 분석이므로 비공개 규정 근거도 허용한다. 제목·URL은 원천 DB로 만들고, 처리 범위(scope)는 그대로 전한다.
+    """
+    items = [*result.conflicts, *result.recommendation_details]
+    revisions = official.cited_revisions(item.evidence.revision_id for item in items)
+
+    def evidence_of(item) -> dict:
+        checked = verify_evidence(item.evidence, item.article, revisions.get(item.evidence.revision_id))
+        if checked is None:
+            raise invalid_rag_response()
+        return item.evidence.model_dump() | checked
+
+    conflicts = []
+    for item in result.conflicts:
+        evidence = evidence_of(item)
+        conflicts.append(ConflictItem(regulation=evidence["title"], article=evidence["article"] or "",
+                                      issue=item.issue.strip(), severity=item.severity, evidence=evidence))
+    details = []
+    for item in result.recommendation_details:
+        evidence = evidence_of(item)
+        details.append(RecommendationDetail(text=item.text.strip(), regulation=evidence["title"],
+                                            article=evidence["article"] or "", evidence=evidence))
+    basis = RECOMMENDATION_BASIS[language]
+    recommendations = "\n".join(f"- {d.text} ({basis}: {f'{d.regulation} {d.article}'.strip()})" for d in details)
+    scope = result.scope.model_dump() | {"complete": result.scope.is_complete()}
+    return ConflictResponse(filename=filename, summary=result.summary, conflicts=conflicts,
+                            recommendations=recommendations, recommendation_details=details, scope=scope)
 
 
 def _paragraph_text(text: str) -> str:

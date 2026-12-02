@@ -46,6 +46,12 @@ def not_found(kind: str) -> APIError:
     return APIError(404, f"official_{kind}_not_found", messages[kind])
 
 
+def require_official(source: "OfficialSource | None") -> "OfficialSource":
+    if source is None:
+        raise APIError(503, "official_not_configured", "공식 규정 저장소가 설정되지 않았습니다.")
+    return source
+
+
 def unavailable() -> APIError:
     return APIError(503, "official_unavailable", "공식 규정 저장소를 사용할 수 없습니다.")
 
@@ -254,6 +260,43 @@ def _cited_article(label: str, articles: list[dict]) -> int | None:
     return None
 
 
+def usable_revision(regulation_id: str, revision: dict | None, *, include_private: bool) -> bool:
+    """인용할 수 있는 개정인지: 원천 DB에 있고 그 규정의 현재 시행 개정이며 본문이 있고, 폐지되지 않았고,
+    공개 질의면 공개 규정이다."""
+    return (revision is not None and revision["regulation_id"] == regulation_id
+            and revision["revision_status"] == "current" and revision["text_length"] is not None
+            and revision["status"] in LISTED_STATUSES
+            and (revision["visibility"] == "public" or include_private))
+
+
+def resolve_label(label: str, articles: list[dict]) -> tuple[bool, int | None]:
+    """(허용 여부, 원천 조문 위치). 조문 밖 구간(머리말·장 제목·별표)이면 (True, None),
+    원천 DB에 없는데 조문처럼 보이는 라벨이면 (False, None)."""
+    label = _compact(label)
+    index = _cited_article(label, articles) if label else None
+    return (index is not None or not ARTICLE_LIKE.match(label)), index
+
+
+def cited_links(regulation_id: str, revision: dict, article: str | None) -> dict:
+    history = revision["history"]
+    return {"history": history, "title": revision["title"], "article": article,
+            "url": official_url(int(regulation_id), history),
+            "api_url": article_path(regulation_id, history, article) if article else revision_path(regulation_id, history)}
+
+
+def verify_evidence(evidence, article_label: str, revision: dict | None) -> dict | None:
+    """충돌 분석 근거(#67)를 원천 DB 기준으로 확인한다. 근거에는 문자 범위가 없으므로 개정과 조문 라벨만 본다.
+    관리자 분석이라 비공개 규정도 허용한다. 허용되지 않으면 None."""
+    if not usable_revision(evidence.regulation_id, revision, include_private=True):
+        return None
+    allowed, index = resolve_label(article_label, revision["articles"])
+    if not allowed:
+        return None
+    article = revision["articles"][index]["label"] if index is not None else None
+    return {"regulation_id": evidence.regulation_id, "revision_id": evidence.revision_id,
+            **cited_links(evidence.regulation_id, revision, article)}
+
+
 def verify_citation(reference, revision: dict | None, *, include_private: bool) -> dict | None:
     """원천 DB 기준으로 공식 출처 하나를 확인하고 응답 항목을 만든다. 허용되지 않으면 None.
 
@@ -262,20 +305,17 @@ def verify_citation(reference, revision: dict | None, *, include_private: bool) 
     - 문자 범위가 본문 안이어야 한다. 조문 라벨이 있으면 그 조문의 범위(앞뒤 조문 사이)를 벗어나지 않아야 한다.
       조문 밖 구간(머리말·별표)이라고 하면 어떤 조문과도 겹치지 않아야 하고, 조문처럼 보이는 없는 라벨은 거부한다.
     """
-    if revision is None or revision["regulation_id"] != reference.regulation_id:
-        return None
-    if (revision["revision_status"] != "current" or revision["text_length"] is None
-            or revision["status"] not in LISTED_STATUSES
-            or (revision["visibility"] != "public" and not include_private)):
+    if not usable_revision(reference.regulation_id, revision, include_private=include_private):
         return None
     start, end, length = reference.source_start, reference.source_end, revision["text_length"]
     if not 0 <= start < end <= length:
         return None
     articles = revision["articles"]
-    label = _compact(reference.article_id)
-    index = _cited_article(label, articles) if label else None
+    allowed, index = resolve_label(reference.article_id, articles)
+    if not allowed:
+        return None
     if index is None:
-        if ARTICLE_LIKE.match(label) or any(a["start_offset"] < end and start < a["end_offset"] for a in articles):
+        if any(a["start_offset"] < end and start < a["end_offset"] for a in articles):
             return None
         article = None
     else:
@@ -284,9 +324,6 @@ def verify_citation(reference, revision: dict | None, *, include_private: bool) 
         if not low <= start < end <= high:
             return None
         article = articles[index]["label"]
-    rid, history = reference.regulation_id, revision["history"]
-    return {"kind": "official_html", "regulation_id": rid, "revision_id": reference.revision_id, "history": history,
-            "title": revision["title"], "article": article, "start": start, "end": end,
-            "effective_date": revision["effective_date"], "url": official_url(int(rid), history),
-            "api_url": article_path(rid, history, article) if article else revision_path(rid, history),
-            "chunk_id": reference.chunk_id, "score": reference.score}
+    return {"kind": "official_html", "regulation_id": reference.regulation_id, "revision_id": reference.revision_id,
+            **cited_links(reference.regulation_id, revision, article), "start": start, "end": end,
+            "effective_date": revision["effective_date"], "chunk_id": reference.chunk_id, "score": reference.score}

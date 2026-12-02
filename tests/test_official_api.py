@@ -9,7 +9,7 @@ from urllib.parse import quote
 from uuid import uuid4
 
 from test_official_source_store import abolished_item, fixture_item, make_item, meta
-from test_web_api import PUBLIC, FixtureStore
+from test_web_api import CONFLICT_SCOPE, PUBLIC, FixtureStore, OfficialFixture, RagFixture
 from test_web_auth import PASSWORD, configured_client
 
 DSN = os.getenv("HSRULE_TEST_DATABASE_URL") or os.getenv("HSRULE_WEB_TEST_DSN")
@@ -412,6 +412,89 @@ class OfficialApiTests(unittest.TestCase):
                                    official_source=OfficialSource(make_dsn(DSN, options=f"-c search_path={empty}")))
         self.assert_error(broken.post("/query", json={"question": "q"}), 503, "official_unavailable")
 
+    # --- 충돌 분석 근거·범위 (#67) ---------------------------------------------------------------------
+
+    def conflict_client(self, hits, finding):
+        """실제 RegulationAdapter(ConflictAnalyzer)에 대역 모델·검색기를 넣은 앱."""
+        from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
+        from langchain_core.messages import AIMessage
+
+        from hsrule.adapter import RegulationAdapter
+        from test_chains import StubSearcher
+
+        model = GenericFakeChatModel(messages=iter([AIMessage(json.dumps(finding, ensure_ascii=False))]))
+        return self.client(rag_backend=RegulationAdapter(model, StubSearcher(hits)))
+
+    def analyze(self, client, text="본 지침은 5학기에 조기졸업을 허용한다.", **data):
+        return client.post("/conflict/", headers=self.admin_headers(client), data=data,
+                           files={"file": ("지침.txt", text.encode())})
+
+    def test_conflict_keeps_scope_and_verified_evidence(self):
+        second = self.seed()
+        hit = next(h for h in official_hits(second[0]) if h["article_id"].startswith("제"))
+        client = self.conflict_client([hit], FINDING)
+        response = self.analyze(client)
+        self.assertEqual(response.status_code, 200, response.text)  # 수정 전: scope·근거가 응답에서 빠졌다
+        body = response.json()
+        conflict, detail = body["conflicts"][0], body["recommendation_details"][0]
+        for item in (conflict, detail):
+            evidence = item["evidence"]
+            self.assertEqual((item["regulation"], item["article"]), ("한성대학교 학칙", hit["article_id"]))
+            self.assertEqual((evidence["regulation_id"], evidence["revision_id"], evidence["history"]),
+                             ("20", "20:1647", 1647))
+            self.assertEqual(evidence["url"],
+                             "https://rule.hansung.ac.kr/lmxsrv/law/lawFullView.do?SEQ=20&SEQ_HISTORY=1647")
+            self.assertEqual(client.get(evidence["api_url"]).json()["article"]["label"], hit["article_id"])
+            self.assertEqual(evidence["chunk_id"], hit["id"])
+            self.assertTrue(" ".join(hit["content"].split()).startswith(evidence["regulation_excerpt"].rstrip("…")))
+        self.assertEqual((conflict["severity"], conflict["evidence"]["document_passage"]), ("높음", "P1"))
+        self.assertIn("5학기", conflict["evidence"]["document_excerpt"])
+        self.assertEqual(body["recommendations"], f"- 7학기로 고친다 (근거: 한성대학교 학칙 {hit['article_id']})")
+        scope = body["scope"]
+        self.assertEqual((scope["passages_total"], scope["passages_analyzed"], scope["complete"]), (1, 1, True))
+        self.assertEqual(scope["limits"]["max_batches"], 8)
+        folder = Path(__file__).with_name("fixtures") / "contracts"
+        expected = json.loads((folder / "conflict_response.json").read_text(encoding="utf-8"))
+        self.assertEqual(key_shape(expected), key_shape(body))
+        # 영어 요청이면 권고 문자열도 영어 표기다.
+        english = self.analyze(self.conflict_client([hit], FINDING), language="en").json()
+        self.assertTrue(english["recommendations"].startswith("- 7학기로 고친다 (basis: "))
+
+    def test_conflict_reports_unreviewed_passages_as_incomplete(self):
+        self.seed()
+        # 후보 없는 문단: 모델을 부르지 않고 '판단하지 않음'으로 남긴다. 충돌 0건이어도 complete=false다.
+        body = self.analyze(self.conflict_client([], FINDING)).json()
+        self.assertEqual((body["conflicts"], body["scope"]["passages_without_candidates"], body["scope"]["complete"]),
+                         ([], 1, False))
+        self.assertIn("판단하지 않았습니다", body["summary"])
+
+    def test_conflict_rejects_evidence_not_backed_by_the_source_db(self):
+        second = self.seed()
+        hit = next(h for h in official_hits(second[0]) if h["article_id"].startswith("제"))
+        private_item = second[1] | {"articles": [dict(a, id=a["id"] or "addendum") for a in second[1]["articles"]]}
+        private = official_hits(private_item)[1]
+        for name, bad, status in [
+            ("없는 조문", dict(hit, article_id="제999조"), 502),
+            ("이전 개정", dict(hit, revision_id="20:1453"), 502),
+            ("시행 예정 개정", dict(hit, revision_id="20:1700"), 502),
+            ("없는 개정", dict(hit, revision_id="20:9999"), 502),
+            ("폐지 규정", dict(hit, regulation_id="22", revision_id="22:9"), 502),
+            ("다른 규정의 개정", dict(hit, regulation_id="23"), 502),
+            ("비공개 규정(관리자 분석은 허용)", private, 200),
+        ]:
+            with self.subTest(name):
+                response = self.analyze(self.conflict_client([bad], FINDING))
+                self.assertEqual(response.status_code, status, response.text)
+                if status == 502:
+                    self.assertEqual(response.json()["code"], "rag_invalid_response")
+
+    def test_conflict_needs_the_source_db_before_calling_the_model(self):
+        rag = RagFixture()
+        client = configured_client(document_store=self.pdfs, rag_backend=rag)
+        response = self.analyze(client)
+        self.assert_error(response, 503, "official_not_configured")
+        self.assertIsNone(rag.conflict_input)  # 모델(분석)을 부르지 않았다
+
     # --- 공유 예시 ---------------------------------------------------------------------------------
 
     def test_examples_match_api_response_shape(self):
@@ -434,6 +517,11 @@ class OfficialApiTests(unittest.TestCase):
                 actual = actual | {"chapters": [c for c in actual["chapters"] if c["rules"][0]["kind"] == "official"]}
             with self.subTest(name=name):
                 self.assertEqual(key_shape(expected), key_shape(actual))
+
+
+FINDING = {"summary": "충돌 1건",
+           "conflicts": [{"passage": "P1", "candidate": "C1", "issue": "5학기 조기졸업은 규정과 다르다.", "severity": "high"}],
+           "recommendations": [{"candidate": "C1", "text": "7학기로 고친다"}]}
 
 
 def official_hits(item, visibility="public"):
@@ -526,3 +614,90 @@ class CitationRuleTests(unittest.TestCase):
                               (("제1조", 10, 20), {"regulation_id": "21"})]:
             with self.subTest(args=args, changes=changes):
                 self.assertIsNone(self.check(*args, **changes))
+
+
+class EvidenceRuleTests(unittest.TestCase):
+    """verify_evidence 규칙(#67). 근거에는 문자 범위가 없어 개정과 조문 라벨을 본다. 관리자 분석이라 비공개도 허용."""
+
+    def check(self, label, revision_id="20:7", **changes):
+        from hsrule_web.contracts import EvidenceReference
+        from hsrule_web.official import verify_evidence
+
+        evidence = EvidenceReference(regulation_id="20", revision_id=revision_id, regulation_excerpt="발췌")
+        item = verify_evidence(evidence, label, CitationRuleTests.REVISION | changes)
+        return None if item is None else item["article"] or ""
+
+    def test_rules(self):
+        self.assertEqual(self.check("제 1 조"), "제1조")
+        self.assertEqual(self.check("부칙#1제2조"), "부칙#1")
+        self.assertEqual(self.check("별표/서식"), "")
+        self.assertEqual(self.check("제1조", visibility="private"), "제1조")
+        for label, changes in [("제9조", {}), ("부칙", {}), ("제1조", {"revision_status": "superseded"}),
+                               ("제1조", {"status": "abolished"}), ("제1조", {"text_length": None}),
+                               ("제1조", {"regulation_id": "21"})]:
+            with self.subTest(label=label, changes=changes):
+                self.assertIsNone(self.check(label, **changes))
+
+
+class ConflictContractTests(unittest.TestCase):
+    """어댑터 출력 형식 검사(#67). 원천 DB 대역(OfficialFixture)으로 DB 없이 돈다."""
+
+    def post(self, change):
+        class Rag(RagFixture):
+            def analyze_conflict(inner, *args, **kwargs):
+                return change(RagFixture.analyze_conflict(inner, *args, **kwargs))
+
+        client = configured_client(document_store=None, rag_backend=Rag(), official_source=OfficialFixture())
+        token = client.post("/login", json={"username": "test-admin", "password": PASSWORD}).json()["token"]
+        return client.post("/conflict/", headers={"Authorization": f"Bearer {token}"},
+                           files={"file": ("a.txt", "문서".encode())})
+
+    def test_scope_flags_survive_serialization(self):
+        partial = CONFLICT_SCOPE | {"passages_total": 9, "batches_total": 9, "characters_total": 50,
+                                    "truncated": True, "stopped_for_time": True, "dropped_findings": 2,
+                                    "dropped_recommendations": 1}
+        body = self.post(lambda p: p | {"scope": partial, "conflicts": [], "recommendation_details": []}).json()
+        self.assertEqual(body["scope"], partial | {"complete": False})
+        self.assertEqual((body["conflicts"], body["recommendations"]), ([], ""))
+        complete = self.post(lambda p: p).json()["scope"]
+        self.assertTrue(complete["complete"])
+        # 분량 한도로만 잘린 경우(시간 중단 없음), 분석하지 못한 문단이 남은 경우도 미완료다.
+        for change in ({"truncated": True},  # 어댑터가 잘렸다고 하면 문단 수가 맞아도 믿고 미완료로 낸다
+                       {"passages_total": 2, "characters_total": 9}):
+            with self.subTest(change=change):
+                scope = self.post(lambda p: p | {"scope": p["scope"] | change}).json()["scope"]
+                self.assertFalse(scope["complete"])
+
+    def test_malformed_adapter_output_is_rejected(self):
+        def drop(key):
+            return lambda p: {k: v for k, v in p.items() if k != key}
+
+        def conflict(**change):
+            return lambda p: p | {"conflicts": [p["conflicts"][0] | change]}
+
+        def scope(**change):
+            return lambda p: p | {"scope": p["scope"] | change}
+
+        evidence = RagFixture().analyze_conflict("", "")["conflicts"][0]["evidence"]
+        cases = {
+            "scope 없음": drop("scope"), "근거 목록 없음": drop("recommendation_details"),
+            "지적 근거 없음": conflict(evidence=None),
+            "지적 문단 라벨 없음": conflict(evidence={k: v for k, v in evidence.items() if k != "document_passage"}),
+            "문단 라벨 형식": conflict(evidence=evidence | {"document_passage": "X1"}),
+            "개정·규정 불일치": conflict(evidence=evidence | {"revision_id": "21:7"}),
+            "빈 지적": conflict(issue="   "), "과대 지적": conflict(issue="가" * 4001),
+            "알 수 없는 심각도": conflict(severity="critical"), "과대 발췌": conflict(evidence=evidence | {"regulation_excerpt": "가" * 401}),
+            "NUL 발췌": conflict(evidence=evidence | {"document_excerpt": "a\x00"}),
+            "분석 문단 > 전체": scope(passages_analyzed=2), "후보 없음 > 분석": scope(passages_without_candidates=2),
+            "분석 글자 > 전체": scope(characters_analyzed=6), "시간 중단인데 잘림 아님": scope(stopped_for_time=True),
+            "음수": scope(dropped_findings=-1), "불리언 대신 문자열": scope(truncated="false"),
+            "숫자 대신 문자열": scope(passages_total="1"), "한도 없음": scope(limits=None),
+            "지적 51개": lambda p: p | {"conflicts": p["conflicts"] * 51},
+            "권고 11개": lambda p: p | {"recommendation_details": p["recommendation_details"] * 11},
+            "없는 조문 라벨": conflict(article="제99조"),
+        }
+        for name, change in cases.items():
+            with self.subTest(name):
+                response = self.post(change)
+                self.assertEqual(response.status_code, 502, response.text)
+                self.assertEqual(response.json()["code"], "rag_invalid_response")
