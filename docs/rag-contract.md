@@ -38,7 +38,7 @@
 - 답변: `{answer, found, sources, followups}`. 출처 항목은 `{label, chunk_id, regulation_id, revision_id, title, article_id, url, source_kind: "official_html", source_start, source_end, score}`이고 **페이지가 없다**. `score`는 벡터 코사인 유사도이며 없으면 null이다(RRF 점수를 유사도로 쓰지 않는다).
 - `chunk_id`(`개정:순번`)는 개정마다 새로 매기는 값이라 저장·링크 키로 쓰지 않는다. 개정이 바뀌어도 같은 조문을 잇는 키는 `(regulation_id, source_article_id)`이고 색인에는 저장한다(#60). 출처에 넣는 것은 아래 합의 항목이다.
 - 보조 PDF 문서의 출처는 기존 페이지 기반 형식을 유지하고 `source_kind`로 구분한다. 웹 API는 두 형식을 모두 받고, 공식 출처는 원천 DB(#18)로 확인한다(#66, `docs/api-contract.md`).
-- 충돌 분석: `{summary, conflicts[].evidence, scope, recommendations(문자열), recommendation_details}`. `scope.truncated`, `stopped_for_time`, `passages_without_candidates`가 있거나 `passages_analyzed < passages_total`이면 "충돌 없음"으로 표시하지 않는다(#67·#70).
+- 충돌 분석: `{summary, conflicts[].evidence, scope, recommendations(문자열), recommendation_details}`. `scope.truncated`, `stopped_for_time`, `passages_without_candidates`가 있거나 `passages_analyzed < passages_total`이면 "충돌 없음"으로 표시하지 않는다(#67·#70). 웹 API는 근거를 원천 DB로 확인하고 `scope`와 `complete`를 응답에 그대로 낸다(#67, `docs/api-contract.md`).
 - 오류: `RagError.code`(`rag_backend_error`, `rag_invalid_response`)는 502, `reason`(timeout·rate_limit·provider·json)은 로그·진단용 내부 값이다.
 
 ## 합의 필요 (@neicebee)

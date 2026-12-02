@@ -112,7 +112,15 @@ PDF 한 파일당 최대 20 MiB·1,000페이지이며, 같은 SHA-256의 파일�
   - 허용되지 않는 출처가 하나라도 있거나, 근거를 찾았다고 반환했지만 출처가 비어 있으면 전체 응답을 502 `rag_invalid_response`로 거부합니다.
   - 출처 확인에 필요한 저장소만 씁니다. 공식 출처가 있는데 원천 DB가 설정되지 않았으면 503 `official_not_configured`, 연결할 수 없으면 503 `official_unavailable`입니다. PDF 출처만 있는 답변은 원천 DB 없이도 동작합니다.
   - 운영 순서: 색인은 원천 DB에 저장한 것과 같은 스냅샷으로 만듭니다. 새 개정을 `store save`한 뒤 색인을 갱신하기 전까지는, 그 규정의 이전 개정을 인용한 답변이 502가 됩니다. 저장 직후 색인을 갱신합니다.
-- `POST /conflict/`는 관리자 전용 multipart `file` 및 선택 `language`를 받습니다. PDF·DOCX·TXT·JSON, 최대 20 MiB, 추출 텍스트 최대 100,000자입니다. `language`는 질의와 같고, 결과는 `{filename,summary,conflicts,recommendations}`입니다. 충돌 항목은 `{regulation,article,issue,severity}`이며 심각도는 `높음`·`보통`·`낮음` 또는 `high`·`medium`·`low`입니다. 어댑터가 없으면 파일 텍스트 추출 전에 503입니다.
+- `POST /conflict/`는 관리자 전용 multipart `file` 및 선택 `language`를 받습니다. PDF·DOCX·TXT·JSON, 최대 20 MiB, 추출 텍스트 최대 100,000자입니다. `language`는 질의와 같습니다. 어댑터가 없으면 파일 텍스트 추출 전에 503입니다. 원천 DB가 없으면 모델을 부르기 전에 503 `official_not_configured`입니다. 응답 예시: `tests/fixtures/contracts/conflict_response.json`.
+  - 결과: `{filename,summary,conflicts,recommendations,recommendation_details,scope}`(#67).
+  - 충돌 항목: `{regulation,article,issue,severity,evidence}`. 심각도는 `높음`·`보통`·`낮음` 또는 `high`·`medium`·`low`입니다.
+  - 근거 `evidence`: `{regulation_id,revision_id,history,title,article,url,api_url,chunk_id?,regulation_excerpt}`. 충돌 항목의 근거에는 `document_passage`(`P1`…)와 `document_excerpt`도 있습니다. 발췌는 최대 300자(+`…`)입니다.
+  - 근거는 원천 DB로 확인합니다. 그 규정의 현재 시행 개정이어야 하고, 폐지 규정은 거부합니다. 관리자 분석이므로 비공개 규정은 허용합니다. 원천 DB에 없는 조문처럼 보이는 라벨도 거부합니다. 근거 하나라도 허용되지 않으면 전체 결과를 502 `rag_invalid_response`로 거부합니다. `regulation`·`title`·`url`·`api_url`은 서버가 원천 DB로 만듭니다.
+  - 권고: `recommendation_details`는 `{text,regulation,article,evidence}` 최대 10개입니다. `recommendations`는 기존 화면용 문자열로, 서버가 details로 `- 권고 (근거: 규정 조문)`(영어는 `basis`) 줄을 만듭니다.
+  - 처리 범위 `scope`: `{characters_total,characters_analyzed,passages_total,passages_analyzed,passages_without_candidates,batches_total,batches_analyzed,truncated,stopped_for_time,dropped_findings,dropped_recommendations,limits,complete}`. 수가 서로 모순되면(분석 > 전체 등) 502입니다.
+  - **`scope.complete`가 `false`면 충돌이 0건이어도 "충돌 없음"으로 표시하지 않습니다.** 분량·시간 한도로 잘렸거나, 비교할 규정 후보가 없는 문단이 있으면 `false`입니다. `dropped_findings`·`dropped_recommendations`는 근거 라벨이 맞지 않아 버린 모델 지적 수입니다.
+  - 어댑터 출력에 `scope`·근거가 없거나 형식이 맞지 않으면 502입니다.
 - `POST /export/pdf`, `POST /export/docx`는 `{content,title?,question?,sources?}`를 받아 파일을 반환합니다. `sources`에는 질의 응답의 출처 객체를 그대로 보냅니다(`kind`가 없으면 PDF 형식으로 봅니다). 공식 규정 출처는 페이지 대신 `제목 조문 (공식 규정, 시행 날짜) 공식 원문 주소`로 적고, `url`·`api_url`이 서버가 만드는 값과 다르면 422입니다. PDF는 환경에서 나눔고딕·맑은 고딕·AppleGothic을 찾으면 해당 폰트를 포함합니다. 폰트가 없으면 PDF 뷰어의 한국어 CID 폰트 지원이 필요합니다. PDF 이모지와 특수 문자는 폰트 범위에 따르며 DOCX 글꼴 표시는 클라이언트 환경에 따릅니다.
 
 ## RAG 연결 계약
@@ -144,7 +152,7 @@ def analyze_conflict(
 ) -> dict: ...
 ```
 
-`answer`는 `answer`, `sources`, `found`, `followups` 및 선택 `dept`, `dept_phone`을 반환합니다. 출처 원소는 `document_id`, `page_start`, `page_end` 및 선택 `chunk_id`, `score`입니다. `analyze_conflict`는 `summary`, `conflicts`, `recommendations`를 반환합니다. API가 원본의 표시 파일명을 따로 채웁니다. 색인 생성·상태 관리는 어댑터 소유 작업입니다.
+`answer`는 `answer`, `sources`, `found`, `followups` 및 선택 `dept`, `dept_phone`을 반환합니다. 출처 원소는 `document_id`, `page_start`, `page_end` 및 선택 `chunk_id`, `score`입니다. `analyze_conflict`는 `summary`, `conflicts`(항목마다 `evidence`), `recommendation_details`, `scope`를 반환합니다(`hsrule/adapter.py`와 같은 형식, #67). API가 원본의 표시 파일명을 따로 채웁니다. 색인 생성·상태 관리는 어댑터 소유 작업입니다.
 
 | 저장소 메서드 | 계약 |
 |---|---|
