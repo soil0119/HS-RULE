@@ -432,9 +432,11 @@ class OfficialApiTests(unittest.TestCase):
     def test_conflict_keeps_scope_and_verified_evidence(self):
         second = self.seed()
         hit = next(h for h in official_hits(second[0]) if h["article_id"].startswith("제"))
-        client = self.conflict_client([hit], FINDING)
+        # 색인에 남은 제목이 원천 DB와 달라도(같은 개정에서 제목만 교정, #55) 응답은 원천 DB 제목만 쓴다.
+        client = self.conflict_client([dict(hit, title="낡은 색인 제목")], FINDING)
         response = self.analyze(client)
         self.assertEqual(response.status_code, 200, response.text)  # 수정 전: scope·근거가 응답에서 빠졌다
+        self.assertNotIn("낡은 색인 제목", response.text)
         body = response.json()
         conflict, detail = body["conflicts"][0], body["recommendation_details"][0]
         for item in (conflict, detail):
@@ -450,6 +452,8 @@ class OfficialApiTests(unittest.TestCase):
         self.assertEqual((conflict["severity"], conflict["evidence"]["document_passage"]), ("높음", "P1"))
         self.assertIn("5학기", conflict["evidence"]["document_excerpt"])
         self.assertEqual(body["recommendations"], f"- 7학기로 고친다 (근거: 한성대학교 학칙 {hit['article_id']})")
+        self.assertEqual(body["summary"], "문단 1개 중 1개를 검토했고 충돌 가능성 1건을 찾았습니다. "
+                                          f"한성대학교 학칙 {hit['article_id']}: 5학기 조기졸업은 규정과 다르다.")
         scope = body["scope"]
         self.assertEqual((scope["passages_total"], scope["passages_analyzed"], scope["complete"]), (1, 1, True))
         self.assertEqual(scope["limits"]["max_batches"], 8)
@@ -701,3 +705,26 @@ class ConflictContractTests(unittest.TestCase):
                 response = self.post(change)
                 self.assertEqual(response.status_code, 502, response.text)
                 self.assertEqual(response.json()["code"], "rag_invalid_response")
+
+
+class ConflictSummaryTests(unittest.TestCase):
+    def test_server_summary_matches_the_adapter_wording(self):
+        """서버 요약(routers.teacher)은 어댑터 요약(hsrule.conflict)과 같은 문구다. 어댑터 문구가 바뀌면 함께 고친다."""
+        from hsrule.conflict import ConflictAnalyzer
+        from hsrule_web.contracts import ConflictItem
+        from routers.teacher import conflict_summary
+
+        evidence = {"regulation_id": "20", "revision_id": "20:7", "history": 7, "title": "학칙", "article": "제1조",
+                    "url": "u", "api_url": "a", "regulation_excerpt": "r", "document_passage": "P1",
+                    "document_excerpt": "d"}
+        items = [ConflictItem(regulation="학칙", article=article, issue=f"문제 {i}", severity="높음", evidence=evidence)
+                 for i, article in enumerate(["제1조", "", "제3조", "제4조"])]
+        for language in ("ko", "en"):
+            for change in ({}, {"truncated": True}, {"truncated": True, "stopped_for_time": True},
+                           {"passages_without_candidates": 1}):
+                scope = CONFLICT_SCOPE | change
+                for conflicts in ([], items):
+                    with self.subTest(language=language, change=change, n=len(conflicts)):
+                        adapter = ConflictAnalyzer._summary(scope, [c.model_dump() for c in conflicts], language)
+                        # 어댑터는 조문이 비면 '학칙 : '처럼 공백을 남긴다. 서버는 이 공백만 정리한다.
+                        self.assertEqual(conflict_summary(scope, conflicts, language), adapter.replace(" :", ":"))

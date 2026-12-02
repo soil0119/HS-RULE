@@ -118,6 +118,7 @@ PDF 한 파일당 최대 20 MiB·1,000페이지이며, 같은 SHA-256의 파일�
   - 근거 `evidence`: `{regulation_id,revision_id,history,title,article,url,api_url,chunk_id?,regulation_excerpt}`. 충돌 항목의 근거에는 `document_passage`(`P1`…)와 `document_excerpt`도 있습니다. 발췌는 최대 300자(+`…`)입니다.
   - 근거는 원천 DB로 확인합니다. 그 규정의 현재 시행 개정이어야 하고, 폐지 규정은 거부합니다. 관리자 분석이므로 비공개 규정은 허용합니다. 원천 DB에 없는 조문처럼 보이는 라벨도 거부합니다. 근거 하나라도 허용되지 않으면 전체 결과를 502 `rag_invalid_response`로 거부합니다. `regulation`·`title`·`url`·`api_url`은 서버가 원천 DB로 만듭니다.
   - 권고: `recommendation_details`는 `{text,regulation,article,evidence}` 최대 10개입니다. `recommendations`는 기존 화면용 문자열로, 서버가 details로 `- 권고 (근거: 규정 조문)`(영어는 `basis`) 줄을 만듭니다.
+  - `summary`도 서버가 처리 범위와 확인한 지적(원천 DB 제목)으로 만듭니다. 문구는 어댑터 요약(`hsrule/conflict.py`)과 같고, 다르면 `tests/test_official_api.py`의 `ConflictSummaryTests`가 실패합니다.
   - 처리 범위 `scope`: `{characters_total,characters_analyzed,passages_total,passages_analyzed,passages_without_candidates,batches_total,batches_analyzed,truncated,stopped_for_time,dropped_findings,dropped_recommendations,limits,complete}`. 수가 서로 모순되면(분석 > 전체 등) 502입니다.
   - **`scope.complete`가 `false`면 충돌이 0건이어도 "충돌 없음"으로 표시하지 않습니다.** 분량·시간 한도로 잘렸거나, 비교할 규정 후보가 없는 문단이 있으면 `false`입니다. `dropped_findings`·`dropped_recommendations`는 근거 라벨이 맞지 않아 버린 모델 지적 수입니다.
   - 어댑터 출력에 `scope`·근거가 없거나 형식이 맞지 않으면 502입니다.

@@ -117,6 +117,33 @@ def analyze_conflict(
 RECOMMENDATION_BASIS = {"ko": "근거", "en": "basis"}
 
 
+def conflict_summary(scope: dict, conflicts: list[ConflictItem], language: str) -> str:
+    """요약도 서버가 확인한 결과(처리 범위·원천 DB 제목)로 만든다. 문구는 hsrule.conflict의 요약 형식을 따른다.
+
+    어댑터 요약은 색인의 규정 제목을 담아, 제목만 교정된 경우 근거의 제목과 어긋난다(#67 오류 점검).
+    웹 서버는 RAG 패키지 없이도 떠야 하므로 hsrule.conflict를 가져오지 않는다.
+    """
+    done, total, without = scope["passages_analyzed"], scope["passages_total"], scope["passages_without_candidates"]
+    if language == "ko":
+        head = f"문단 {total}개 중 {done}개를 검토했고 충돌 가능성 {len(conflicts)}건을 찾았습니다."
+        if scope["stopped_for_time"]:
+            head += " 시간 한도로 분석을 중단해 일부 문단은 검토하지 못했습니다."
+        elif scope["truncated"]:
+            head += " 분량 한도로 일부 문단은 검토하지 못했습니다."
+        if without:
+            head += f" {without}개 문단은 비교할 규정 후보가 없어 판단하지 않았습니다."
+    else:
+        head = f"Reviewed {done} of {total} passages and found {len(conflicts)} possible conflict(s)."
+        if scope["stopped_for_time"]:
+            head += " Analysis stopped at the time limit, so some passages were not reviewed."
+        elif scope["truncated"]:
+            head += " Some passages were not reviewed because of the size limit."
+        if without:
+            head += f" {without} passage(s) had no regulation candidates and were not judged."
+    details = [f"{f'{c.regulation} {c.article}'.strip()}: {c.issue}" for c in conflicts[:3]]
+    return " ".join([head] + details)
+
+
 def verified_conflict(official, result: ConflictResult, filename: str, language: str) -> ConflictResponse:
     """지적·권고의 근거를 원천 DB로 확인한다(#67). 하나라도 허용되지 않으면 전체 결과를 502로 거부한다.
 
@@ -144,7 +171,8 @@ def verified_conflict(official, result: ConflictResult, filename: str, language:
     basis = RECOMMENDATION_BASIS[language]
     recommendations = "\n".join(f"- {d.text} ({basis}: {f'{d.regulation} {d.article}'.strip()})" for d in details)
     scope = result.scope.model_dump() | {"complete": result.scope.is_complete()}
-    return ConflictResponse(filename=filename, summary=result.summary, conflicts=conflicts,
+    summary = conflict_summary(scope, conflicts, language)
+    return ConflictResponse(filename=filename, summary=summary, conflicts=conflicts,
                             recommendations=recommendations, recommendation_details=details, scope=scope)
 
 
