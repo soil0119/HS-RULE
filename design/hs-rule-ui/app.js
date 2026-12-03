@@ -19,12 +19,12 @@
   function errorKey(error, scope = '') {
     const code = error?.code || '';
     const keys = {
-      rag_not_connected: scope === 'conflict' ? 'errorAnalysisNotConnected' : 'errorRag', analysis_not_connected: 'errorAnalysisNotConnected', conflict_not_connected: 'errorAnalysisNotConnected',
+      rag_not_connected: { conflict: 'errorAnalysisNotConnected', 'rag-settings': 'ragUnavailable' }[scope] || 'errorRag', analysis_not_connected: 'errorAnalysisNotConnected', conflict_not_connected: 'errorAnalysisNotConnected',
       admin_not_configured: 'errorAdminUnconfigured', admin_unconfigured: 'errorAdminUnconfigured', admin_auth_not_configured: 'errorAdminUnconfigured',
       invalid_credentials: 'errorCredentials', session_expired: 'errorSession', token_expired: 'errorSession', invalid_token: 'errorSession', unauthorized: 'errorSession', authentication_required: 'errorSession', forbidden: 'errorForbidden',
       duplicate_pdf: 'errorDuplicate', duplicate_document: 'errorDuplicate', document_exists: 'errorDuplicate', file_too_large: 'errorOversize', payload_too_large: 'errorOversize', request_too_large: 'errorOversize', text_too_large: 'errorTextOversize',
       invalid_pdf: 'errorInvalidPdf', invalid_file: 'errorInvalidPdf', unsupported_file_type: 'errorInvalidPdf', invalid_file_type: 'errorInvalidPdf', invalid_document_id: 'errorDocumentId',
-      invalid_document: 'errorAnalysisDocument', request_timeout: 'errorTimeout', rag_timeout: 'errorTimeout', rag_rate_limited: 'errorRagRateLimit',
+      invalid_document: 'errorAnalysisDocument', rag_settings_conflict: 'ragConflict', rag_settings_unavailable: 'ragUnavailable', request_timeout: 'errorTimeout', rag_timeout: 'errorTimeout', rag_rate_limited: 'errorRagRateLimit',
       rag_invalid_response: 'errorResponse', rag_backend_error: 'errorRagBackend', official_not_configured: 'errorOfficialUnavailable', official_unavailable: 'errorOfficialUnavailable',
       connection_error: 'errorConnection', invalid_response: 'errorResponse', question_required: 'queryRequired', question_too_long: 'questionTooLong'
     };
@@ -36,7 +36,7 @@
     if ([415, 422].includes(error?.status) && ['upload', 'conflict'].includes(scope)) return 'errorInvalidPdf';
     if (error?.status === 404 && scope === 'original') return 'errorFileMissing';
     if ([504, 524].includes(error?.status)) return 'errorTimeout';
-    return { query: 'errorQueryUnavailable', upload: 'errorUpload', delete: 'errorDelete', conflict: 'errorConflict', export: 'errorExport', login: 'errorLogin', original: 'errorOriginal', official: 'errorOfficialSource' }[scope] || 'errorConnection';
+    return { query: 'errorQueryUnavailable', upload: 'errorUpload', delete: 'errorDelete', conflict: 'errorConflict', export: 'errorExport', login: 'errorLogin', original: 'errorOriginal', official: 'errorOfficialSource', 'rag-settings': 'ragUnavailable' }[scope] || 'errorConnection';
   }
   function errorText(error, scope) { return `${t(errorKey(error, scope))}${error?.requestId ? ` ${t('requestId', { id: error.requestId })}` : ''}`; }
   function showToast(key, values = {}, error = null, scope = '') { toastState = { key, values, error, scope }; const target = $('#toast'); target.textContent = error ? errorText(error, scope) : t(key, values); target.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => { target.hidden = true; toastState = null; }, 6000); }
@@ -184,6 +184,10 @@
     actions.append(controls);
     return [name, type, revision, status, actions];
   }
+  const documentSearchStatus = new Map([
+    ['indexed', 'searchIndexed'], ['pending', 'searchPending'], ['not_connected', 'searchNotConnected']
+  ]);
+
   function documentTable(documents, admin = false, onDelete) {
     const table = node('table', `document-table${admin ? ' admin-table' : ''}`); table.append(node('caption', 'sr-only', t(admin ? 'storedDocuments' : 'pdfDocuments')));
     const head = node('thead'), heading = node('tr'); const columns = ['titleColumn', admin ? 'visibility' : 'materialColumn', admin ? 'pagesColumn' : 'detailsColumn', 'statusColumn', admin ? 'manageColumn' : 'actionsColumn'];
@@ -197,7 +201,7 @@
       item.warnings.forEach(warning => name.append(node('p', 'document-warnings', ['rag_not_connected', 'index_not_connected', 'not_connected'].includes(warning) ? t('searchNotConnected') : warning)));
       const visibility = node('td', '', admin ? t(item.visibility || 'unknownVisibility') : 'PDF'); visibility.setAttribute('data-label', t(admin ? 'visibility' : 'materialColumn'));
       const pages = node('td', 'page-count', item.page_count ? admin ? item.page_count.toLocaleString(I.language) : t('pageCount', { count: item.page_count.toLocaleString(I.language) }) : t('unknown')); pages.setAttribute('data-label', t(admin ? 'pagesColumn' : 'detailsColumn'));
-      const status = node('td'); const statusText = node('div', 'document-status', t(item.status === 'stored' ? 'stored' : 'unknownStatus')); statusText.append(node('span', '', t(item.index_status === 'not_connected' ? 'searchNotConnected' : 'unknownSearchStatus'))); status.append(statusText);
+      const status = node('td'); const statusText = node('div', 'document-status', t(item.status === 'stored' ? 'stored' : 'unknownStatus')); statusText.append(node('span', '', t(documentSearchStatus.get(item.index_status) || 'unknownSearchStatus'))); status.append(statusText);
       const actions = node('td'), controls = node('div', 'row-actions'); controls.append(originalButton(item));
       if (admin) { const remove = button('', 'icon-button', () => onDelete(item), `delete-${item.id || index}`); remove.setAttribute('aria-label', t('deleteNamed', { filename: item.filename || item.title })); remove.append(icon('trash')); remove.disabled = !item.id || !item.filename; if (remove.disabled) remove.title = t('errorDocumentId'); controls.append(remove); }
       actions.append(controls); row.append(name, visibility, pages, status, actions); body.append(row);
@@ -223,6 +227,9 @@
   }
   function initWorkspace() {
     const form = $('#question-form'), input = $('#question-input'), submit = $('#question-submit');
+    const coarsePointer = matchMedia('(pointer: coarse)');
+    const updateKeyboardHint = () => { $('#question-hint').textContent = t(coarsePointer.matches ? 'touchKeyboardHint' : 'keyboardHint'); };
+    coarsePointer.addEventListener?.('change', updateKeyboardHint);
     let history = storage.get('hsu_conversations_v2', []); if (!Array.isArray(history)) history = [];
     history = history.filter(item => item && typeof item.id === 'string' && Array.isArray(item.turns)).slice(0, 20);
     let current = history.find(item => item.id === storage.get('hsu_active_v2', '')) || null;
@@ -344,11 +351,11 @@
     }
     function showView() { const library = location.hash === '#library'; $('#chat-view').hidden = library; $('#library-view').hidden = !library; $$('[data-nav]').forEach(link => { if (link.dataset.nav === (library ? 'library' : 'chat')) link.setAttribute('aria-current', 'page'); else link.removeAttribute('aria-current'); }); document.title = `${t(library ? 'libraryTitle' : 'askTitle')} · HS-RULE`; if (library) stopPlaceholder(); else restartPlaceholder(); if (library && libraryState === 'idle') loadLibrary(); }
     form.addEventListener('submit', event => { event.preventDefault(); sendQuestion(input.value); }); input.addEventListener('input', () => { questionError = ''; updateQuestion(); restartPlaceholder(); });
-    input.addEventListener('keydown', event => { if (event.key === 'Enter' && !event.shiftKey && !event.isComposing && event.keyCode !== 229 && (event.ctrlKey || event.metaKey || !matchMedia('(pointer: coarse)').matches)) { event.preventDefault(); if (!busy) form.requestSubmit(); } });
+    input.addEventListener('keydown', event => { if (event.key === 'Enter' && !event.shiftKey && !event.isComposing && event.keyCode !== 229 && (event.ctrlKey || event.metaKey || !coarsePointer.matches)) { event.preventDefault(); if (!busy) form.requestSubmit(); } });
     $('#new-question').addEventListener('click', newQuestion); $('#open-history').addEventListener('click', () => { renderHistory(); $('#history-dialog').showModal(); });
     document.addEventListener('keydown', event => { if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k' && !$$('dialog').some(dialog => dialog.open)) { event.preventDefault(); newQuestion(); } });
     $('#library-search').addEventListener('input', renderLibrary); $('#chapter-filter').addEventListener('change', event => { selectedChapter = event.target.value; renderLibrary(); $('#chapter-filter').focus({ preventScroll: true }); }); $('#refresh-library').addEventListener('click', loadLibrary); window.addEventListener('hashchange', () => { showView(); $('#main-content').focus({ preventScroll: true }); window.scrollTo({ top: 0 }); });
-    refreshPage = () => { renderExamples(); updateQuestion(); renderHistory(); renderChat(); renderLibrary(); showView(); }; refreshPage();
+    refreshPage = () => { updateKeyboardHint(); renderExamples(); updateQuestion(); renderHistory(); renderChat(); renderLibrary(); showView(); }; refreshPage();
   }
   function initLogin() {
     const username = $('#username'), password = $('#password'), form = $('#login-form'), submit = $('#login-submit'); let busy = false, validationKey = '', failure = null;
@@ -366,103 +373,167 @@
   function initManagement() {
     const fileInput = $('#upload-files'), startUpload = $('#start-upload'), deleteDialog = $('#delete-dialog'), sourceDialog = $('#conflict-source-dialog');
     let verified = false, documentState = API.authenticated() ? 'idle' : 'locked', documentError = null, documents = [], queue = [], selecting = false, uploading = false, uploadError = null, uploadErrorFilename = '', conflictFile = null, conflictBusy = false, conflictState = 'idle', conflictError = null, conflictData = null, deleting = false, deleteItem = null, deleteError = null;
-    const busy = () => uploading || selecting || conflictBusy || deleting;
-    // RAG 설정 UI: 인증된 관리자에게만 표시한다. 저장 API가 준비되기 전까지는 화면 값만 조정할 수 있다.
+    const nav = $('#admin-nav'), adminSections = $$('[data-admin-section]', nav), overview = $('#admin-overview');
     const ragSection = $('#rag-settings'), ragControls = $('#rag-settings-controls'), ragSave = $('#save-rag-settings');
-    const ragK = $('#rag-retrieval-k'), ragKValue = $('#rag-retrieval-k-value');
-    const ragCosine = $('#rag-min-cosine'), ragCosineValue = $('#rag-min-cosine-value');
-    const ragTemperature = $('#rag-temperature'), ragTemperatureValue = $('#rag-temperature-value');
+    const ragK = $('#rag-retrieval-k'), ragCosine = $('#rag-min-cosine'), ragTemperature = $('#rag-temperature');
+    const ragStatus = $('#rag-settings-status'), ragRefresh = $('#refresh-rag-settings');
+    const ragDefaults = { retrieval_k: 6, min_cosine: 0.25, temperature: 0 };
+    let ragSettings = null, ragLoading = false, ragSaving = false, ragError = null, ragStale = false;
+    let overviewLoading = false, overviewResult = null;
+    const busy = () => uploading || selecting || conflictBusy || deleting || ragSaving;
+    const activeAdminSection = () => adminSections.find(link => '#' + link.dataset.adminSection === location.hash)?.dataset.adminSection || 'stored-documents';
+
+    const withinUnitRange = value => Number.isFinite(value) && value >= 0 && value <= 1;
+    const readNumber = control => control.value === '' ? null : Number(control.value);
+    const supportsTemperature = () => ragSettings?.capabilities.temperature === true;
+    const ragDraft = () => ({ retrieval_k: readNumber(ragK), min_cosine: readNumber(ragCosine), temperature: supportsTemperature() ? readNumber(ragTemperature) : null });
+    const validRagValues = (values, temperature) => Number.isInteger(values?.retrieval_k) && values.retrieval_k >= 1 && values.retrieval_k <= 12 &&
+      withinUnitRange(values.min_cosine) && (temperature ? withinUnitRange(values.temperature) : values.temperature === null);
+    function ragBase() {
+      if (!ragSettings) return null;
+      const values = ragSettings.saved ?? ragSettings.effective;
+      return { ...values, temperature: supportsTemperature() ? values.temperature ?? ragSettings.effective.temperature : null };
+    }
+    function changedRagDraft() {
+      const base = ragBase(), draft = ragDraft();
+      return base && (draft.retrieval_k !== base.retrieval_k || draft.min_cosine !== base.min_cosine || draft.temperature !== base.temperature);
+    }
+    function setRagDraft(values) {
+      ragK.value = String(values.retrieval_k); ragCosine.value = String(values.min_cosine);
+      ragTemperature.value = values.temperature == null ? '' : String(values.temperature);
+    }
+    function checkedRagSettings(data) {
+      const temperature = data?.capabilities?.temperature;
+      if (typeof temperature !== 'boolean' || typeof data.pending !== 'boolean' ||
+          !Number.isSafeInteger(data.revision) || !Number.isSafeInteger(data.effective_revision) ||
+          data.revision < data.effective_revision || data.effective_revision < 0 ||
+          !validRagValues(data.effective, temperature) ||
+          (data.saved !== null && !validRagValues(data.saved, data.saved?.temperature !== null))) {
+        throw new API.ServiceError('invalid_response', 502);
+      }
+      return data;
+    }
+    function showRagVersion(values, revision, unavailable = false) {
+      return t('ragVersionValues', {
+        revision, k: values.retrieval_k, cosine: values.min_cosine,
+        temperature: values.temperature ?? t(unavailable ? 'ragTemperatureUnavailable' : 'unknown')
+      });
+    }
     function renderRagSettings() {
-      if (!ragSection) return;
-      ragSection.hidden = !verified;
-      if (ragControls) ragControls.disabled = !verified;
-      if (ragSave) ragSave.disabled = true; // 저장 API 계약이 확인되기 전에는 저장을 허용하지 않는다.
-      const status = $('#rag-settings-status');
-      if (status) status.textContent = t(verified ? 'ragSavePending' : 'ragLocked');
-    }
-    function updateRagSettingValues() {
-      if (ragK && ragKValue) {
-        ragKValue.textContent = ragK.value;
+      ragSection.hidden = !verified || activeAdminSection() !== 'rag-settings';
+      const draft = ragDraft(), base = ragBase();
+      const ready = Boolean(ragSettings && !ragLoading && !ragSaving);
+      const valid = validRagValues(draft, supportsTemperature());
+      ragControls.disabled = !verified || !ready;
+      ragTemperature.disabled = !supportsTemperature();
+      ragRefresh.disabled = ragLoading || ragSaving || !verified;
+      ragSave.disabled = !verified || !ready || ragStale || !valid || !changedRagDraft();
+      ragSave.textContent = t(ragSaving ? 'ragSaving' : 'ragSave');
+      for (const [prefix, key] of [['rag-retrieval-k', 'retrieval_k'], ['rag-min-cosine', 'min_cosine'], ['rag-temperature', 'temperature']]) {
+        $('#' + prefix + '-value').textContent = draft[key] ?? '';
+        $('#' + prefix + '-modified').hidden = !base || draft[key] === base[key];
       }
-
-      if (ragCosine && ragCosineValue) {
-        ragCosineValue.textContent = Number(ragCosine.value).toFixed(2);
+      $('#rag-settings-versions').hidden = !ragSettings;
+      if (ragSettings) {
+        $('#rag-effective').textContent = showRagVersion(ragSettings.effective, ragSettings.effective_revision, !supportsTemperature());
+        $('#rag-saved').textContent = ragSettings.saved ? showRagVersion(ragSettings.saved, ragSettings.revision) : t('ragNoSaved');
+      } else {
+        $('#rag-effective').textContent = ''; $('#rag-saved').textContent = '';
       }
+      if (ragError) ragStatus.textContent = errorText(ragError, 'rag-settings');
+      else if (ragLoading || ragSaving) ragStatus.textContent = t(ragLoading ? 'ragLoading' : 'ragSaving');
+      else if (ragSettings) ragStatus.textContent = t(!valid ? 'ragInvalidValue' : ragSettings.pending ? 'ragSavedPending' : 'ragMatchesEffective');
+      else ragStatus.textContent = '';
+    }
+    async function loadRagSettings() {
+      if (!verified || ragLoading || ragSaving) return;
+      const keepDraft = changedRagDraft(); ragLoading = true; ragError = null; renderRagSettings();
+      try {
+        const data = await API.ragSettings();
+        if (!verified) return;
+        ragSettings = checkedRagSettings(data); ragStale = false;
+        if (!keepDraft) setRagDraft(ragBase());
+        else if (supportsTemperature() && !ragTemperature.value) ragTemperature.value = String(ragBase().temperature);
+      } catch (error) {
+        if (!handleAuthError(error) && verified) { ragError = error; ragStale = true; }
+      } finally { ragLoading = false; renderRagSettings(); }
+    }
+    async function saveRagSettings() {
+      if (ragSave.disabled || !verified || ragLoading || ragSaving || ragStale) return;
+      const draft = ragDraft();
+      if (!validRagValues(draft, supportsTemperature()) || !changedRagDraft()) return;
+      ragSaving = true; ragError = null; renderRagSettings();
+      try {
+        const data = await API.saveRagSettings({ revision: ragSettings.revision, ...draft });
+        if (!verified) return;
+        ragSettings = checkedRagSettings(data); setRagDraft(ragBase());
+      } catch (error) {
+        if (!handleAuthError(error) && verified) { ragError = error; ragStale = error.code === 'rag_settings_conflict'; }
+      } finally { ragSaving = false; renderRagSettings(); }
+    }
+    for (const control of [ragK, ragCosine, ragTemperature]) control.addEventListener('input', () => {
+      if (!ragStale) ragError = null;
+      renderRagSettings();
+    });
+    $('#reset-rag-settings').addEventListener('click', () => {
+      if (!ragSettings || ragLoading || ragSaving) return;
+      setRagDraft(ragDefaults); renderRagSettings();
+    });
+    ragRefresh.addEventListener('click', loadRagSettings);
+    ragSave.addEventListener('click', saveRagSettings);
 
-      if (ragTemperature && ragTemperatureValue) {
-        const value = Number(ragTemperature.value);
-
-        if (ragTemperature.value !== '' && Number.isFinite(value)) {
-          ragTemperatureValue.textContent = value.toFixed(1);
-        }
+    function renderAdminOverview() {
+      overview.hidden = !verified || activeAdminSection() !== 'admin-overview';
+      $('#refresh-overview').disabled = !verified || overviewLoading;
+      const official = overviewResult?.official, snapshot = official?.snapshot;
+      const scopeKey = official?.available === false ? 'officialListUnavailable' : !snapshot ? 'snapshotUnknown' :
+        snapshot.complete ? 'snapshotComplete' : 'snapshotPartial';
+      const count = official?.available && Number.isSafeInteger(official.total) ? t('countDocuments', { count: official.total.toLocaleString(I.language) }) : '';
+      const saved = snapshot?.saved_at ? new Date(snapshot.saved_at) : null;
+      const timestamp = saved && Number.isFinite(saved.valueOf()) ? t('snapshotSaved', { date: saved.toLocaleString(I.language) }) : '';
+      const ready = t(overviewResult?.readiness ?? 'unknown');
+      const loading = overviewLoading ? t('overviewLoading') : '';
+      const rows = [
+        ['overviewCollection', loading || [t(scopeKey, { date: text(snapshot?.today) }), count, timestamp].filter(Boolean).join(' · ')],
+        ['overviewOfficialStore', loading || t(official?.available === true ? 'overviewAvailable' : official?.available === false ? 'overviewUnavailable' : 'unknown')],
+        ['overviewSearchReadiness', loading || ready],
+        ['overviewDocumentStore', t(documentState === 'loaded' ? 'overviewAvailable' : documentState === 'error' ? 'overviewUnavailable' : 'unknown')],
+        ['overviewCollectionJobs', t('overviewNotConnected')],
+        ['overviewEvaluation', t('overviewNotConnected')]
+      ];
+      const status = $('#admin-overview-status'); status.replaceChildren();
+      for (const [label, value] of rows) {
+        const item = node('div'); item.append(node('dt', '', t(label)), node('dd', '', value)); status.append(item);
       }
-
-      // 기본값과 현재 설정값 비교
-      const setModified = (id, modified) => {
-        const indicator = document.getElementById(id);
-
-        if (indicator) {
-          indicator.hidden = !modified;
-        }
-      };
-
-      setModified(
-        'rag-retrieval-k-modified',
-        Number(ragK.value) !== 6
-      );
-
-      setModified(
-        'rag-min-cosine-modified',
-        Math.abs(Number(ragCosine.value) - 0.25) > 0.000001
-      );
-
-      setModified(
-        'rag-temperature-modified',
-        ragTemperature.value === '' ||
-        !Number.isFinite(Number(ragTemperature.value)) ||
-        Math.abs(Number(ragTemperature.value) - 0.0) > 0.000001
-      );
     }
-
-    function normalizeTemperature() {
-      if (!ragTemperature || ragTemperature.value === '') return;
-
-      let value = Number(ragTemperature.value);
-      if (!Number.isFinite(value)) return;
-
-      value = Math.min(2, Math.max(0, value));
-      ragTemperature.value = value.toFixed(1);
-      updateRagSettingValues();
+    async function loadAdminOverview() {
+      if (!verified || overviewLoading) return;
+      overviewLoading = true; renderAdminOverview();
+      try {
+        const [rules, health] = await Promise.allSettled([API.rules(), API.readiness()]);
+        if (!verified) return;
+        overviewResult = {
+          official: rules.status === 'fulfilled' ? rules.value?.official : null,
+          readiness: health.status === 'fulfilled' && health.value?.ok === true ? 'overviewReady' :
+            health.reason?.code === 'not_ready' ? 'overviewNotReady' : 'unknown'
+        };
+      } finally { overviewLoading = false; renderAdminOverview(); }
     }
-
-    [ragK, ragCosine, ragTemperature]
-      .filter(Boolean)
-      .forEach(control => control.addEventListener('input', updateRagSettingValues));
-
-    if (ragTemperature) {
-      ragTemperature.addEventListener('change', normalizeTemperature);
-      ragTemperature.addEventListener('blur', normalizeTemperature);
+    $('#refresh-overview').addEventListener('click', loadAdminOverview);
+    function updateAdminNavigation(focus = false) {
+      const section = activeAdminSection();
+      nav.hidden = !verified;
+      for (const link of adminSections) {
+        if (link.dataset.adminSection === section) link.setAttribute('aria-current', 'location');
+        else link.removeAttribute('aria-current');
+      }
+      renderRagSettings(); renderAdminOverview();
+      if (!verified) return;
+      if (focus && location.hash) $('#' + section).focus({ preventScroll: true });
+      if (section === 'rag-settings' && !ragSettings && !ragError) return loadRagSettings();
+      if (section === 'admin-overview' && !overviewResult) return loadAdminOverview();
     }
-
-    updateRagSettingValues();
-
-    if (ragTemperature) {
-      ragTemperature.addEventListener('focus', () => {
-        ragTemperature.select();
-      });
-    }
-
-    const resetRagSettings = $('#reset-rag-settings');
-
-    if (resetRagSettings) {
-      resetRagSettings.addEventListener('click', () => {
-        if (ragK) ragK.value = '6';
-        if (ragCosine) ragCosine.value = '0.25';
-        if (ragTemperature) ragTemperature.value = '0.0';
-
-        updateRagSettingValues();
-      });
-    }
+    window.addEventListener('hashchange', () => updateAdminNavigation(true));
 
     function renderAuth() {
       const hasToken = API.authenticated(); $('#auth-bar').hidden = verified;
@@ -470,12 +541,13 @@
       $('#upload-controls').disabled = !verified || uploading || selecting; $('#conflict-controls').disabled = !verified || conflictBusy;
       $('#refresh-uploaded').disabled = !hasToken || documentState === 'pending'; startUpload.disabled = !verified || uploading || selecting || !queue.some(item => ['queued', 'failed'].includes(item.state)); $('#start-conflict').disabled = !verified || conflictBusy || !conflictFile;
       $('#upload-title').disabled = queue.length > 1 || !verified || uploading || selecting; $('#upload-title-hint').textContent = t(queue.length > 1 ? 'multipleTitleHint' : 'visibilityHint');
-      $('span', startUpload).textContent = t(uploading ? 'storing' : 'storePdfs'); $('#conflict-file-name').textContent = conflictFile ? conflictFile.name : t('noFileSelected'); renderRagSettings(); updateAccount();
+      $('span', startUpload).textContent = t(uploading ? 'storing' : 'storePdfs'); $('#conflict-file-name').textContent = conflictFile ? conflictFile.name : t('noFileSelected'); updateAdminNavigation(); updateAccount();
     }
     function clearSession(error = null) {
       API.clearToken(); verified = false; documentError = error; documentState = 'locked'; documents = []; queue = [];
       conflictFile = null; conflictState = 'idle'; conflictData = null; conflictError = null; uploadError = null; deleteItem = null;
       fileInput.value = ''; $('#upload-title').value = ''; $('#upload-visibility').value = 'private'; $('#conflict-file').value = '';
+      ragSettings = null; ragError = null; ragStale = false; overviewResult = null; setRagDraft(ragDefaults);
       $('#delete-filename').textContent = ''; deleteError = null;
       if (deleteDialog.open) deleteDialog.close();
       if (sourceDialog.open) sourceDialog.close();

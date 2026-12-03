@@ -52,6 +52,8 @@ SUIT Variable은 [공식 저장소](https://github.com/sun-typeface/SUIT)의 공
 | 공개 규정 목록 | `GET /rules`의 장별 항목을 `kind: official`과 `kind: pdf`로 구분합니다. 공식 규정의 코드·부서·개정·시행일과 원문을 표시합니다. 제목·파일명·코드·부서 검색 및 장별 필터를 함께 적용합니다. 수집 기준과 저장소의 가용 상태는 `official`과 `uploads`를 따릅니다. |
 | 로그인 | `POST /login` JSON `{username,password}` → `{success:true,token}`. 성공 후 허용된 내부 목적지로만 이동합니다. |
 | 관리자 목록 | `GET /uploaded-rules` → `{rules:[metadata]}`. 첫 실제 성공 응답으로 세션을 확인하고 문서 관리 기능을 활성화합니다. |
+| 관리자 운영 현황 | `GET /rules`의 공개 목록 기준과 원천 저장소 가용성, `GET /health`의 검색 준비 상태, 관리자 문서 목록 상태를 각각 표시합니다. |
+| 검색·답변 설정 | 관리자 `GET /admin/rag-settings` 및 `PUT /admin/rag-settings`. 현재 설정과 저장된 개정을 함께 표시하고, 서버가 지원하는 값만 편집합니다. 저장한 설정은 서버 재시작 이후 적용됩니다. |
 | PDF 등록 | `POST /upload-regulation`, multipart `file`, `title`(선택), `visibility`(`private` 기본값 또는 `public`). 여러 파일을 순차 처리합니다. 여러 파일일 때 별도 제목은 생략합니다. |
 | 삭제 | `DELETE /uploaded-rules/{id}`. 32자 문서 ID만 사용합니다. 파일명을 확인하는 대화상자에서 승인한 뒤 요청합니다. JSON 성공 또는 HTTP 204를 처리합니다. 파일명 기반 삭제 요청은 없습니다. |
 | 원본 | PDF는 `GET /documents/{id}/file`을 사용합니다. 공개 원본에는 Bearer를 보내지 않습니다. 비공개 문서는 Bearer로 가져온 뒤 Blob URL로 엽니다. 공식 조문과 개정은 해당 `/official/regulations/…` 조회 경로 및 학교 규정관리시스템에서 엽니다. |
@@ -63,6 +65,8 @@ SUIT Variable은 [공식 저장소](https://github.com/sun-typeface/SUIT)의 공
 공식 출처는 조문 라벨·개정·시행일을 표시하고 `api_url`로 원문을 엽니다. `revision_api_url`이 있으면 인용한 문자 범위가 개정 본문의 기준이므로 문맥 링크를 함께 표시합니다. PDF는 저장 문서 ID와 실제 페이지 범위를 사용합니다. 이력에 남은 기존 PDF 출처는 서버가 요구하는 상대 주소와 페이지 조각으로 변환합니다. 출처 유형과 필드의 전체 정의는 [API 계약](../../docs/api-contract.md#질의-분석-및-내보내기)에 있습니다.
 
 관리자 충돌 결과의 내부 원문 조회에는 동일 출처 관리자 인증을 사용합니다. 시간 한도에 도달한 부분 결과는 검토 범위와 지적을 함께 표시하며, 오류 응답에는 기존 파일의 재시도 기능을 제공합니다. 브라우저의 분석 요청 제한은 120초입니다.
+
+관리자 탐색에서 운영 현황과 설정을 열면 각각의 API를 호출합니다. 설정 저장에서 버전이 충돌하면 입력값을 유지합니다. 최신 버전을 새로 불러온 뒤 현재 적용값과 저장값을 확인하고 다시 저장할 수 있습니다. 수집 작업·검색 평가를 실행하는 API가 연결되면 운영 현황에서 연동할 수 있습니다.
 
 ## PDF 등록·원본 열람
 

@@ -88,7 +88,9 @@
     return request(`/export/${format}`, { method: 'POST', json: payload, binary: format });
   }
   window.HSRuleAPI = Object.freeze({ ServiceError, PDF_LIMIT, validId, validatePDF, authenticated, saveToken, clearToken, query, upload, conflict, conflictSource, removeUploaded, exportAnswer,
-    rules: () => request('/rules'), uploaded: () => request('/uploaded-rules', { admin: true }),
+    rules: () => request('/rules'), readiness: () => request('/health'), uploaded: () => request('/uploaded-rules', { admin: true }),
+    ragSettings: () => request('/admin/rag-settings', { admin: true }),
+    saveRagSettings: json => request('/admin/rag-settings', { method: 'PUT', json, admin: true }),
     login: (username, password) => request('/login', { method: 'POST', json: { username, password } }),
     documentFile: (id, admin = false) => request(documentPath(id), { admin, binary: 'pdf' })
   });
