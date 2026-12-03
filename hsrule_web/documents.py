@@ -5,6 +5,7 @@ import os
 import re
 from contextlib import closing, contextmanager
 from pathlib import Path, PureWindowsPath
+from time import monotonic
 from typing import BinaryIO, Literal
 from uuid import uuid4
 
@@ -90,14 +91,18 @@ def _text_blocks(layout):
             yield from _text_blocks(element)
 
 
-def parse_pdf(data: bytes) -> tuple[list[DocumentPage], list[str]]:
+def parse_pdf(data: bytes, *, deadline: float | None = None) -> tuple[list[DocumentPage], list[str]]:
     check_byte_limit(data)
     if b"%PDF-" not in data[:1024] or b"%%EOF" not in data[-1024:]:
         raise APIError(422, "invalid_pdf", "손상되었거나 PDF 형식이 아닌 파일입니다.")
 
     pages, warnings = [], []
     try:
+        if deadline is not None and monotonic() >= deadline:
+            raise APIError(504, "rag_timeout", "PDF 텍스트 추출의 제한 시간을 넘었습니다.")
         for number, layout in enumerate(extract_pages(io.BytesIO(data), laparams=LAParams(all_texts=True)), 1):
+            if deadline is not None and monotonic() >= deadline:
+                raise APIError(504, "rag_timeout", "PDF 텍스트 추출의 제한 시간을 넘었습니다.")
             if number > MAX_PDF_PAGES:
                 raise APIError(422, "too_many_pdf_pages", "PDF는 최대 1,000페이지까지 허용합니다.")
             text = "".join(_text_blocks(layout)).replace("\x00", "")

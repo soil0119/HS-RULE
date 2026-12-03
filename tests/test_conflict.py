@@ -92,6 +92,24 @@ class ConflictTests(unittest.TestCase):
         self.assertLess(result["scope"]["passages_analyzed"], result["scope"]["passages_total"])
         self.assertIn("검토하지 못했습니다", result["summary"])
 
+    def test_request_deadline_retains_the_batches_already_reviewed(self):
+        now = [100.0]
+
+        class Model(GenericFakeChatModel):
+            def _generate(self, *args, **kwargs):
+                result = super()._generate(*args, **kwargs)
+                now[0] = 104.5
+                return result
+
+        model = Model(messages=iter([AIMessage(json.dumps(FOUND))]))
+        instance = ConflictAnalyzer(model, Searcher(), batch_chars=32, clock=lambda: now[0])
+        result = instance.analyze(DOC, "지침.txt", deadline=105.0)
+
+        self.assertEqual(len(result["conflicts"]), 1)
+        self.assertEqual(result["scope"]["passages_analyzed"], 1)
+        self.assertEqual(result["scope"]["limits"]["max_total_seconds"], 5.0)
+        self.assertTrue(result["scope"]["stopped_for_time"])
+
     def test_invalid_findings_are_dropped_and_counted(self):
         payload = dict(FOUND, conflicts=FOUND["conflicts"] + [
             {"passage": "P9", "candidate": "C1", "issue": "없는 문단", "severity": "high"},

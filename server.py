@@ -1,6 +1,7 @@
 import logging
 import re
 from threading import BoundedSemaphore
+from time import monotonic
 from typing import Annotated, Literal
 from urllib.parse import urlsplit
 from uuid import uuid4
@@ -34,6 +35,7 @@ NO_CACHE = {"Cache-Control": "no-store"}
 DEV_ORIGIN = re.compile(r"https?://(?:localhost|127\.0\.0\.1)(?::[0-9]{1,5})?")
 EXPOSE_HEADERS = ["X-Request-ID", "Content-Disposition", "Content-Range", "Retry-After"]
 LOGIN_BODY = 16 * 1024
+CONFLICT_REQUEST_SECONDS = 105  # 120초 UI / 125초 운영 프록시 전에 근거 확인과 응답 시간 확보
 BODY_LIMITS = {
     "/login": LOGIN_BODY,
     "/query": MAX_JSON_BODY,
@@ -90,6 +92,8 @@ def create_app(
         request.state.request_id = uuid4().hex
         try:
             path = request.url.path
+            if path == "/conflict/" and request.method == "POST":
+                request.state.conflict_deadline = monotonic() + CONFLICT_REQUEST_SECONDS
             # Route body limits also count streamed requests without Content-Length.
             limit = BODY_LIMITS.get(path) if request.method == "POST" else None
             length = request.headers.get("content-length")

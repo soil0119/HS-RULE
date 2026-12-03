@@ -2,7 +2,9 @@
 
 import io
 import json
+from inspect import signature
 from pathlib import Path, PureWindowsPath
+from time import monotonic
 from typing import Annotated
 from xml.sax.saxutils import escape
 from zipfile import ZipFile
@@ -65,13 +67,13 @@ def _decode_text(data: bytes) -> str:
     raise ValueError("Unsupported text encoding")
 
 
-def _extract_conflict(data: bytes, filename: str) -> str:
+def _extract_conflict(data: bytes, filename: str, *, deadline: float | None = None) -> str:
     extension = PureWindowsPath(filename).suffix.lower()
     if extension not in (".pdf", ".docx", ".txt", ".json"):
         raise APIError(415, "unsupported_file_type", "PDF, DOCX, TXT 또는 JSON 파일을 선택해 주세요.")
     try:
         if extension == ".pdf":
-            pages, _ = parse_pdf(data)
+            pages, _ = parse_pdf(data, deadline=deadline)
             text = "\n\n".join(page.text for page in pages)
         elif extension == ".docx":
             with ZipFile(io.BytesIO(data)) as archive:
@@ -106,12 +108,22 @@ def analyze_conflict(
     language: Annotated[Locale, Form()] = "ko",
 ):
     backend = require_rag(request.app.state.rag_backend)
+    deadline = request.state.conflict_deadline
+    require_conflict_time(deadline)
     filename = display_filename(file.filename or "")
-    text = _extract_conflict(read_upload(file.file), filename)
+    text = _extract_conflict(read_upload(file.file), filename, deadline=deadline)
+    require_conflict_time(deadline)
     official = require_official(request.app.state.official_source)  # 근거를 확인할 수 없으면 모델을 부르지 않는다
+    # 기존 주입형 백엔드는 계속 쓸 수 있고 실제 어댑터는 동일한 마감을 검색·모델 호출에 적용한다.
+    options = {"deadline": deadline} if "deadline" in signature(backend.analyze_conflict).parameters else {}
     result = call_rag(backend.analyze_conflict, ConflictResult, text, filename,
-                      include_private=True, language=language)
+                      include_private=True, language=language, **options)
     return verified_conflict(official, result, filename, language)
+
+
+def require_conflict_time(deadline: float) -> None:
+    if monotonic() >= deadline:
+        raise APIError(504, "rag_timeout", "문서를 분석할 수 있는 제한 시간을 넘었습니다.")
 
 
 RECOMMENDATION_BASIS = {"ko": "근거", "en": "basis"}
