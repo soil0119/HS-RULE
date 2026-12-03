@@ -1,4 +1,5 @@
 """공식 규정 목록·원문·개정·조문 조회 API (#19). 격리 PostgreSQL에서 테스트마다 새 스키마를 만든다."""
+import hashlib
 import json
 import os
 import tempfile
@@ -347,6 +348,8 @@ class OfficialApiTests(unittest.TestCase):
         self.assertNotIn("(p. ", text)
         forged = dict(body["sources"][0], url="https://evil.example/")
         self.assertEqual(client.post("/export/docx", json=export | {"sources": [forged]}).status_code, 422)
+        wrong_revision = dict(body["sources"][0], revision_api_url="/official/regulations/20/revisions/1453")
+        self.assertEqual(client.post("/export/docx", json=export | {"sources": [wrong_revision]}).status_code, 422)
 
     def test_query_rejects_official_sources_not_backed_by_the_source_db(self):
         second = self.seed()
@@ -381,13 +384,49 @@ class OfficialApiTests(unittest.TestCase):
         self.assert_error(response, 502, "rag_invalid_response")
         self.assertEqual(self.answering_client([article]).post("/query", json={"question": "휴학?"}).status_code, 200)
 
+    def test_query_rejects_old_excerpt_after_same_revision_is_replaced(self):
+        item = make_item()
+        item["articles"][-1]["id"] = "addendum"
+        self.store.save_item(item)
+        original = next(h for h in official_hits(item) if h["article_id"] == "제2조")
+        request = {"question": "제2조의 정의는?"}
+        self.assertEqual(self.answering_client([original]).post("/query", json=request).status_code, 200)
+
+        corrected_text = item["text"].replace("본문", "수정")
+        corrected = item | {"text": corrected_text, "content_hash": hashlib.sha256(corrected_text.encode()).hexdigest(),
+                            "fetched_at": "2026-12-01T00:00:00+00:00"}
+        self.store.save_item(corrected, replace_content=True)
+        stale = self.answering_client([original]).post("/query", json=request)
+        self.assert_error(stale, 502, "rag_invalid_response")
+
+        refreshed = next(h for h in official_hits(corrected) if h["article_id"] == "제2조")
+        fresh = self.answering_client([refreshed]).post("/query", json=request)
+        self.assertEqual(fresh.status_code, 200, fresh.text)
+        self.assertNotIn("revision_api_url", fresh.json()["sources"][0])
+
+    def test_query_links_to_full_revision_for_an_excerpt_with_chapter_context(self):
+        item = self.seed()[0]
+        hit = next(h for h in official_hits(item) if h["article_id"] == "제1조")
+        client = self.answering_client([hit])
+        response = client.post("/query", json={"question": "학칙 제1조의 목적은?"})
+        self.assertEqual(response.status_code, 200, response.text)
+        source = response.json()["sources"][0]
+        article = client.get(source["api_url"]).json()
+        self.assertEqual(article["article"]["label"], "제1조")
+        self.assertLess(source["start"], article["article"]["start"])
+        self.assertEqual(source.get("revision_api_url"), "/official/regulations/20/revisions/1647")
+        revision = client.get(source["revision_api_url"]).json()
+        self.assertEqual(revision["text"][source["start"]:source["end"]], hit["content"])
+
     def test_query_checks_each_source_kind_against_its_own_store(self):
         from hsrule_web.official import OfficialSource
         from psycopg2.extensions import make_dsn
 
         second = self.seed()
-        official = {k: v for k, v in official_hits(second[0])[1].items() if k != "content"}
-        official = dict(official, source_kind="official_html", score=None)
+        hit = official_hits(second[0])[1]
+        official = {k: v for k, v in hit.items() if k != "content"}
+        official = dict(official, source_kind="official_html", score=None,
+                        source_sha256=hashlib.sha256(hit["content"].encode()).hexdigest())
         pdf = {"document_id": PUBLIC, "page_start": 1, "page_end": 1}
 
         class Backend:
@@ -501,9 +540,11 @@ class CitationRuleTests(unittest.TestCase):
         from hsrule_web.contracts import OfficialSourceReference
         from hsrule_web.official import verify_citation
 
+        digest = hashlib.sha256(("가" * (end - start)).encode()).hexdigest()
         reference = OfficialSourceReference(source_kind="official_html", regulation_id="20", revision_id="20:7",
-                                            article_id=label, source_start=start, source_end=end)
-        item = verify_citation(reference, self.REVISION | changes, include_private=include_private)
+                                            article_id=label, source_start=start, source_end=end, source_sha256=digest)
+        revision = self.REVISION | {"excerpt_hashes": {(start, end): digest}} | changes
+        item = verify_citation(reference, revision, include_private=include_private)
         return None if item is None else item["article"] or ""
 
     def test_accepted(self):

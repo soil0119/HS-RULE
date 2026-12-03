@@ -71,12 +71,12 @@ class OfficialSource:
         self._dsn = session_dsn(database_url)
 
     @contextmanager
-    def _cursor(self):
+    def _cursor(self, *, isolation_level: str | None = None):
         try:
             # 마이그레이션·복원이 테이블을 잠그거나 쿼리가 느려도 요청이 무한정 기다리지 않게 한다. 기다린 요청이
             # 워커 스레드를 모두 차지하면 서버 전체(/health/live 포함)가 응답하지 않는다(#19 오류 점검에서 재현).
             with closing(psycopg2.connect(self._dsn)) as conn:
-                conn.set_session(readonly=True)
+                conn.set_session(readonly=True, isolation_level=isolation_level)
                 with conn, conn.cursor(cursor_factory=RealDictCursor) as cursor:
                     yield cursor
         except (psycopg2.OperationalError, psycopg2.ProgrammingError, psycopg2.InterfaceError):
@@ -146,20 +146,32 @@ class OfficialSource:
                            (revision["revision_id"],))
             return snapshot, regulation, revision, articles, cursor.fetchall()
 
-    def cited_revisions(self, revision_ids) -> dict[str, dict]:
-        """인용 검증용(#66). 개정마다 규정 상태·공개 범위, 개정 상태·본문 길이(코드 포인트), 조문 범위를 낸다.
-        본문은 가져오지 않는다. 없는 개정은 결과에서 빠진다."""
-        ids = sorted(set(revision_ids))
-        if not ids:
+    def cited_revisions(self, ranges: list[tuple[str, int, int]]) -> dict[str, dict]:
+        """개정과 조문 메타데이터, 인용한 범위의 해시를 같은 시점의 데이터로 조회한다."""
+        ranges = sorted(set(ranges))
+        if not ranges:
             return {}
-        with self._cursor() as cursor:
+        revision_ids, starts, ends = zip(*ranges)
+        with self._cursor(isolation_level="REPEATABLE READ") as cursor:
             cursor.execute("""
+                WITH excerpts(revision_id, start_offset, end_offset) AS (
+                    SELECT * FROM unnest(%s::text[], %s::integer[], %s::integer[])
+                )
                 SELECT r.revision_id, r.regulation_id, r.history, r.status AS revision_status, r.effective_date,
-                       char_length(r.text) AS text_length, g.title, g.visibility, g.status
-                FROM src_revisions r JOIN src_regulations g ON g.regulation_id = r.regulation_id
-                WHERE r.revision_id = ANY(%s)
-            """, (ids,))
-            found = {row["revision_id"]: dict(row, articles=[]) for row in cursor.fetchall()}
+                       char_length(r.text) AS text_length, g.title, g.visibility, g.status,
+                       e.start_offset, e.end_offset,
+                       CASE WHEN e.end_offset <= char_length(r.text) THEN
+                           encode(sha256(convert_to(substr(r.text, e.start_offset + 1, e.end_offset - e.start_offset),
+                                                    'UTF8')), 'hex')
+                       END AS excerpt_sha256
+                FROM excerpts e
+                JOIN src_revisions r ON r.revision_id = e.revision_id
+                JOIN src_regulations g ON g.regulation_id = r.regulation_id
+            """, (list(revision_ids), list(starts), list(ends)))
+            found: dict[str, dict] = {}
+            for row in cursor.fetchall():
+                revision = found.setdefault(row["revision_id"], dict(row, articles=[], excerpt_hashes={}))
+                revision["excerpt_hashes"][row["start_offset"], row["end_offset"]] = row["excerpt_sha256"]
             cursor.execute("""
                 SELECT revision_id, label, kind, start_offset, end_offset FROM src_articles
                 WHERE revision_id = ANY(%s) ORDER BY revision_id, ordinal
@@ -261,6 +273,7 @@ def verify_citation(reference, revision: dict | None, *, include_private: bool) 
     - 규정이 폐지되지 않았고, 공개 질의면 공개 규정이어야 한다.
     - 문자 범위가 본문 안이어야 한다. 조문 라벨이 있으면 그 조문의 범위(앞뒤 조문 사이)를 벗어나지 않아야 한다.
       조문 밖 구간(머리말·별표)이라고 하면 어떤 조문과도 겹치지 않아야 하고, 조문처럼 보이는 없는 라벨은 거부한다.
+    - 색인이 제공한 발췌와 같은 범위의 원문 해시가 일치해야 한다.
     """
     if revision is None or revision["regulation_id"] != reference.regulation_id:
         return None
@@ -271,6 +284,8 @@ def verify_citation(reference, revision: dict | None, *, include_private: bool) 
     start, end, length = reference.source_start, reference.source_end, revision["text_length"]
     if not 0 <= start < end <= length:
         return None
+    if revision["excerpt_hashes"].get((start, end)) != reference.source_sha256:
+        return None
     articles = revision["articles"]
     label = _compact(reference.article_id)
     index = _cited_article(label, articles) if label else None
@@ -278,15 +293,18 @@ def verify_citation(reference, revision: dict | None, *, include_private: bool) 
         if ARTICLE_LIKE.match(label) or any(a["start_offset"] < end and start < a["end_offset"] for a in articles):
             return None
         article = None
+        spans_context = False
     else:
         low = articles[index - 1]["end_offset"] if index > 0 else 0
         high = articles[index + 1]["start_offset"] if index + 1 < len(articles) else length
         if not low <= start < end <= high:
             return None
         article = articles[index]["label"]
+        spans_context = start < articles[index]["start_offset"] or end > articles[index]["end_offset"]
     rid, history = reference.regulation_id, revision["history"]
     return {"kind": "official_html", "regulation_id": rid, "revision_id": reference.revision_id, "history": history,
             "title": revision["title"], "article": article, "start": start, "end": end,
             "effective_date": revision["effective_date"], "url": official_url(int(rid), history),
             "api_url": article_path(rid, history, article) if article else revision_path(rid, history),
+            "revision_api_url": revision_path(rid, history) if spans_context else None,
             "chunk_id": reference.chunk_id, "score": reference.score}
