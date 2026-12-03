@@ -249,6 +249,28 @@ class WebAPITests(unittest.TestCase):
                 self.assert_error(self.client.post("/conflict/", headers=self.auth,
                                                    files={"file": (filename, data)}), status, code)
 
+    def test_conflict_does_not_start_model_after_request_deadline(self):
+        from unittest.mock import patch
+
+        # 106 seconds elapsed while the request body and the extracted text were processed.
+        with patch("server.monotonic", return_value=10.0, create=True), \
+                patch("routers.teacher.monotonic", side_effect=[11.0, 116.0], create=True):
+            response = self.client.post("/conflict/", headers=self.auth,
+                                        files={"file": ("review.txt", "검증 문서")})
+        self.assert_error(response, 504, "rag_timeout")
+        self.assertIsNone(self.rag.conflict_input)
+
+    def test_conflict_pdf_extraction_checks_time_between_pages(self):
+        from unittest.mock import patch
+
+        with patch("server.monotonic", return_value=10.0), \
+                patch("routers.teacher.monotonic", return_value=11.0), \
+                patch("hsrule_web.documents.monotonic", side_effect=[11.0, 12.0, 116.0], create=True):
+            response = self.client.post("/conflict/", headers=self.auth,
+                                        files={"file": ("review.pdf", make_pdf("First page", "Second page"))})
+        self.assert_error(response, 504, "rag_timeout")
+        self.assertIsNone(self.rag.conflict_input)
+
     def test_backend_failure_does_not_expose_exception_or_model_payload(self):
         class FailingRag:
             def answer(self, question, messages, include_private=False, *, language="ko"):

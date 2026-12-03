@@ -110,7 +110,12 @@ class ConflictAnalyzer:
                 "batch_chars": self.batch_chars, "max_batches": self.max_batches,
                 "candidates_per_passage": self.per_passage, "max_total_seconds": self.max_total_seconds}
 
-    def analyze(self, text: str, filename: str, *, include_private: bool = True, language: str = "ko") -> dict:
+    def analyze(self, text: str, filename: str, *, include_private: bool = True, language: str = "ko",
+                deadline: float | None = None) -> dict:
+        started = self.clock()
+        finish_by = started + self.max_total_seconds
+        if deadline is not None:
+            finish_by = min(finish_by, deadline)
         if language not in SYSTEM:
             raise ValueError("language는 ko 또는 en이어야 합니다.")
         text = text.strip()
@@ -123,12 +128,12 @@ class ConflictAnalyzer:
         scope = {"characters_total": len(text), "passages_total": len(passages), "passages_analyzed": 0,
                  "passages_without_candidates": 0, "batches_total": len(batches), "batches_analyzed": 0,
                  "truncated": len(batches) > self.max_batches, "dropped_findings": 0,
-                 "dropped_recommendations": 0, "stopped_for_time": False, "limits": self.limits}
-        started = self.clock()
+                 "dropped_recommendations": 0, "stopped_for_time": False,
+                 "limits": self.limits | {"max_total_seconds": max(0.0, finish_by - started)}}
         conflicts, recommendations = [], []
         for batch in batches[:self.max_batches]:
             try:
-                result = self._analyze_batch(batch, include_private, language, scope, started)
+                result = self._analyze_batch(batch, include_private, language, scope, finish_by)
             except _DeadlineExceeded:
                 scope["stopped_for_time"] = True
                 scope["truncated"] = True
@@ -143,19 +148,19 @@ class ConflictAnalyzer:
         return {"filename": filename, "summary": self._summary(scope, conflicts, language),
                 "conflicts": conflicts, "recommendations": list(unique.values())[:10], "scope": scope}
 
-    def _remaining(self, started) -> float:
-        return self.max_total_seconds - (self.clock() - started)
+    def _remaining(self, deadline) -> float:
+        return deadline - self.clock()
 
-    def _check_deadline(self, started) -> None:
-        if self._remaining(started) < MIN_CALL_SECONDS:
+    def _check_deadline(self, deadline) -> None:
+        if self._remaining(deadline) < MIN_CALL_SECONDS:
             raise _DeadlineExceeded()
 
-    def _analyze_batch(self, batch, include_private, language, scope, started):
+    def _analyze_batch(self, batch, include_private, language, scope, deadline):
         """배치 하나를 분석한다. 마감으로 중단되면 이 배치의 문단은 검토한 것으로 세지 않는다(#51)."""
         candidates, per_passage, without = {}, {}, 0
         for number, passage in batch:
-            self._check_deadline(started)  # 배치 안의 검색마다 마감을 검사한다.
-            hits = self._search(passage, include_private, self._remaining(started))
+            self._check_deadline(deadline)  # 배치 안의 검색마다 마감을 검사한다.
+            hits = self._search(passage, include_private, self._remaining(deadline))
             per_passage[number] = [hit["id"] for hit in hits]
             if not hits:
                 without += 1
@@ -173,7 +178,7 @@ class ConflictAnalyzer:
             for label, hit in by_cand.items())
         messages = [SystemMessage(SYSTEM[language] + FORMAT),
                     HumanMessage(f"[규정 후보]\n{cand_blocks}\n\n[문서 문단]\n{passage_blocks}")]
-        parsed = self._ask(messages, started)
+        parsed = self._ask(messages, deadline)
         scope["passages_analyzed"] += len(batch)
         scope["passages_without_candidates"] += without
         scope["batches_analyzed"] += 1
@@ -190,17 +195,17 @@ class ConflictAnalyzer:
             options["timeout_ms"] = max(1, int(remaining * 1000))
         return self.searcher.search(passage[:500], include_private=include_private, k=self.per_passage, **options)
 
-    def _ask(self, messages, started) -> BatchResult:
+    def _ask(self, messages, deadline) -> BatchResult:
         """모델 호출과 형식 재시도가 같은 마감을 공유한다. 마감으로 끝나면 _DeadlineExceeded로 부분 결과를 남긴다."""
         last = None
         for _ in range(self.max_parse_attempts):
             try:
-                text = invoke_within(self.llm, messages, lambda: self._remaining(started), sleep=self.sleep)
+                text = invoke_within(self.llm, messages, lambda: self._remaining(deadline), sleep=self.sleep)
             except DeadlineReached as exc:
                 raise _DeadlineExceeded() from exc
             except Exception as exc:
                 if is_timeout_error(exc):
-                    if self._remaining(started) < MIN_CALL_SECONDS:  # 마감까지 기다리다 끝났다.
+                    if self._remaining(deadline) < MIN_CALL_SECONDS:  # 마감까지 기다리다 끝났다.
                         raise _DeadlineExceeded() from exc
                     raise RagError("rag_backend_error", "충돌 분석 모델이 시간 안에 응답하지 않았습니다.",
                                    "timeout") from exc

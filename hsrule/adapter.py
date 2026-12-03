@@ -36,8 +36,9 @@ class RegulationAdapter:
                 "max_context_tokens": MAX_CONTEXT_TOKENS, "history_share": HISTORY_SHARE,
                 "max_total_seconds": MAX_TOTAL_SECONDS}
 
-    def analyze_conflict(self, text, filename, include_private=True, *, language="ko") -> dict:
-        result = self._conflicts.analyze(text, filename, include_private=include_private, language=language)
+    def analyze_conflict(self, text, filename, include_private=True, *, language="ko", deadline=None) -> dict:
+        result = self._conflicts.analyze(text, filename, include_private=include_private, language=language,
+                                         deadline=deadline)
         payload = {key: result[key] for key in ("summary", "conflicts", "scope")}
         # 웹 API의 ConflictResult.recommendations는 문자열이다(최대 10,000자).
         # 근거 조항을 괄호로 함께 적고, 구조화된 원본은 recommendation_details에 둔다.

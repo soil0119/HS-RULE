@@ -1,6 +1,7 @@
 import logging
 import re
 from threading import BoundedSemaphore
+from time import monotonic
 from typing import Annotated, Literal
 from urllib.parse import urlsplit
 from uuid import uuid4
@@ -28,7 +29,7 @@ from hsrule_web.official import (
     regulation_summary, require_official, revision_meta, session_dsn, snapshot_info, verify_citation,
 )
 from hsrule_web.settings import BASE_DIR, Settings, env_values
-from routers.teacher import router as teacher_router
+from routers.teacher import CONFLICT_REQUEST_SECONDS, router as teacher_router
 
 NO_CACHE = {"Cache-Control": "no-store"}
 DEV_ORIGIN = re.compile(r"https?://(?:localhost|127\.0\.0\.1)(?::[0-9]{1,5})?")
@@ -90,6 +91,8 @@ def create_app(
         request.state.request_id = uuid4().hex
         try:
             path = request.url.path
+            if path == "/conflict/" and request.method == "POST":
+                request.state.conflict_deadline = monotonic() + CONFLICT_REQUEST_SECONDS
             # Route body limits also count streamed requests without Content-Length.
             limit = BODY_LIMITS.get(path) if request.method == "POST" else None
             length = request.headers.get("content-length")
