@@ -11,7 +11,7 @@ HS-RULE은 한성대학교 학생과 교직원이 여러 규정에 흩어진 적
 | [@soil0119](https://github.com/soil0119) | 프로젝트 총괄, 초기 저장소·API 기반, 통합 검토, CI·도메인·배포 | [프로젝트 #3](https://github.com/soil0119/HS-RULE/issues/3), [운영 #8](https://github.com/soil0119/HS-RULE/issues/8) |
 | [@neicebee](https://github.com/neicebee) | 공식 규정 크롤링, 백엔드 API, 원천 PostgreSQL·마이그레이션·복구, 실제 RAG/API 통합 | [백엔드 #7](https://github.com/soil0119/HS-RULE/issues/7), [원천 DB #18](https://github.com/soil0119/HS-RULE/issues/18), [앱 연결 #20](https://github.com/soil0119/HS-RULE/issues/20) |
 | [@sumiiniee](https://github.com/sumiiniee) | 전처리·청킹·임베딩·pgvector 검색, LangChain·조항 인용·충돌 분석, 평가 | [검색 #9](https://github.com/soil0119/HS-RULE/issues/9), [RAG #10](https://github.com/soil0119/HS-RULE/issues/10), [평가 #11](https://github.com/soil0119/HS-RULE/issues/11) |
-| [@IVEhades](https://github.com/IVEhades) | 데스크톱·모바일·한영 UI, 공식 조항 근거·부분 분석·내보내기 화면 연동 | [프론트엔드 #6](https://github.com/soil0119/HS-RULE/issues/6), [API 연동 #13](https://github.com/soil0119/HS-RULE/issues/13), [검증 #15](https://github.com/soil0119/HS-RULE/issues/15) |
+| [@IVEhades](https://github.com/IVEhades) | 데스크톱·모바일·한영 UI, 공식 조항 근거·부분 분석·내보내기 화면 연동 | [프론트엔드 #6](https://github.com/soil0119/HS-RULE/issues/6), [PC·모바일 검증 #13](https://github.com/soil0119/HS-RULE/issues/13), [API 연동 #15](https://github.com/soil0119/HS-RULE/issues/15) |
 
 이 표는 팀의 담당 범위입니다. 항목별 구현과 검증 기록은 연결된 이슈와 PR에서 확인할 수 있습니다.
 
@@ -28,10 +28,10 @@ HS-RULE은 한성대학교 학생과 교직원이 여러 규정에 흩어진 적
 
 | 범위 | 확인 내용 |
 |---|---|
-| 공개 운영 | 2026-12-04 운영 기록에서 공개 UI, 공식 목록·조문, 상태 점검, 관리자 로그인과 문서 관리를 확인했습니다. 실제 Groq 한국어 질문과 영어 후속 질문의 학칙 제9조 인용, 인증된 테스트 PDF 충돌 분석도 확인했습니다. [운영 #8](https://github.com/soil0119/HS-RULE/issues/8) · [통합 검증 #32](https://github.com/soil0119/HS-RULE/issues/32) |
+| 공개 운영 | 2026-12-04 운영 기록에서 공개 UI, 공식 목록·조문, 상태 점검, 관리자 로그인과 문서 관리를 확인했습니다. 실제 Groq 한국어 질문과 영어 후속 질문의 학칙 제9조 인용, 인증된 테스트 PDF 충돌 분석도 확인했습니다. 초기 확인은 `1a5b471`에서 진행했고, `4244e84`로 갱신한 공개 환경에서 Groq 응답과 PDF 분석을 재검증했습니다. [운영 #8](https://github.com/soil0119/HS-RULE/issues/8) · [통합 검증 #32](https://github.com/soil0119/HS-RULE/issues/32) |
 | 저장소 | `develop`에는 [관리자 서버 #98](https://github.com/soil0119/HS-RULE/pull/98), [수집·복구 #97](https://github.com/soil0119/HS-RULE/pull/97)·[#99](https://github.com/soil0119/HS-RULE/pull/99), [원천 조회 #100](https://github.com/soil0119/HS-RULE/pull/100), [공식 인용 #101](https://github.com/soil0119/HS-RULE/pull/101), [기본 앱의 RAG 주입 #118](https://github.com/soil0119/HS-RULE/pull/118)이 병합됐습니다. `main`은 운영·백업 기준으로 별도 관리합니다. |
 | 검토 중인 PR | [규정명과 조문 번호 검색 #121](https://github.com/soil0119/HS-RULE/pull/121)과 [자동 회귀 검사 #122](https://github.com/soil0119/HS-RULE/pull/122)가 `develop` 반영을 기다리고 있습니다. |
-| 후속 통합 | 공개 운영 서버는 `1a5b471` 기반 이미지와 별도 서버 설정을 사용했습니다. 저장소로 재현하는 작업 [#120](https://github.com/soil0119/HS-RULE/issues/120), 긴 분석 시간 제한 [#119](https://github.com/soil0119/HS-RULE/issues/119), PC·모바일 한영 종단 검증 [#32](https://github.com/soil0119/HS-RULE/issues/32)를 추적합니다. |
+| 후속 통합 | 서버에 적용한 이미지와 실행 설정을 저장소에서 재현하는 작업 [#120](https://github.com/soil0119/HS-RULE/issues/120), 긴 분석 시간 제한 [#119](https://github.com/soil0119/HS-RULE/issues/119), PC·모바일 한영 종단 검증 [#32](https://github.com/soil0119/HS-RULE/issues/32)를 추적합니다. |
 
 공개 환경에는 `PUBLIC_ORIGIN=https://hs.officeworkkit.com`을 설정합니다. FastAPI는 이 출처의 호스트와 루프백 개발 주소를 허용합니다. [정적 UI 배포 이력](docs/deployment.md) · [공개 관리자 서버 배포](docs/admin-deployment.md)
 
