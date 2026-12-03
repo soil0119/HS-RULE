@@ -93,7 +93,7 @@ def search_query(case: dict) -> str | None:
     return case["question"]
 
 
-def measure(retriever, repository, embeddings, cases, *, k_eval: int = max(KS)) -> dict:
+def measure(retriever, cases) -> dict:
     """검색 지표: Recall@1/3/5·MRR(정답 있는 사례), 근거 없음의 잘못된 매칭·누락, 삭제 조항, 지연."""
     rows, misses, false_matches, unanswerable, deleted, latencies, skipped = [], [], 0, 0, [], [], []
     for case in cases:
@@ -102,7 +102,7 @@ def measure(retriever, repository, embeddings, cases, *, k_eval: int = max(KS)) 
             skipped.append({"id": case["id"], "reason": "후속 질문에 search_query가 없음"})
             continue
         started = time.perf_counter()
-        hits = retriever.search(query, k=k_eval)
+        hits = retriever.search(query)
         latencies.append(time.perf_counter() - started)
         targets = case_targets(case)
         ids = [hit_key(targets, hit["regulation_id"], hit["article_id"]) for hit in hits]
@@ -171,7 +171,7 @@ def run(args) -> dict:
                 config = {**BASELINE, **VARIANTS[name]}
                 retriever = HybridRetriever(repository, embeddings, **{key: config[key] for key in (
                     "k", "candidates", "weights", "min_cosine", "expand_addenda", "expand_references")})
-                metrics = measure(retriever, repository, embeddings, cases)
+                metrics = measure(retriever, cases)
                 label = name if (model_name, chunking) == (models[0], chunkings[0]) else f"{group}"
                 experiments.append({"name": label, "group": group, "config": config,
                                     "chunking": {"max_tokens": chunking[0], "overlap_tokens": chunking[1]},
