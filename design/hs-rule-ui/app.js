@@ -223,6 +223,9 @@
   }
   function initWorkspace() {
     const form = $('#question-form'), input = $('#question-input'), submit = $('#question-submit');
+    const coarsePointer = matchMedia('(pointer: coarse)');
+    const updateKeyboardHint = () => { $('#question-hint').textContent = t(coarsePointer.matches ? 'touchKeyboardHint' : 'keyboardHint'); };
+    coarsePointer.addEventListener?.('change', updateKeyboardHint);
     let history = storage.get('hsu_conversations_v2', []); if (!Array.isArray(history)) history = [];
     history = history.filter(item => item && typeof item.id === 'string' && Array.isArray(item.turns)).slice(0, 20);
     let current = history.find(item => item.id === storage.get('hsu_active_v2', '')) || null;
@@ -344,11 +347,11 @@
     }
     function showView() { const library = location.hash === '#library'; $('#chat-view').hidden = library; $('#library-view').hidden = !library; $$('[data-nav]').forEach(link => { if (link.dataset.nav === (library ? 'library' : 'chat')) link.setAttribute('aria-current', 'page'); else link.removeAttribute('aria-current'); }); document.title = `${t(library ? 'libraryTitle' : 'askTitle')} · HS-RULE`; if (library) stopPlaceholder(); else restartPlaceholder(); if (library && libraryState === 'idle') loadLibrary(); }
     form.addEventListener('submit', event => { event.preventDefault(); sendQuestion(input.value); }); input.addEventListener('input', () => { questionError = ''; updateQuestion(); restartPlaceholder(); });
-    input.addEventListener('keydown', event => { if (event.key === 'Enter' && !event.shiftKey && !event.isComposing && event.keyCode !== 229 && (event.ctrlKey || event.metaKey || !matchMedia('(pointer: coarse)').matches)) { event.preventDefault(); if (!busy) form.requestSubmit(); } });
+    input.addEventListener('keydown', event => { if (event.key === 'Enter' && !event.shiftKey && !event.isComposing && event.keyCode !== 229 && (event.ctrlKey || event.metaKey || !coarsePointer.matches)) { event.preventDefault(); if (!busy) form.requestSubmit(); } });
     $('#new-question').addEventListener('click', newQuestion); $('#open-history').addEventListener('click', () => { renderHistory(); $('#history-dialog').showModal(); });
     document.addEventListener('keydown', event => { if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k' && !$$('dialog').some(dialog => dialog.open)) { event.preventDefault(); newQuestion(); } });
     $('#library-search').addEventListener('input', renderLibrary); $('#chapter-filter').addEventListener('change', event => { selectedChapter = event.target.value; renderLibrary(); $('#chapter-filter').focus({ preventScroll: true }); }); $('#refresh-library').addEventListener('click', loadLibrary); window.addEventListener('hashchange', () => { showView(); $('#main-content').focus({ preventScroll: true }); window.scrollTo({ top: 0 }); });
-    refreshPage = () => { renderExamples(); updateQuestion(); renderHistory(); renderChat(); renderLibrary(); showView(); }; refreshPage();
+    refreshPage = () => { updateKeyboardHint(); renderExamples(); updateQuestion(); renderHistory(); renderChat(); renderLibrary(); showView(); }; refreshPage();
   }
   function initLogin() {
     const username = $('#username'), password = $('#password'), form = $('#login-form'), submit = $('#login-submit'); let busy = false, validationKey = '', failure = null;

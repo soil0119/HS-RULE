@@ -167,6 +167,18 @@ async function checkLanguageSwitch() {
   await view.$('[data-od-id="menu-language-switch"]').click();
   ok(view.document.documentElement.lang==='ko'&&control.getAttribute('aria-checked')==='false','mobile switch changes the header state back');
 }
+async function checkLocalizedNavigation() {
+  const english = environment('index.html', 390, { hsu_language: 'en' }); english.boot();
+  const footerLinks = english.all('.site-footer a').map(link => link.textContent.trim());
+  for (const label of ['University regulation system', 'Hansung University website', 'Student success portal', 'University information system', 'HS-RULE GitHub repository']) {
+    ok(footerLinks.includes(label), 'public footer translates ' + label);
+  }
+  ok(english.$('#question-hint').textContent.includes('Enter for a new line'), 'touch keyboard announcement matches Enter behavior');
+  const desktop = environment('index.html', 1280, { hsu_language: 'en' }); desktop.boot();
+  ok(desktop.$('#question-hint').textContent.includes('Enter to send'), 'desktop keyboard announcement matches Enter behavior');
+  const settings = environment('upload.html'); settings.boot();
+  ok(settings.all('.rag-setting-label small').map(label => label.textContent.trim()).join(' ') === '검색 K 최소 코사인 모델 온도', 'Korean configuration labels include localized technical names');
+}
 async function checkAnimatedExamples() {
   const view=environment();view.boot();const input=view.$('#question-input'),frames=[];
   for(let i=0;i<200;i++){view.stepTimer();frames.push(input.placeholder);}
@@ -260,13 +272,14 @@ async function checkAdminOverview() {
   ok(panel.textContent.includes('공식 규정 목록을 불러올 수 없습니다') && panel.textContent.includes('준비됨'), 'existing overview statuses translate live');
 }
 (async()=>{
+  if(process.argv.includes('--localized-navigation-only')){await checkLocalizedNavigation();console.log(`Localized navigation: ${checks} assertions passed.`);return;}
   if(process.argv.includes('--official-only')){await checkOfficialSources();console.log(`Official sources: ${checks} assertions passed.`);return;}
   if(process.argv.includes('--conflict-evidence-only')){await checkConflictEvidence();console.log(`Conflict evidence: ${checks} assertions passed.`);return;}
   if(process.argv.includes('--rag-settings-only')){await checkRagSettings();console.log(`RAG settings: ${checks} assertions passed.`);return;}
   if(process.argv.includes('--navigation-only')){await checkFooterNavigation();console.log('Footer navigation: PASS');return;}
   await checkFooterNavigation();
   if(process.argv.includes('--animation-only')){await checkAnimatedExamples();console.log('Animated examples: PASS');return;}
-  await checkLanguageSwitch();await checkAnimatedExamples();
+  await checkLanguageSwitch();await checkLocalizedNavigation();await checkAnimatedExamples();
   if(process.argv.includes('--feedback-only')){console.log('Language switch and animated examples: PASS');return;}
   await checkRagSettings();await checkAdminOverview();await checkOfficialSources();await checkConflictEvidence();
   const e=environment(),api=e.context.HSRuleAPI;

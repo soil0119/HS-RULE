@@ -50,7 +50,7 @@
             <div class="rag-settings-grid">
                 <div class="rag-setting-item">
                     <div class="rag-setting-label">
-                        <label for="rag-retrieval-k"><span data-i18n="ragRetrievalLabel">검색 근거 수</span><small>Retrieval K</small></label>
+                        <label for="rag-retrieval-k"><span data-i18n="ragRetrievalLabel">검색 근거 수</span><small data-i18n="ragRetrievalTerm">검색 K</small></label>
                         <output id="rag-retrieval-k-value" for="rag-retrieval-k">6</output>
                     </div>
                     <input type="range" id="rag-retrieval-k" min="1" max="12" step="1" value="6" aria-describedby="rag-retrieval-k-hint">
@@ -59,7 +59,7 @@
                 </div>
                 <div class="rag-setting-item">
                     <div class="rag-setting-label">
-                        <label for="rag-min-cosine"><span data-i18n="ragSimilarityLabel">최소 검색 유사도</span><small>Minimum cosine</small></label>
+                        <label for="rag-min-cosine"><span data-i18n="ragSimilarityLabel">최소 검색 유사도</span><small data-i18n="ragCosineTerm">최소 코사인</small></label>
                         <output id="rag-min-cosine-value" for="rag-min-cosine">0.25</output>
                     </div>
                     <input type="range" id="rag-min-cosine" min="0" max="1" step="any" value="0.25" aria-describedby="rag-min-cosine-hint">
@@ -68,7 +68,7 @@
                 </div>
                 <div class="rag-setting-item">
                     <div class="rag-setting-label">
-                        <label for="rag-temperature"><span data-i18n="ragTemperatureLabel">답변 다양성</span><small>Temperature</small></label>
+                        <label for="rag-temperature"><span data-i18n="ragTemperatureLabel">답변 다양성</span><small data-i18n="ragTemperatureTerm">모델 온도</small></label>
                         <output class="sr-only" id="rag-temperature-value" for="rag-temperature">0.0</output>
                     </div>
                     <input type="number" id="rag-temperature" min="0" max="1" step="any" value="0.0" aria-describedby="rag-temperature-hint">
