@@ -39,7 +39,10 @@ class EvalSetTests(unittest.TestCase):
                     self.assertIn(role, {"user", "assistant"})
 
     def test_answer_articles_exist_in_the_corpus(self):
+        # 이 발췌 파일은 학칙(20)뿐이다. 다른 규정 문항은 전체 스냅샷으로 아래 검사가 확인한다.
         for case in CASES:
+            if str(case.get("expected_regulation_id", "20")) != "20":
+                continue
             for key in ("expected_articles", "required_articles", "expect_absent_articles"):
                 for article in case.get(key, []):
                     with self.subTest(case=case["id"], article=article):
@@ -54,6 +57,38 @@ class EvalSetTests(unittest.TestCase):
             self.assertIn(kind, kinds)
         self.assertTrue(any(case.get("expected_clarification") is True for case in holdout))
         self.assertTrue(any(case.get("expected_clarification") is False for case in holdout))
+
+    def test_other_regulation_cases_exist_in_the_snapshot(self):
+        """HSRULE_EVAL_SNAPSHOT(전체 수집 스냅샷)이 있으면, 다른 규정 문항의 규정·조문 라벨이 그 본문에 있는지 본다."""
+        import json
+        import os
+        import re
+        path = os.environ.get("HSRULE_EVAL_SNAPSHOT")
+        if not path:
+            self.skipTest("HSRULE_EVAL_SNAPSHOT 없음")
+        regulations = {str(r["regulation_id"]): r for r in json.load(open(path, encoding="utf-8"))["regulations"]}
+        labels: dict[str, set[str]] = {}
+        for rid, regulation in regulations.items():
+            found = set()
+            for line in regulation["text"].split("\n"):
+                match = re.match(r"^(제\s*\d+\s*조(?:의\s*\d+)?)\s*\(", line)
+                if match:
+                    found.add(re.sub(r"\s", "", match.group(1)))
+            labels[rid] = found
+        for case in CASES:
+            rid = str(case.get("expected_regulation_id", "20"))
+            if rid == "20":
+                continue
+            with self.subTest(case=case["id"]):
+                self.assertIn(rid, regulations)
+                for article in case.get("expected_articles", []):
+                    self.assertIn(article, labels[rid])
+        for case in CASES:
+            for alternative in case.get("alternatives", []):
+                with self.subTest(case=case["id"], alternative=alternative["regulation_id"]):
+                    self.assertIn(str(alternative["regulation_id"]), regulations)
+                    for article in alternative["articles"]:
+                        self.assertIn(article, labels[str(alternative["regulation_id"])])
 
 
 class SplitMetricTests(unittest.TestCase):

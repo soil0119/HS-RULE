@@ -33,9 +33,21 @@ class CitationJudgementTests(unittest.TestCase):  # #59
         self.assertTrue(ev.citation_matches(["제40조", "제41조"], expected, required))
         self.assertFalse(ev.citation_matches(["제41조"], expected, required))  # 필요한 근거를 빠뜨림
 
-    def test_graduation_credit_case_expects_article_34_only(self):
+    def test_graduation_credit_case_requires_article_34(self):
+        """#59: 졸업학점 정답은 제34조다. 성적(제32조)·학기 취득학점(제33조)만 인용하면 실패다.
+
+        2026-12-03 라벨 검수(#77): 입학년도가 없는 질문이므로 졸업학점 경과조치(부칙 제2조)를 함께 인용해도
+        맞는 답이다. 허용 근거에 더하되 제34조는 필수로 둔다.
+        """
         cases = {c["id"]: c for c in map(json.loads, EVAL_SET.read_text(encoding="utf-8").splitlines() if EVAL_SET.exists() else [])}
-        self.assertEqual(cases["short-credit"]["expected_articles"], ["제34조"])
+        case = cases["short-credit"]
+        self.assertEqual(case["required_articles"], ["제34조"])
+        self.assertEqual(set(case["expected_articles"]), {"제34조", "부칙(2016.2.3공포)제2조"})
+        self.assertFalse(ev.citation_matches(["제32조", "제33조"], case["expected_articles"], case["required_articles"]))
+        self.assertFalse(ev.citation_matches(["부칙(2016.2.3공포)제2조"], case["expected_articles"],
+                                             case["required_articles"]))
+        self.assertTrue(ev.citation_matches(["제34조", "부칙(2016.2.3공포)제2조"], case["expected_articles"],
+                                            case["required_articles"]))
 
     def test_retrieval_rank_ignores_grade_articles_for_credit_question(self):
         self.assertIsNone(ev.first_rank(["제32조", "제33조"], {"제34조"}))

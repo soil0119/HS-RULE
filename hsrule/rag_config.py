@@ -27,6 +27,7 @@ class RagSettings:
     retrieval_k: int = 6
     history_limit: int = 12
     temperature: float = 0.0
+    prompt_version: str | None = None
 
     @classmethod
     def from_env(cls, env=None) -> "RagSettings":
@@ -50,7 +51,13 @@ class RagSettings:
         raw_k = env.get("RAG_RETRIEVAL_K", "").strip() or "6"
         if not raw_k.isdigit() or not 1 <= int(raw_k) <= 12:
             raise RagConfigError("RAG_RETRIEVAL_K는 1~12 사이의 정수여야 합니다.")
-        return cls(provider, key, model, retrieval_k=int(raw_k))
+        version = env.get("RAG_PROMPT_VERSION", "").strip() or None
+        if version is not None:
+            from hsrule.prompts import VERSIONS
+
+            if version not in VERSIONS:
+                raise RagConfigError(f"RAG_PROMPT_VERSION은 {', '.join(VERSIONS)} 중 하나여야 합니다.")
+        return cls(provider, key, model, retrieval_k=int(raw_k), prompt_version=version)
 
 
 def _gemini_generation(model: str) -> int | None:
@@ -75,8 +82,11 @@ def create_llm(settings: RagSettings):
         return ChatGoogleGenerativeAI(**options)
     from langchain_groq import ChatGroq
 
-    return ChatGroq(model=settings.model, api_key=settings.api_key,
-                    temperature=settings.temperature, max_retries=0, timeout=60)
+    from hsrule.chains import OUTPUT_RESERVE_TOKENS
+
+    # 출력(추론 포함)을 요청 예산의 출력 몫으로 묶는다(#50). Gemini는 사고 토큰 계산 방식이 모델마다 달라 강제하지 않는다.
+    return ChatGroq(model=settings.model, api_key=settings.api_key, temperature=settings.temperature,
+                    max_retries=0, timeout=60, max_tokens=OUTPUT_RESERVE_TOKENS)
 
 
 def message_text(content) -> str:

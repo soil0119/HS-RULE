@@ -22,7 +22,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from hsrule.official_indexer import IndexingError, index_regulation  # noqa: E402
+from hsrule.official_indexer import IndexingError, embedding_version, index_regulation  # noqa: E402
 from hsrule.official_repository import OfficialRepository  # noqa: E402
 from hsrule.official_retrieval import HybridRetriever, query_terms  # noqa: E402
 
@@ -36,6 +36,32 @@ def percentile(values, q):
         return None
     ordered = sorted(values)
     return ordered[min(len(ordered) - 1, math.ceil(q * len(ordered)) - 1)]
+
+
+def case_targets(case: dict) -> dict:
+    """한 문항의 정답을 비교용 키로 만든다. 규정 ID가 있으면 'ID:조문 라벨'로 규정까지 구분한다.
+
+    전체 스냅샷에는 제5조가 규정마다 있어 라벨만 비교하면 다른 규정의 같은 번호 조문도 정답으로 센다.
+    규정 ID가 없는 문항(근거 없음 등)은 라벨만 비교한다. `alternatives`로 다른 규정의 대체 정답을 허용한다:
+    [{"regulation_id": "104", "articles": ["제30조의2"]}].
+    """
+    regulation = case.get("expected_regulation_id")
+    alternatives = case.get("alternatives") or []
+    scoped = regulation is not None or bool(alternatives)
+
+    def keys(regulation_id, labels):
+        return [f"{regulation_id}:{label}" if scoped else label for label in labels or ()]
+
+    expected = keys(regulation, case.get("expected_articles"))
+    for alternative in alternatives:
+        expected += keys(alternative["regulation_id"], alternative["articles"])
+    return {"scoped": scoped, "expected": expected, "required": keys(regulation, case.get("required_articles")),
+            "absent": keys(regulation, case.get("expect_absent_articles")),
+            "regulations": {str(r) for r in [regulation, *(a["regulation_id"] for a in alternatives)] if r is not None}}
+
+
+def hit_key(targets: dict, regulation_id, article_id) -> str:
+    return f"{regulation_id}:{article_id}" if targets["scoped"] else article_id
 
 
 def first_rank(article_ids, expected):
@@ -175,6 +201,7 @@ def conflict_evaluation(path: Path, retriever, llm) -> dict:
             else:
                 flagged = {item["article"] for item in analysis["conflicts"]}
                 entry.update({"flagged": sorted(flagged), "expected_found": sorted(expected & flagged),
+                              "summary": analysis["summary"][:500],
                               "false_positives": sorted(flagged - expected) if expected or case["type"] != "conflict" else [],
                               "recommendations_with_evidence": all(item.get("evidence") for item in analysis["recommendations"]),
                               "scope": analysis["scope"], "seconds": round(time.perf_counter() - started, 3)})
@@ -183,7 +210,33 @@ def conflict_evaluation(path: Path, retriever, llm) -> dict:
     errors = sum(1 for r in results if r.get("error"))
     return {"cases": len(results), "analyzed": (len(results) - errors) if analyzer is not None else 0,
             "errors": errors, "candidate_recall_mean": (sum(measured) / len(measured)) if measured else None,
+            "quality": conflict_quality(results, cases) if analyzer is not None else None,
             "per_case": results}
+
+
+def conflict_quality(results, cases) -> dict:
+    """충돌 분석 품질(#29): 충돌 사례 검출률, 준수·무관 사례의 오탐률, 요약 언어, 처리 범위 완전성.
+
+    오류 사례는 분자·분모 모두에서 빼고 errors로 따로 센다. 대상 사례가 없으면 None이다.
+    """
+    from hsrule.faithfulness import language_matches
+
+    language = {case["id"]: case["language"] for case in cases}
+    done = [r for r in results if "error" not in r and "flagged" in r]
+    should_flag = [r for r in done if r["type"] in ("conflict", "long_document")]
+    should_not = [r for r in done if r["type"] in ("compliant", "unrelated")]
+    return {
+        "analyzed": len(done), "errors": sum(1 for r in results if r.get("error")),
+        "detection_rate": (sum(1 for r in should_flag if set(r["expected"]) <= set(r["flagged"])) / len(should_flag))
+        if should_flag else None,
+        "false_positive_rate": (sum(1 for r in should_not if r["flagged"]) / len(should_not)) if should_not else None,
+        "summary_language_rate": (sum(1 for r in done if language_matches(r.get("summary", ""), language[r["id"]]))
+                                  / len(done)) if done else None,
+        "complete_scope_rate": (sum(1 for r in done if r["scope"].get("passages_analyzed") == r["scope"].get(
+            "passages_total") and not r["scope"].get("truncated")) / len(done)) if done else None,
+        "recommendations_with_evidence_rate": (sum(1 for r in done if r["recommendations_with_evidence"]) / len(done))
+        if done else None,
+        "denominators": {"should_flag": len(should_flag), "should_not_flag": len(should_not)}}
 
 
 def _case_error(exc) -> dict:
@@ -195,27 +248,37 @@ def _case_error(exc) -> dict:
     return {"code": "unexpected_error", "reason": type(exc).__name__}
 
 
-def evaluate_answers(cases, answerer, regulations, *, pause: float = 0.0, sleep=time.sleep) -> dict:
+def evaluate_answers(cases, answerer, regulations, *, pause: float = 0.0, sleep=time.sleep, judge=None,
+                     fetch_chunks=None) -> dict:
     """답변·인용 평가. 한 사례의 오류·지연을 기록하고 다음 사례를 계속 평가한다(#58).
 
+    answerer가 RegulationAdapter면 웹 API와 같은 경로의 전체 결과(answer_details)를 쓴다(#49).
     pause: 사례 사이 대기(초). 무료 API의 분당 토큰 한도(예: Groq 8K TPM) 때문에 사례가 한도 초과로
     오류 처리되면 품질이 아니라 한도를 재게 되므로, 실제 모델 평가에서는 사례 사이를 띄운다.
+    judge·fetch_chunks가 있으면 근거를 찾은 답변의 의미 충실도를 심사 모델로 판정한다(#78, 호출이 추가된다).
     """
+    from hsrule.faithfulness import judge_answer, language_matches
+
+    ask = getattr(answerer, "answer_details", None) or answerer.answer
     known_revisions = {r["revision_id"] for r in regulations}
+    # 정답 대조(#11): 규정마다 평가 말뭉치에 실린 개정과 그 개정의 공식 URL이 정답이다.
+    current = {str(r.get("regulation_id")): (r["revision_id"], r.get("official_url")) for r in regulations
+               if r.get("regulation_id") is not None}
     rows = []
     for index, case in enumerate(cases):
         if index and pause > 0:
             sleep(pause)
         started = time.perf_counter()
         try:
-            result = answerer.answer(case["question"], case.get("history"), language=case["language"])
+            result = ask(case["question"], case.get("history"), language=case["language"])
             error = None
         except Exception as exc:  # RagError 외의 예상 밖 오류도 사례 오류로 남기고 다음 사례를 계속한다.
             result, error = None, _case_error(exc)
         seconds = time.perf_counter() - started
         sources = (result or {}).get("sources", [])
-        cited = [s["article_id"] for s in sources]
-        expected = case.get("expected_articles")
+        targets = case_targets(case)
+        cited = [hit_key(targets, s.get("regulation_id"), s["article_id"]) for s in sources]
+        expected = targets["expected"] or None
         clarification = (result or {}).get("clarification") or {}
         grounding = (result or {}).get("grounding") or {}
         usage = (result or {}).get("usage") or {}
@@ -229,10 +292,27 @@ def evaluate_answers(cases, answerer, regulations, *, pause: float = 0.0, sleep=
                      "grounding_repaired": grounding.get("repaired") if result is not None else None,
                      "found": None if result is None else result["found"], "cited": cited,
                      "cited_chunks": [s["chunk_id"] for s in sources],
-                     "citation_match": citation_matches(cited, expected, case.get("required_articles")),
+                     "citation_match": citation_matches(cited, expected, targets["required"]),
                      "expected_found": case.get("expected_found", bool(expected)),
                      "url_ok": all(str(s.get("url", "")).startswith("http") for s in sources),
-                     "revision_match": all(s["revision_id"] in known_revisions for s in sources)})
+                     "regulation_match": None if not sources or not targets["regulations"] else all(
+                         str(s.get("regulation_id")) in targets["regulations"] for s in sources
+                         if s.get("source_kind", "official_html") == "official_html"),
+                     "revision_match": all(
+                         (s["revision_id"] == current[str(s["regulation_id"])][0]) if str(s.get("regulation_id"))
+                         in current else s["revision_id"] in known_revisions for s in sources),
+                     "url_match": all(
+                         s.get("url") == current[str(s["regulation_id"])][1] for s in sources
+                         if str(s.get("regulation_id")) in current) if sources else None,
+                     "language_ok": None if result is None else language_matches(result["answer"], case["language"]),
+                     "faithfulness": None})
+        if judge is not None and fetch_chunks is not None and result is not None and result["found"]:
+            if pause > 0:
+                sleep(pause)
+            contents = fetch_chunks([s["chunk_id"] for s in sources])
+            evidence = [{"label": s["label"], "article_id": s["article_id"], "content": contents.get(s["chunk_id"], "")}
+                        for s in sources]
+            rows[-1]["faithfulness"] = judge_answer(judge, case["question"], result["answer"], evidence)
     return {"summary": summarize_answers(rows), "by_split": split_summaries(rows, summarize_answers), "cases": rows}
 
 
@@ -253,6 +333,8 @@ def summarize_answers(rows) -> dict:
         # 성공률은 오류 사례를 실패로 센다(분모는 전체). 무근거 답변률은 완료된 사례만 본다.
         "citation_match_rate": (sum(r["citation_match"] for r in answerable) / len(answerable)) if answerable else None,
         "revision_match_rate": (sum(r["revision_match"] for r in found) / len(found)) if found else None,
+        "regulation_match_rate": _rate([r.get("regulation_match") for r in found]),
+        "url_match_rate": _rate([r.get("url_match") for r in found]),
         "unsupported_answer_rate": (sum(1 for r in unanswerable_done if r["found"]) / len(unanswerable_done))
         if unanswerable_done else None,
         "correct_refusal_rate": (sum(1 for r in unanswerable_done if r["found"] is False) / len(unanswerable))
@@ -260,7 +342,32 @@ def summarize_answers(rows) -> dict:
         "latency_seconds": {"p50": percentile(seconds, .5), "p95": percentile(seconds, .95)},
         "usage": summarize_usage(rows),
         "clarification": summarize_clarification(completed),
-        "grounding": summarize_grounding(found)}
+        "grounding": summarize_grounding(found),
+        # 답변 언어 일관성(#78): 완료된 사례 중 요청 언어로 답한 비율
+        "language_consistency_rate": (sum(1 for r in completed if r.get("language_ok")) / len(completed))
+        if completed and any(r.get("language_ok") is not None for r in completed) else None,
+        "faithfulness": _faithfulness_summary(rows)}
+
+
+def _faithfulness_summary(rows) -> dict:
+    from hsrule.faithfulness import summarize
+
+    judged = [r.get("faithfulness") for r in rows if r.get("faithfulness") is not None]
+    return summarize(judged) if judged else {"judged": 0}
+
+
+def chunk_contents(repository, chunk_ids) -> dict:
+    """심사용 근거 본문. 청크 ID → 내용."""
+    if not chunk_ids:
+        return {}
+    with repository.cursor() as cursor:
+        cursor.execute("SELECT id, content FROM hs_reg_chunks WHERE id = ANY(%s)", (list(chunk_ids),))
+        return {row["id"]: row["content"] for row in cursor.fetchall()}
+
+
+def _rate(values) -> float | None:
+    measured = [value for value in values if value is not None]
+    return (sum(1 for value in measured if value) / len(measured)) if measured else None
 
 
 def summarize_usage(rows) -> dict:
@@ -344,6 +451,9 @@ def main():
     parser.add_argument("--skip-conflicts", action="store_true",
                         help="충돌 분석 모델 평가를 건너뛴다(긴 문서는 무료 분당 토큰 한도를 넘기 쉽다)")
     parser.add_argument("--env-file", default=str(ROOT / ".env"), help="읽을 .env(이미 설정한 환경변수가 우선)")
+    parser.add_argument("--prompt-version", help="답변 프롬프트 버전(hsrule/prompts.py). 없으면 RAG_PROMPT_VERSION 또는 기본값")
+    parser.add_argument("--judge", action="store_true",
+                        help="real 모드에서 근거를 찾은 답변의 의미 충실도를 같은 모델로 심사한다(사례당 호출 1회 추가)")
     args = parser.parse_args()
     loaded = load_env_file(args.env_file)
     if loaded:
@@ -351,6 +461,8 @@ def main():
     url = os.environ.get("DATABASE_URL")
     if not url:
         sys.exit("DATABASE_URL(일회용 PostgreSQL)이 필요합니다. 평가는 색인을 비우고 다시 만듭니다.")
+
+    from hsrule.prompts import get as get_prompts
 
     regulations = load_regulations(args)
     cases = [json.loads(line) for line in Path(args.eval).read_text(encoding="utf-8").splitlines() if line.strip()]
@@ -365,6 +477,7 @@ def main():
         from hsrule.rag_config import RagSettings, create_llm
         settings = RagSettings.from_env()
         embeddings, llm = LocalEmbeddings(), create_llm(settings)
+    prompt_version = get_prompts(args.prompt_version or (settings.prompt_version if settings else None))["version"]
 
     repository = OfficialRepository(url)
     repository.initialize()
@@ -378,7 +491,8 @@ def main():
     rows = {"hybrid": [], "keyword_only": [], "vector_only": []}
     latencies, absent_failures, skipped = [], [], []
     for case in cases:
-        expected = case.get("expected_articles")
+        targets = case_targets(case)
+        expected = targets["expected"] or None
         if args.mode == "standin" and case.get("history"):
             skipped.append({"id": case["id"], "reason": "후속 질문은 질문 재작성에 LLM이 필요함"})
             continue
@@ -388,22 +502,26 @@ def main():
         started = time.perf_counter()
         hits = retriever.search(case["question"], k=max(KS))
         latencies.append(time.perf_counter() - started)
-        ids = [h["article_id"] for h in hits]
-        if case.get("expect_absent_articles") and set(ids) & set(case["expect_absent_articles"]):
+        ids = [hit_key(targets, h["regulation_id"], h["article_id"]) for h in hits]
+        if targets["absent"] and set(ids) & set(targets["absent"]):
             absent_failures.append(case["id"])
         if expected:
+            # 정답 조항 근거의 공식 URL이 평가 말뭉치의 그 개정 URL과 정확히 같은지 본다(#11).
+            official = {str(r.get("regulation_id")): r.get("official_url") for r in regulations}
             wrong_url = [h["official_url"] for h in hits
-                         if h["article_id"] in expected and not h["official_url"].startswith("http")]
+                         if hit_key(targets, h["regulation_id"], h["article_id"]) in expected
+                         and h["official_url"] != official.get(str(h["regulation_id"]), h["official_url"])]
             rows["hybrid"].append({"id": case["id"], "type": case["type"], "split": case.get("split"),
-                                   "rank": case_rank(ids, expected, case.get("required_articles")), "top": ids[:3],
+                                   "rank": case_rank(ids, expected, targets["required"]), "top": ids[:3],
                                    "revision": next((h["revision_id"] for h in hits
-                                                     if h["article_id"] in expected), None),
+                                                     if hit_key(targets, h["regulation_id"], h["article_id"])
+                                                     in expected), None),
                                    "url_ok": not wrong_url})
             keyword = repository.keyword_candidates(query_terms(case["question"]), limit=max(KS))
             vector = repository.vector_candidates(embeddings.embed_query(case["question"]), limit=max(KS))
-            required = case.get("required_articles")
-            rows["keyword_only"].append({"rank": case_rank([h["article_id"] for h in keyword], expected, required)})
-            rows["vector_only"].append({"rank": case_rank([h["article_id"] for h in vector], expected, required)})
+            required = targets["required"]
+            rows["keyword_only"].append({"rank": case_rank([hit_key(targets, h["regulation_id"], h["article_id"]) for h in keyword], expected, required)})
+            rows["vector_only"].append({"rank": case_rank([hit_key(targets, h["regulation_id"], h["article_id"]) for h in vector], expected, required)})
 
     regressions = run_regressions(repository, embeddings, retriever, regulations)
     stage_errors = []
@@ -414,17 +532,22 @@ def main():
             not_measured["conflict_quality"] = "--skip-conflicts: 충돌 지적 정확도는 측정하지 않고 후보 재현율만 기록"
     except Exception as exc:  # 예상하지 못한 오류도 이미 계산한 검색 결과 저장을 막지 않는다(#58).
         stage_errors.append({"stage": "conflicts", "error": type(exc).__name__})
-        conflicts = {"cases": 0, "candidate_recall_mean": None, "errors": 1, "per_case": []}
+        conflicts = {"cases": 0, "candidate_recall_mean": None, "errors": 1, "quality": None, "per_case": []}
+        not_measured["conflict_quality"] = f"충돌 분석 평가 단계가 예상하지 못한 오류로 중단됨: {type(exc).__name__}"
 
     answers = None
     if llm is None:
         not_measured["answer_quality"] = "실제 LLM이 없는 standin 모드: 인용 일치·무근거 답변·거절은 측정하지 않음"
         not_measured["conflict_quality"] = "실제 LLM이 없는 standin 모드: 충돌 지적 정확도는 측정하지 않고 후보 재현율만 기록"
     else:
-        from hsrule.answering import CitedAnswerer
+        from hsrule.adapter import RegulationAdapter
         try:
-            answers = evaluate_answers(cases, CitedAnswerer(llm, retriever, k=settings.retrieval_k), regulations,
-                                       pause=args.pause)
+            adapter = RegulationAdapter(llm, retriever, k=settings.retrieval_k, prompt_version=prompt_version)
+            answers = evaluate_answers(cases, adapter, regulations, pause=args.pause,
+                                       judge=llm if args.judge else None,
+                                       fetch_chunks=lambda ids: chunk_contents(repository, ids))
+            if not args.judge:
+                not_measured["faithfulness"] = "--judge 없이 실행: 주장 단위 의미 충실도는 측정하지 않음(수치·조항 검사만)"
         except Exception as exc:
             stage_errors.append({"stage": "answers", "error": type(exc).__name__})
             not_measured["answer_quality"] = f"답변 평가 중 예상하지 못한 오류로 중단됨: {type(exc).__name__}"
@@ -442,10 +565,13 @@ def main():
             "eval_split": args.split,
             "embedding_model": embeddings.model_name, "chunk_params": {"max_tokens": 128, "overlap_tokens": 16},
             "tokenizer": type(embeddings.tokenizer).__name__ if args.mode == "standin" else embeddings.model_name,
+            "embedding_version": embedding_version(embeddings),
             "llm_provider": settings.provider if settings else None,
             "llm_model": settings.model if settings else None,
+            "prompt_version": prompt_version,
             "prompt_sha256": hashlib.sha256(Path(ROOT / "hsrule/chains.py").read_bytes() +
-                                            Path(ROOT / "hsrule/answering.py").read_bytes()).hexdigest()},
+                                            Path(ROOT / "hsrule/answering.py").read_bytes() +
+                                            Path(ROOT / "hsrule/prompts.py").read_bytes()).hexdigest()},
         "retrieval": {"hybrid": retrieval_metrics(rows["hybrid"]), "keyword_only": retrieval_metrics(rows["keyword_only"]),
                       "vector_only": retrieval_metrics(rows["vector_only"]),
                       "by_split": split_summaries(rows["hybrid"], retrieval_metrics),
@@ -471,8 +597,10 @@ def main():
     if answers:
         summary = answers["summary"]
         print(json.dumps({"answers": {key: summary[key] for key in (
-            "cases", "completed", "errors", "error_reasons", "citation_match_rate", "correct_refusal_rate",
-            "unsupported_answer_rate", "latency_seconds", "usage", "clarification", "grounding")}},
+            "cases", "completed", "errors", "error_reasons", "citation_match_rate", "regulation_match_rate",
+            "revision_match_rate", "url_match_rate", "correct_refusal_rate",
+            "unsupported_answer_rate", "latency_seconds", "usage", "clarification", "grounding",
+            "language_consistency_rate", "faithfulness")}, "prompt_version": prompt_version},
             ensure_ascii=False))
     print("저장:", path)
 

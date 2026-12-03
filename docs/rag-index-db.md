@@ -5,7 +5,7 @@
 | 대상 | 규칙 |
 |---|---|
 | 벡터 차원 | `vector(384)` 고정. `vector_literal`이 384차원·유한값·영벡터 아님을 저장 전에 거부한다. |
-| 모델·토크나이저 버전 | 색인 전체가 한 설정만 쓴다. `hs_reg_index_meta`에 `embedding_model`·`embedding_dim`·`chunk_params`를 한 행으로 두고, 다른 설정으로 저장하면 `IndexConsistencyError`다. 바꾸려면 `--rebuild`로 전체를 다시 만든다. |
+| 모델·토크나이저 버전 | 색인 전체가 한 설정만 쓴다. `hs_reg_index_meta`에 `embedding_model`·`embedding_dim`·`chunk_params`·`embedding_version`을 한 행으로 두고, 다른 설정으로 저장하면 `IndexConsistencyError`다. 바꾸려면 `--rebuild`로 전체를 다시 만든다. `embedding_version`(0006, #24)은 `{model, revision, tokenizer_sha256, dim}`이다. `revision`은 `EMBEDDING_MODEL_REVISION`(Hugging Face 커밋·태그)으로 고정한 값이고, 고정하지 않으면 null이며 그때는 토크나이저 어휘 해시로 같은 이름의 다른 토크나이저를 구분한다. 개정 행에도 같은 값을 남기고, 중복 색인 판정(`unchanged`)도 이 값까지 비교한다(#25). 0006 이전 색인(값 없음)은 다음 저장 때 채운다. |
 | 청크 ID | `<revision_id>:<ordinal>`. `(revision_id, ordinal)`에 UNIQUE, `ordinal >= 0`, `source_end > source_start`. |
 | 원문 FK | `hs_reg_chunks.revision_id → hs_reg_revisions.revision_id ON DELETE CASCADE`. 개정을 지우면 청크가 함께 지워진다. |
 | 개정 혼합 | `hs_reg_revisions_one_current`(부분 UNIQUE)로 규정마다 현재 개정은 최대 하나다. |
@@ -20,6 +20,31 @@
 - `ORDER BY`에는 거리 식만 둔다. `, c.id` 같은 2차 정렬 키를 붙이면 인덱스가 정렬을 제공하지 못한다. 동순위 결정은 결합 단계(`fuse`)에서 한다.
 - 권한·개정·삭제 조건은 인덱스 스캔 단계의 조건이므로 LIMIT 이전에 적용된다. `tests/test_official_repository.py`의 `test_scope_filter_is_applied_before_the_limit`가 비공개·구개정·삭제 청크가 질의와 가장 가까워도 결과에 들어오지 않음을 확인하고, `test_vector_order_by_uses_the_partial_hnsw_index`가 `EXPLAIN`으로 인덱스 선택을 확인한다.
 - HNSW는 후필터 방식이므로 걸러지는 행이 많으면 결과 수가 `LIMIT`보다 적을 수 있다. 검색 시 `hnsw.ef_search = 200`을 세션에 설정한다.
+
+## 조 교차 참조의 대상 (#57)
+
+청크의 `refs`에는 **현재 규정 안에서 근거로 덧붙일 조**만 남고(검색의 참조 확장이 쓴다), 그 밖의 참조는 `ref_targets`(0007)에 대상과 함께 남는다. `ref_targets`로는 근거를 확장하지 않는다.
+
+| 대상(`target`) | 예 | 처리 |
+|---|---|---|
+| `self` | `제5조에 따른다`, `이 규정 제3조`, `본 학칙 제8조`, 현재 규정 이름(띄어 써도) | `refs`에 넣고 같은 개정에서 확장 |
+| `internal` | 시행세칙의 `학칙 제37조`, `「학사운영규정」 제5조`, `장학 규정 제4조` | `ref_targets`. 스냅샷 제목·옛 이름 목록(`title_catalog`)으로 찾은 `regulation_id`를 남긴다(이름이 겹치거나 못 찾으면 null) |
+| `external` | `「고등교육법 시행령」 제2조`, `같은 법 제11조`(앞에서 말한 법률 이름으로 채움) | `ref_targets`. 법률 이름만 남긴다(사이트 원문에 참조 링크가 없다) |
+| `addendum` | `부칙 제2조`, `부칙(2016.2.3공포) 제1조` | `ref_targets`. 어느 부칙인지 본문만으로 정해지지 않아 확장하지 않는다 |
+| `unresolved` | `규정 제9조`처럼 어느 규정인지 모름 | `ref_targets`. 확장하지 않는다 |
+
+`학칙 제37조제2항 및 제38조`처럼 이어지는 참조는 앞 대상을 따른다. 자기 조항과 부칙 자기 머리글(`부칙#1제1조`의 `제1조`)은 참조가 아니다. 대상 ID는 색인 시점의 스냅샷 목록 기준이며, 본문이 같으면 다시 계산하지 않는다(규정 이름이 바뀌면 `--rebuild` 또는 강제 재색인). 공식 사이트 원문 HTML에는 조 참조 링크가 없어(조문 연혁·인쇄·첨부 링크만 있음) 원천 링크는 대상 이름과 규정 ID로 대신한다. 실제 fixture 회귀: 연계전공 시행세칙의 `학칙 제37조`(→ 학칙 ID), 정관 제124조의 `「부패방지 및 국민권익위원회의 설치와 운영에 관한 법률」 제2조·제8조`(외부).
+
+## 색인 실행 기록 (#56)
+
+`hs_reg_index_runs`의 `status`(0006)는 `running`(마감 기록 없음: 실행 중이거나 강제 종료) · `succeeded`(끝까지, 실패 없음) · `partial`(끝까지, 일부 규정 실패) · `aborted`(사전검증·정리·누락 삭제·중단) 중 하나다. `completed`는 끝까지 갔는지, `ok`는 이전과 같이 끝까지 갔고 실패가 없는지다. 임베딩 사전검증도 실행 기록 안에서 하므로 사전검증이 실패하면 `aborted`(`report.aborted.stage = "preflight"`)가 남고, `last_run()`이 직전 성공을 보여 주지 않는다. 직전 성공은 `last_successful_run()`으로 따로 본다.
+
+```sh
+python -m hsrule.official_indexer --status     # 마지막 실행 상태·실패 규정·남은 개정·사전검증 결과·모델 버전. 다시 실행할 것이 있으면 종료 코드 1
+python -m hsrule.official_indexer latest.json  # 같은 스냅샷으로 다시 실행하면 바뀐 규정만 다시 색인하며 이어진다
+```
+
+`pending_revisions`는 그 실행의 스냅샷 개정 중 아직 현재 개정으로 색인되지 않은 것(실패·중단으로 남은 것, 폐지 제외)이다. 사전검증 결과(`preflight`: 모델·리비전·토크나이저 해시·최대 입력 토큰·차원·미지 토큰 비율·한국어 유사/무관 코사인)는 실행 보고에 남으므로, 실제 모델로 한 번 색인하면 `--status`로 실제 수치를 확인할 수 있다.
 
 ## migration
 
