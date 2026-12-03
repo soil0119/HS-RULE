@@ -53,17 +53,19 @@ class RegulationAdapter:
 def create_regulation_adapter(repository, embeddings=None, settings=None, llm=None) -> RegulationAdapter:
     """설정(LLM_PROVIDER·GEMINI_MODEL·GROQ_MODEL 등)과 저장소로 어댑터를 만든다. 테스트에서는 llm·embeddings를 주입한다."""
     from hsrule.embeddings import LocalEmbeddings
-    from hsrule.official_retrieval import HybridRetriever
+    from hsrule.official_retrieval import HybridRetriever, MIN_COSINE
     from hsrule.rag_config import RagSettings, create_llm
 
     settings = settings or RagSettings.from_env()
     embeddings = embeddings or LocalEmbeddings()
-    return RegulationAdapter(llm or create_llm(settings), HybridRetriever(repository, embeddings, k=settings.retrieval_k),
+    retriever = HybridRetriever(repository, embeddings, k=settings.retrieval_k,
+                                min_cosine=getattr(settings, "min_cosine", MIN_COSINE))
+    return RegulationAdapter(llm or create_llm(settings), retriever,
                              k=settings.retrieval_k, history_limit=settings.history_limit,
                              prompt_version=getattr(settings, "prompt_version", None))
 
 
-def create_backend_from_env(database_url: str | None = None, env=None) -> RegulationAdapter:
+def create_backend_from_env(database_url: str | None = None, env=None, *, settings=None) -> RegulationAdapter:
     """웹 앱(create_app)에 넣을 RAG 백엔드를 환경 설정으로 만든다(#27, 앱 주입은 #20).
 
     LLM_PROVIDER·GROQ_*/GEMINI_*·RAG_RETRIEVAL_K·RAG_PROMPT_VERSION과 DATABASE_URL을 읽는다. 설정이 빠지면
@@ -77,7 +79,7 @@ def create_backend_from_env(database_url: str | None = None, env=None) -> Regula
     from hsrule.rag_config import RagConfigError, RagSettings
 
     values = os.environ if env is None else env
-    settings = RagSettings.from_env(values)
+    settings = settings or RagSettings.from_env(values)
     url = (database_url or values.get("DATABASE_URL", "")).strip()
     if not url:
         raise RagConfigError("DATABASE_URL이 설정되지 않았습니다.")

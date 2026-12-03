@@ -19,7 +19,7 @@ uvicorn server:app --host 127.0.0.1 --port 8000 --no-proxy-headers
 | `PUBLIC_ORIGIN` | 기본값 `https://hs.officeworkkt.com`. 허용 Host는 지정된 출처의 호스트, `localhost`, `127.0.0.1`입니다. CORS는 이 출처와 루프백 개발 출처를 허용합니다. |
 | `LLM_PROVIDER`, `GROQ_API_KEY`·`GROQ_MODEL` 또는 `GEMINI_API_KEY`·`GEMINI_MODEL`, 선택 `RAG_RETRIEVAL_K`·`RAG_PROMPT_VERSION` | RAG 어댑터 설정(`hsrule/rag_config.py`). 기본 실행에서 `DATABASE_URL`과 함께 있고 RAG 패키지(`requirements.txt`)가 설치돼 있으면 실제 어댑터를 연결합니다. 없으면 앱은 그대로 시작하고 `/query`·`/conflict/`는 503 `rag_not_connected`입니다. 원인은 서버 로그에 경고로 남고 키 값은 남지 않습니다. |
 
-`create_app(settings=None, document_store=None, rag_backend=None, official_source=None)`는 설정을 읽고 의존성을 보관합니다. `DATABASE_URL`이 있으면 공식 규정 원천 DB 조회(`hsrule_web.official.OfficialSource`)도 같은 DB로 만듭니다. `settings` 없이 부르는 기본 실행(`server:app`, `uvicorn server:create_app --factory`)은 `rag_backend`를 넘기지 않았으면 `hsrule.adapter.create_backend_from_env`로 실제 `RegulationAdapter`를 만듭니다. 색인 DB 연결에는 원천 DB 조회와 같은 시간 제한(연결 3초, 잠금 대기 2초, 쿼리 5초)을 붙입니다. 임베딩 모델은 첫 질문 때 불러옵니다. `settings`를 넘기면(테스트) 어댑터를 자동으로 만들지 않고 넘긴 `rag_backend`만 씁니다. 초기화·연결 확인은 API 호출 또는 초기화 명령에서 수행합니다. 테스트에서 `Settings(allowed_hosts=("testserver",))`로 명시적 Host를 허용할 수 있습니다.
+`create_app(settings=None, document_store=None, rag_backend=None, official_source=None)`는 설정을 읽고 의존성을 보관합니다. `DATABASE_URL`이 있으면 공식 규정 원천 DB 조회(`hsrule_web.official.OfficialSource`)도 같은 DB로 만듭니다. `settings` 없이 부르는 기본 실행(`server:app`, `uvicorn server:create_app --factory`)은 `rag_backend`를 넘기지 않았으면 `server.rag_backend_from_env`에서 환경 설정과 저장된 관리자 설정을 읽고 실제 `RegulationAdapter`를 만듭니다. 색인 DB 연결에는 원천 DB 조회와 같은 시간 제한(연결 3초, 잠금 대기 2초, 쿼리 5초)을 붙입니다. 임베딩 모델은 첫 질문 때 불러옵니다. `settings`를 넘기면(테스트) 어댑터를 자동으로 만들지 않고 넘긴 `rag_backend`만 씁니다. 마이그레이션은 초기화 명령으로 적용합니다. 관리자 RAG 설정의 첫 조회는 기본 실행 시점에 수행합니다. 테스트에서 `Settings(allowed_hosts=("testserver",))`로 명시적 Host를 허용할 수 있습니다.
 
 `GET /`, `GET /login-page`, `GET /upload`, `GET /HSU_logo.png`는 의존성 없이 서빙합니다. `GET /health/live`는 `{"ok":true}`를 반환합니다. `GET /health`는 관리자 설정, 문서 저장소 스키마·디렉터리, 주입된 RAG 어댑터가 모두 준비됐을 때 200입니다. 원천 DB가 설정돼 있으면 원천 DB를 읽을 수 있고 RAG 색인(`hs_reg_*`)에 현재 개정 청크가 있어야 합니다(색인 전·읽기 권한 없음·잠금 2초 초과는 준비 안 됨). 모델은 호출하지 않으므로 키·한도 문제는 질의 오류 코드로 드러납니다. 준비되지 않았으면 503 `not_ready`입니다.
 
@@ -27,9 +27,33 @@ uvicorn server:app --host 127.0.0.1 --port 8000 --no-proxy-headers
 
 `POST /login`에 `{"username":"...","password":"..."}`를 보냅니다. 성공 응답은 `{"success":true,"token":"..."}`입니다. 관리자 경로에서는 `Authorization: Bearer <token>`을 보냅니다. HS256 토큰의 발급자는 `hsrule-web`, 대상은 `hsrule-admin`, 주체는 설정한 관리자 ID입니다. 만료는 발급 12시간 후입니다.
 
-로그인 시도는 1분에 연결 피어당 5회, 워커 전체 120회로 제한합니다. POST·DELETE 및 문서 조회·준비 상태 요청은 응답 전송 완료까지 워커당 동시에 8개를 처리합니다. 제한 응답은 429와 `Retry-After`를 포함합니다. 이 한도는 워커별 메모리에 있습니다. 위 실행 명령은 프록시 헤더 해석을 꺼 연결 피어를 기준으로 삼으므로 프록시를 통하면 피어 한도를 다른 사용자와 공유할 수 있습니다.
+로그인 시도는 1분에 연결 피어당 5회, 워커 전체 120회로 제한합니다. POST·PUT·DELETE 및 문서 조회·관리자 설정 조회·준비 상태 요청은 응답 전송 완료까지 워커당 동시에 8개를 처리합니다. 제한 응답은 429와 `Retry-After`를 포함합니다. 이 한도는 워커별 메모리에 있습니다. 위 실행 명령은 프록시 헤더 해석을 꺼 연결 피어를 기준으로 삼으므로 프록시를 통하면 피어 한도를 다른 사용자와 공유할 수 있습니다.
 
 API 오류 응답에는 문자열 `detail`, 안정적인 `code`, `request_id`가 있습니다. `X-Request-ID` 응답 헤더에도 같은 ID가 전달됩니다. 대표 코드는 `invalid_input`(422), `authentication_required`·`invalid_token`(401), `document_not_found`(404), `duplicate_document`(409), `request_too_large`·`file_too_large`(413), `rag_not_connected`(503), `rag_invalid_response`·`rag_backend_error`(502), `rag_timeout`(504), `rag_rate_limited`(503, `Retry-After: 30`)입니다. RAG 오류는 어댑터 예외의 원인(`RagError.reason`)으로 나눕니다. 제한 시간 초과는 `rag_timeout`, 모델 호출 한도는 `rag_rate_limited`, 모델 출력 형식 오류·권한 범위 위반은 `rag_invalid_response`, 그 밖의 검색·모델·DB 실패는 `rag_backend_error`입니다. 근거를 찾지 못한 질문은 오류가 아니라 200 `found=false`이며 모델을 부르지 않습니다. 예외 문구는 응답과 로그에 넣지 않고 로그에는 예외 종류와 원인만 남깁니다. 클라이언트는 `code`로 메시지를 번역하거나 화면 상태를 바꿀 수 있습니다.
+
+## 관리자 RAG 설정 (#75)
+
+`GET /admin/rag-settings`와 `PUT /admin/rag-settings`는 관리자 Bearer 토큰을 요구합니다. 두 응답의 형식은 같습니다. 아래는 첫 저장 직후의 예입니다.
+
+```json
+{
+  "revision": 1,
+  "effective_revision": 0,
+  "effective": {"retrieval_k": 6, "min_cosine": 0.25, "temperature": 0.0},
+  "saved": {"retrieval_k": 8, "min_cosine": 0.42, "temperature": 0.3},
+  "pending": true,
+  "capabilities": {"temperature": true},
+  "updated_at": "2026-12-04T00:00:00Z",
+  "updated_by": "admin"
+}
+```
+
+- `revision`은 최신 저장 버전입니다. 저장 이력이 없으면 `revision: 0`, `saved: null`, `updated_at: null`, `updated_by: null`을 반환합니다.
+- `effective_revision`과 `effective`는 응답하는 프로세스가 시작할 때 실제로 연결한 설정입니다. `pending`은 저장 버전과 적용 버전이 다를 때 `true`입니다. 모든 워커의 적용값을 맞추려면 다음 배포 또는 재시작 때 모든 워커를 갱신합니다.
+- 저장은 `{"revision": 0, "retrieval_k": 8, "min_cosine": 0.42, "temperature": 0.3}` 형식으로 요청합니다. 조회한 `revision`을 보내야 하며, 다른 요청이 먼저 저장하면 `409 rag_settings_conflict`를 반환합니다. 최신 값을 다시 조회한 뒤 변경을 검토합니다.
+- `retrieval_k`는 질의 근거 수 1–12의 정수입니다. `min_cosine`은 벡터 검색만으로 찾은 후보에 적용하는 0–1의 임계값입니다. `capabilities.temperature`가 참이면 `temperature`에 0–1을 보낼 수 있습니다. 값이 생략되거나 `null`이면 기본 온도를 사용합니다. 온도를 직접 넘기지 않는 모델(예를 들어 Gemini 3 계열)은 `temperature: null`로 표시하며 숫자 저장을 거부합니다. 제공자나 모델이 바뀌면 새 연결의 기능 범위에 맞춰 다시 적용합니다.
+- 마이그레이션이나 DB 권한이 준비되지 않으면 설정 경로는 `503 rag_settings_unavailable`을 반환합니다. 현재 앱에 어댑터가 연결되지 않았으면 `503 rag_not_connected`입니다. 시작 시 DB 설정을 읽지 못하면 앱은 환경 설정을 사용하며, 읽지 못한 버전을 적용한 것으로 표시하지 않습니다.
+- PostgreSQL은 버전별 변경값과 저장 시각, 관리자 역할을 기록합니다. 응답에는 실제 관리자 계정명이나 제공자 키가 포함되지 않습니다. 이전 값으로 되돌릴 때는 현재 버전에서 이전 값으로 새 변경을 저장합니다.
 
 ## 문서 보관과 원본 열기
 
