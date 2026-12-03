@@ -204,30 +204,60 @@ async function checkFooterNavigation() {
   ok(admin.$('[data-admin-entry]').href==='upload.html','signed-in administrator entry leads to the existing protected tools');
   ok(admin.$('[data-admin-entry]').textContent.trim()==='관리자 도구','administrator entry identifies the tools clearly');
 }
+const ragSettings = (revision = 0, pending = false, temperature = true) => ({
+  revision, effective_revision: pending ? 0 : revision,
+  effective: { retrieval_k: pending ? 6 : 7, min_cosine: 0.27, temperature: temperature ? 0.35 : null },
+  saved: revision ? { retrieval_k: 8, min_cosine: 0.25, temperature: temperature ? 0.4 : null } : null,
+  pending, capabilities: { temperature }, updated_at: revision ? '2026-12-04T01:00:00+00:00' : null, updated_by: revision ? 'admin' : null
+});
 async function checkRagSettings() {
-  const locked=environment('upload.html');locked.boot();
-  ok(locked.$('#rag-settings').hidden&&locked.$('#rag-settings-controls').disabled&&locked.$('#save-rag-settings').disabled&&locked.fetchCalls.length===0,'RAG settings stay hidden and locked without an administrator session');
-  const view=environment('upload.html',390,{hsu_token:'test-only-session'});let verifySession;
-  view.responses.push(()=>new Promise(resolve=>verifySession=resolve));view.boot();await flush();
-  ok(view.$('#rag-settings').hidden&&view.$('#rag-settings-controls').disabled&&view.$('#save-rag-settings').disabled,'a stored token does not reveal RAG settings before server verification');
-  verifySession(json({rules:[]}));await flush();
-  ok(!view.$('#rag-settings').hidden&&!view.$('#rag-settings-controls').disabled&&view.$('#save-rag-settings').disabled,'verified administrators can adjust RAG settings while saving remains disabled');
-  ok(view.$('#rag-settings-status').textContent.includes('저장 API 연동 대기'),'RAG settings explain that the save API is not connected');
-  const controls=[['rag-retrieval-k','6','9'],['rag-min-cosine','0.25','0.50'],['rag-temperature','0.0','0.8']];
-  for(const [id,initial,changed] of controls) {
-    ok(view.$('#'+id).value===initial&&view.$('#'+id+'-value').textContent===initial&&view.$('#'+id+'-modified').hidden,'RAG default value and unchanged indicator: '+id);
-    view.$('#'+id).value=changed;await view.$('#'+id).emit('input');
-    ok(view.$('#'+id+'-value').textContent===changed&&!view.$('#'+id+'-modified').hidden&&view.$('#save-rag-settings').disabled,'RAG input updates its displayed value and modified indicator: '+id);
-  }
-  for(const [value,event,want] of [['-1','change','0.0'],['3','blur','2.0'],['0.26','change','0.3']]) {
-    view.$('#rag-temperature').value=value;await view.$('#rag-temperature').emit(event);
-    ok(view.$('#rag-temperature').value===want&&view.$('#rag-temperature-value').textContent===want&&view.$('#rag-temperature-modified').hidden===(want==='0.0')&&view.$('#save-rag-settings').disabled,'temperature normalizes its bounds and precision on '+event+': '+value);
-  }
-  await view.$('#reset-rag-settings').click();
-  for(const [id,initial] of controls)ok(view.$('#'+id).value===initial&&view.$('#'+id+'-value').textContent===initial&&view.$('#'+id+'-modified').hidden,'reset restores the RAG default and clears its modified indicator: '+id);
-  ok(view.$('#save-rag-settings').disabled&&view.fetchCalls.length===1&&view.fetchCalls[0].path==='/uploaded-rules','adjusting and resetting RAG settings never sends settings API requests');
-  view.responses.push(json({code:'session_expired'},401));await view.$('#refresh-uploaded').click();
-  ok(!view.memory.has('hsu_token')&&view.$('#rag-settings').hidden&&view.$('#rag-settings-controls').disabled&&view.$('#save-rag-settings').disabled,'session expiry hides and locks RAG settings again');
+  const locked = environment('upload.html'); locked.context.location.hash = '#rag-settings'; locked.boot();
+  ok(locked.$('#rag-settings').hidden && locked.$('#rag-settings-controls').disabled && locked.fetchCalls.length === 0, 'settings and its API remain locked without a verified session');
+  const view = environment('upload.html', 390, { hsu_token: 'test-only-session' });
+  view.responses.push(json({ rules: [] })); view.boot(); await flush();
+  ok(view.$('#admin-nav').hidden === false && view.$('#rag-settings').hidden && view.fetchCalls.length === 1, 'verified document tools do not fetch settings before this section is opened');
+  view.context.location.hash = '#rag-settings'; view.responses.push(json(ragSettings()));
+  await view.windowEvent('hashchange'); await flush();
+  const save = view.$('#save-rag-settings'), status = view.$('#rag-settings-status'), temperature = view.$('#rag-temperature'), k = view.$('#rag-retrieval-k');
+  ok(!view.$('#rag-settings').hidden && save.disabled && k.value === '7' && view.$('#rag-min-cosine').value === '0.27', 'server effective settings populate the form without rounding');
+  ok(view.fetchCalls.at(-1).path === '/admin/rag-settings' && view.fetchCalls.at(-1).headers.Authorization === 'Bearer test-only-session', 'settings read is protected');
+  temperature.value = '1.1'; await temperature.emit('input');
+  ok(save.disabled && status.textContent.includes('0과 1 사이'), 'invalid temperatures are flagged and kept in the draft');
+  temperature.value = '0.4'; await temperature.emit('input'); k.value = '8'; await k.emit('input');
+  ok(!save.disabled && !view.$('#rag-temperature-modified').hidden, 'a valid changed draft may be saved');
+  view.responses.push(json({ code: 'rag_settings_conflict' }, 409)); await save.click();
+  ok(save.disabled && status.textContent.includes('다른 곳에서 변경') && k.value === '8' && temperature.value === '0.4', 'stale writes preserve the draft and require a new revision');
+  view.responses.push(json(ragSettings(2, true))); await view.$('#refresh-rag-settings').click();
+  ok(k.value === '8' && temperature.value === '0.4' && !save.disabled, 'reloading a newer version keeps the draft for explicit retry');
+  view.responses.push(json(ragSettings(3, true))); await save.click();
+  const write = view.fetchCalls.at(-1);
+  assert.deepEqual(JSON.parse(write.body), { revision: 2, retrieval_k: 8, min_cosine: 0.27, temperature: 0.4 }); checks++;
+  ok(write.method === 'PUT' && write.path === '/admin/rag-settings' && write.headers.Authorization === 'Bearer test-only-session', 'save submits the current server revision and authenticated draft');
+  ok(status.textContent.includes('재시작 후 적용') && view.$('#rag-effective').textContent.includes('6') && view.$('#rag-saved').textContent.includes('8'), 'saved pending values are separate from values currently in effect');
+  await view.$('[data-od-id="menu-language-switch"]').click();
+  ok(status.textContent.includes('restart') && view.$('#rag-settings-versions').textContent.includes('In effect'), 'server settings statuses translate in mobile settings');
+  const providerChanged = ragSettings(3, false, false); providerChanged.saved.temperature = 0.4;
+  view.responses.push(json(providerChanged)); await view.$('#refresh-rag-settings').click();
+  ok(temperature.disabled && save.disabled && view.$('#rag-effective').textContent.includes('Unavailable for this provider') &&
+    view.$('#rag-saved').textContent.includes('0.4'), 'provider capability disables temperature while preserving the recorded saved value');
+  view.responses.push(json({ code: 'session_expired' }, 401)); await view.$('#refresh-rag-settings').click();
+  ok(!view.memory.has('hsu_token') && view.$('#rag-settings').hidden && view.$('#admin-nav').hidden && save.disabled, 'settings expiry clears protected navigation and editing');
+}
+async function checkAdminOverview() {
+  const view = environment('upload.html', 390, { hsu_token: 'test-only-session', hsu_language: 'en' });
+  view.responses.push(json({ rules: [] })); view.boot(); await flush();
+  view.context.location.hash = '#admin-overview';
+  view.responses.push(json(fixture('official_rules')), json({ code: 'not_ready' }, 503));
+  await view.windowEvent('hashchange'); await flush();
+  const panel = view.$('#admin-overview');
+  ok(!panel.hidden && panel.textContent.includes('Official collection is incomplete') && panel.textContent.includes('285') && panel.textContent.includes('Not ready'), 'collection and service readiness are shown separately');
+  ok(view.fetchCalls.slice(-2).every(call => !call.headers.Authorization), 'overview uses only public health and rules endpoints');
+  ok(view.$('[data-admin-section="admin-overview"]').getAttribute('aria-current') === 'location', 'administration navigation identifies the current section');
+  view.responses.push(json({ chapters: [], official: { available: false } }), json({ ok: true }));
+  await view.$('#refresh-overview').click();
+  ok(panel.textContent.includes('official regulations list is unavailable') && panel.textContent.includes('Ready'), 'refresh distinguishes unavailable official source with ready service');
+  await view.$('[data-od-id="menu-language-switch"]').click();
+  ok(panel.textContent.includes('공식 규정 목록을 불러올 수 없습니다') && panel.textContent.includes('준비됨'), 'existing overview statuses translate live');
 }
 (async()=>{
   if(process.argv.includes('--official-only')){await checkOfficialSources();console.log(`Official sources: ${checks} assertions passed.`);return;}
@@ -238,7 +268,7 @@ async function checkRagSettings() {
   if(process.argv.includes('--animation-only')){await checkAnimatedExamples();console.log('Animated examples: PASS');return;}
   await checkLanguageSwitch();await checkAnimatedExamples();
   if(process.argv.includes('--feedback-only')){console.log('Language switch and animated examples: PASS');return;}
-  await checkRagSettings();await checkOfficialSources();await checkConflictEvidence();
+  await checkRagSettings();await checkAdminOverview();await checkOfficialSources();await checkConflictEvidence();
   const e=environment(),api=e.context.HSRuleAPI;
   e.responses.push(json(answer()));const history=Array.from({length:16},(_,i)=>({role:i%2?'assistant':'user',content:'prior '+i}));history.push({role:'system',content:'must be excluded'});await api.query('  질문  ',history,'en');let call=e.fetchCalls.at(-1),body=JSON.parse(call.body);ok(body.question==='질문'&&body.language==='en'&&body.messages.length===12,'query language and max 12 prior messages');ok(body.messages.every(m=>['user','assistant'].includes(m.role))&&!call.headers.Authorization,'history roles and public query');
   await assert.rejects(api.query('a'.repeat(2001)),err=>err.code==='question_too_long');checks++;await assert.rejects(api.query(' '),err=>err.code==='question_required');checks++;
