@@ -17,11 +17,11 @@ uvicorn server:app --host 127.0.0.1 --port 8000 --no-proxy-headers
 | `UPLOAD_DIR` | PDF 원본 디렉터리. 기본값은 저장소의 `uploads/`입니다. 여러 워커에서 같은 DB를 사용하면 같은 영속 파일 디렉터리를 사용합니다. |
 | `ADMIN_ID`, `ADMIN_PW`, `SECRET_KEY` | 관리자 ID와 비밀번호는 각각 최대 256자, 1,024자입니다. 미설정·예시 자격 증명·길이 초과 시 로그인은 503입니다. `SECRET_KEY`에는 최소 32자의 무작위 문자열을 설정합니다. |
 | `PUBLIC_ORIGIN` | 기본값 `https://hs.officeworkkt.com`. 허용 Host는 지정된 출처의 호스트, `localhost`, `127.0.0.1`입니다. CORS는 이 출처와 루프백 개발 출처를 허용합니다. |
-| `GROQ_API_KEY` | 외부 RAG 담당자가 사용하는 선택 설정입니다. 웹 서버에 필요한 설정은 위 행에 있습니다. |
+| `LLM_PROVIDER`, `GROQ_API_KEY`·`GROQ_MODEL` 또는 `GEMINI_API_KEY`·`GEMINI_MODEL`, 선택 `RAG_RETRIEVAL_K`·`RAG_PROMPT_VERSION` | RAG 어댑터 설정(`hsrule/rag_config.py`). 기본 실행에서 `DATABASE_URL`과 함께 있고 RAG 패키지(`requirements.txt`)가 설치돼 있으면 실제 어댑터를 연결합니다. 없으면 앱은 그대로 시작하고 `/query`·`/conflict/`는 503 `rag_not_connected`입니다. 원인은 서버 로그에 경고로 남고 키 값은 남지 않습니다. |
 
-`create_app(settings=None, document_store=None, rag_backend=None, official_source=None)`는 설정을 읽고 의존성을 보관합니다. `DATABASE_URL`이 있으면 공식 규정 원천 DB 조회(`hsrule_web.official.OfficialSource`)도 같은 DB로 만듭니다. 초기화·연결 확인은 API 호출 또는 초기화 명령에서 수행합니다. 테스트에서 `Settings(allowed_hosts=("testserver",))`로 명시적 Host를 허용할 수 있습니다.
+`create_app(settings=None, document_store=None, rag_backend=None, official_source=None)`는 설정을 읽고 의존성을 보관합니다. `DATABASE_URL`이 있으면 공식 규정 원천 DB 조회(`hsrule_web.official.OfficialSource`)도 같은 DB로 만듭니다. `settings` 없이 부르는 기본 실행(`server:app`, `uvicorn server:create_app --factory`)은 `rag_backend`를 넘기지 않았으면 `hsrule.adapter.create_backend_from_env`로 실제 `RegulationAdapter`를 만듭니다. 색인 DB 연결에는 원천 DB 조회와 같은 시간 제한(연결 3초, 잠금 대기 2초, 쿼리 5초)을 붙입니다. 임베딩 모델은 첫 질문 때 불러옵니다. `settings`를 넘기면(테스트) 어댑터를 자동으로 만들지 않고 넘긴 `rag_backend`만 씁니다. 초기화·연결 확인은 API 호출 또는 초기화 명령에서 수행합니다. 테스트에서 `Settings(allowed_hosts=("testserver",))`로 명시적 Host를 허용할 수 있습니다.
 
-`GET /`, `GET /login-page`, `GET /upload`, `GET /HSU_logo.png`는 의존성 없이 서빙합니다. `GET /health/live`는 `{"ok":true}`를 반환합니다. `GET /health`는 관리자 설정, 문서 저장소 스키마·디렉터리, 주입된 RAG 어댑터가 모두 준비됐을 때 200입니다. 어댑터는 주입 여부를 확인합니다. 준비되지 않았으면 503 `not_ready`입니다.
+`GET /`, `GET /login-page`, `GET /upload`, `GET /HSU_logo.png`는 의존성 없이 서빙합니다. `GET /health/live`는 `{"ok":true}`를 반환합니다. `GET /health`는 관리자 설정, 문서 저장소 스키마·디렉터리, 주입된 RAG 어댑터가 모두 준비됐을 때 200입니다. 원천 DB가 설정돼 있으면 원천 DB를 읽을 수 있고 RAG 색인(`hs_reg_*`)에 현재 개정 청크가 있어야 합니다(색인 전·읽기 권한 없음·잠금 2초 초과는 준비 안 됨). 모델은 호출하지 않으므로 키·한도 문제는 질의 오류 코드로 드러납니다. 준비되지 않았으면 503 `not_ready`입니다.
 
 ## 인증과 오류
 
@@ -29,7 +29,7 @@ uvicorn server:app --host 127.0.0.1 --port 8000 --no-proxy-headers
 
 로그인 시도는 1분에 연결 피어당 5회, 워커 전체 120회로 제한합니다. POST·DELETE 및 문서 조회·준비 상태 요청은 응답 전송 완료까지 워커당 동시에 8개를 처리합니다. 제한 응답은 429와 `Retry-After`를 포함합니다. 이 한도는 워커별 메모리에 있습니다. 위 실행 명령은 프록시 헤더 해석을 꺼 연결 피어를 기준으로 삼으므로 프록시를 통하면 피어 한도를 다른 사용자와 공유할 수 있습니다.
 
-API 오류 응답에는 문자열 `detail`, 안정적인 `code`, `request_id`가 있습니다. `X-Request-ID` 응답 헤더에도 같은 ID가 전달됩니다. 대표 코드는 `invalid_input`(422), `authentication_required`·`invalid_token`(401), `document_not_found`(404), `duplicate_document`(409), `request_too_large`·`file_too_large`(413), `rag_not_connected`(503), `rag_invalid_response`·`rag_backend_error`(502)입니다. 클라이언트는 `code`로 메시지를 번역하거나 화면 상태를 바꿀 수 있습니다.
+API 오류 응답에는 문자열 `detail`, 안정적인 `code`, `request_id`가 있습니다. `X-Request-ID` 응답 헤더에도 같은 ID가 전달됩니다. 대표 코드는 `invalid_input`(422), `authentication_required`·`invalid_token`(401), `document_not_found`(404), `duplicate_document`(409), `request_too_large`·`file_too_large`(413), `rag_not_connected`(503), `rag_invalid_response`·`rag_backend_error`(502), `rag_timeout`(504), `rag_rate_limited`(503, `Retry-After: 30`)입니다. RAG 오류는 어댑터 예외의 원인(`RagError.reason`)으로 나눕니다. 제한 시간 초과는 `rag_timeout`, 모델 호출 한도는 `rag_rate_limited`, 모델 출력 형식 오류·권한 범위 위반은 `rag_invalid_response`, 그 밖의 검색·모델·DB 실패는 `rag_backend_error`입니다. 근거를 찾지 못한 질문은 오류가 아니라 200 `found=false`이며 모델을 부르지 않습니다. 예외 문구는 응답과 로그에 넣지 않고 로그에는 예외 종류와 원인만 남깁니다. 클라이언트는 `code`로 메시지를 번역하거나 화면 상태를 바꿀 수 있습니다.
 
 ## 문서 보관과 원본 열기
 
@@ -127,7 +127,7 @@ PDF 한 파일당 최대 20 MiB·1,000페이지이며, 같은 SHA-256의 파일�
 
 ## RAG 연결 계약
 
-서비스 엔트리포인트는 설정과 저장소를 공유한 뒤 동기식 어댑터를 주입합니다. 어댑터가 응답 언어를 선택하고, 웹 API는 `language`를 검증하여 전달합니다. 공개 질의는 항상 `include_private=False`, 관리자 분석은 `True`입니다. 어댑터도 이 범위를 적용해 본문과 출처가 모두 같은 권한 범위를 사용하도록 합니다.
+서비스 엔트리포인트는 설정과 저장소를 공유한 뒤 동기식 어댑터를 주입합니다. 기본 실행은 위 `create_app` 설명처럼 환경 설정으로 실제 어댑터를 만들고, 아래 예시는 직접 주입하는 경우입니다. 어댑터가 응답 언어를 선택하고, 웹 API는 `language`를 검증하여 전달합니다. 공개 질의는 항상 `include_private=False`, 관리자 분석은 `True`입니다. 어댑터도 이 범위를 적용해 본문과 출처가 모두 같은 권한 범위를 사용하도록 합니다.
 
 ```python
 from hsrule_web.documents import DocumentStore
@@ -136,8 +136,11 @@ from server import create_app
 
 settings = Settings.from_env()
 store = DocumentStore(settings.database_url, settings.upload_dir)
-# Implement create_regulation_adapter in the separate retrieval service.
-app = create_app(settings, document_store=store, rag_backend=create_regulation_adapter(store))
+from hsrule.adapter import create_backend_from_env
+from hsrule_web.official import session_dsn
+
+app = create_app(settings, document_store=store,
+                 rag_backend=create_backend_from_env(session_dsn(settings.database_url)))
 ```
 
 `hsrule_web.contracts.RagBackend` 인터페이스는 다음 두 메서드를 사용합니다.
