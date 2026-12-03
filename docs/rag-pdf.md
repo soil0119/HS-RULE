@@ -22,7 +22,7 @@
 DATABASE_URL=… UPLOAD_DIR=… python -m hsrule.pdf_index --sync   # 모든 PDF 색인 + 지워진 문서 정리. 실패가 있으면 종료 코드 1
 ```
 
-**웹 앱 연결(#20, @neicebee).** 업로드 직후 `hsrule.pdf_index.index_document(...)`, 삭제 직후 `remove_document(repository, document_id)`를 부르거나, 위 동기화 명령을 업로드·삭제 뒤나 주기적으로 실행한다. RAG 백엔드는 `hsrule.adapter.create_backend_from_env()`로 만들어 `create_app(rag_backend=…)`에 넣는다(설정이 없으면 `RagConfigError`이며 앱은 RAG 없이 시작해 `/query`가 503).
+**웹 앱 연결(#20, @neicebee).** 업로드 직후 `hsrule.pdf_index.index_document(...)`, 삭제 직후 `remove_document(repository, document_id)`를 부르거나, 위 동기화 명령을 업로드·삭제 뒤나 주기적으로 실행한다. RAG 백엔드는 기본 실행(`server:app`·`server:create_app --factory`)이 `hsrule.adapter.create_backend_from_env()`로 만들어 주입한다(#20, 설정·패키지가 없으면 앱은 RAG 없이 시작해 `/query`가 503). 업로드·삭제 직후 색인 갱신은 아직 연결하지 않았다.
 
 ## 검증
 

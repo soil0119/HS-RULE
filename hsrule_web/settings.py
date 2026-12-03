@@ -13,6 +13,11 @@ PLACEHOLDERS = {"1234", "admin", "password", "changeme", "change-me", "secret",
                 "secret-key", "your-secret-key", "your-password"}
 
 
+def env_values() -> dict[str, str]:
+    """`.env` 위에 실제 환경변수를 덮은 설정값. 웹 설정과 RAG 설정(#20)이 같은 값을 읽는다."""
+    return {key: value for key, value in {**dotenv_values(BASE_DIR / ".env"), **environ}.items() if value is not None}
+
+
 def is_placeholder(value: str) -> bool:
     normalized = value.strip().lower()
     return (not normalized or normalized in PLACEHOLDERS
@@ -31,7 +36,7 @@ class Settings:
 
     @classmethod
     def from_env(cls) -> "Settings":
-        values = {**dotenv_values(BASE_DIR / ".env"), **environ}
+        values = env_values()
         return cls(
             database_url=values.get("DATABASE_URL") or "",
             upload_dir=Path(values.get("UPLOAD_DIR") or BASE_DIR / "uploads"),

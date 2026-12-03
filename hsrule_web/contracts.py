@@ -1,3 +1,4 @@
+import logging
 import re
 from datetime import date, datetime
 from typing import Annotated, Any, Literal, Protocol, Self
@@ -9,6 +10,8 @@ from hsrule_web.documents import DOCUMENT_ID_PATTERN, DocumentMetadata, MAX_PDF_
 from hsrule_web.errors import APIError
 from hsrule_web.official import (REGULATION_ID_PATTERN, REVISION_ID_PATTERN, article_path, official_url,
                                  revision_path)
+
+logger = logging.getLogger("hsrule.web")
 
 Locale = Literal["ko", "en"]
 MAX_SOURCE_OFFSET = 2_147_483_647  # PostgreSQL substring accepts integer character offsets.
@@ -500,11 +503,33 @@ def invalid_rag_response() -> APIError:
     return APIError(502, "rag_invalid_response", "검색 또는 분석 결과의 형식이 올바르지 않습니다.")
 
 
+RAG_RETRY_AFTER = "30"  # 초. 무료 등급 LLM 한도는 분 단위로 풀린다.
+
+
+def rag_error(error: Exception) -> APIError:
+    """어댑터 예외를 원인별 API 오류로 바꾼다(#20). 예외 문구는 응답에 넣지 않는다(원문·비밀값이 섞일 수 있음).
+
+    hsrule.answering.RagError는 code(계약 코드)와 reason(timeout·rate_limit·json·provider·scope)을 가진다.
+    웹 서버가 RAG 패키지 없이도 뜨도록 클래스를 import하지 않고 두 속성만 본다.
+    """
+    code, reason = getattr(error, "code", None), getattr(error, "reason", None)
+    if reason == "timeout":
+        return APIError(504, "rag_timeout", "검색 또는 분석이 제한 시간 안에 끝나지 않았습니다.")
+    if reason == "rate_limit":
+        return APIError(503, "rag_rate_limited", "모델 호출 한도를 넘었습니다. 잠시 뒤 다시 시도해 주세요.",
+                        {"Retry-After": RAG_RETRY_AFTER})
+    if code == "rag_invalid_response":
+        return invalid_rag_response()
+    return APIError(502, "rag_backend_error", "검색 또는 분석 서비스에 문제가 발생했습니다.")
+
+
 def call_rag(method, result_type, *args, **kwargs):
     try:
         payload = method(*args, **kwargs)
-    except Exception:
-        raise APIError(502, "rag_backend_error", "검색 또는 분석 서비스에 문제가 발생했습니다.") from None
+    except Exception as error:
+        logger.warning("RAG 호출 실패: %s (code=%s, reason=%s)", type(error).__name__,
+                       getattr(error, "code", None), getattr(error, "reason", None))
+        raise rag_error(error) from None
     try:
         return result_type.model_validate(payload)
     except ValidationError:
