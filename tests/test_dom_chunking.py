@@ -119,7 +119,12 @@ class DomUnitTests(unittest.TestCase):
         cases = {
             "overlap": lambda a: a[1].update(start=a[0]["start"] + 3),
             "heading": lambda a: a[2].update(heading="제 4 조"),
-            "missing id": lambda a: a[0].update(id=""),
+            "id type": lambda a: a[0].update(id=None),
+            "duplicate label": lambda a: a[1].update(label=a[0]["label"]),
+            "deleted as text": lambda a: a[3].update(deleted="false"),
+            "addendum label on article": lambda a: a[0].update(label="부칙(2016.2.3공포)"),
+            "article label on addendum": lambda a: a[5].update(label="제10조"),
+            "bool range": lambda a: a[0].update(start=True),
             "duplicate id": lambda a: a[1].update(id=a[0]["id"]),
             "out of range": lambda a: a[-1].update(end=10_000),
             "kind": lambda a: a[0].update(kind="table"),
