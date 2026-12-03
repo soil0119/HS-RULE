@@ -11,7 +11,7 @@ from hsrule.migrations import apply_migrations
 
 EMBEDDING_DIM = 384
 REVISION_COLUMNS = ("revision_id, regulation_id, title, official_url, text_hash, visibility, is_current, "
-                    "embedding_model, chunk_params, chunk_count, indexed_at")
+                    "embedding_model, embedding_version, chunk_params, chunk_count, indexed_at")
 
 
 def normalize_search_text(text: str) -> str:
@@ -46,7 +46,7 @@ class OfficialRepository:
 
     def index_meta(self) -> dict | None:
         with self.cursor() as cursor:
-            cursor.execute("SELECT embedding_model, embedding_dim, chunk_params FROM hs_reg_index_meta")
+            cursor.execute("SELECT embedding_model, embedding_dim, chunk_params, embedding_version FROM hs_reg_index_meta")
             return cursor.fetchone()
 
     def _enforce_meta(self, cursor, revision: dict) -> None:
@@ -55,30 +55,40 @@ class OfficialRepository:
         다른 설정으로 색인하려면 이 개정 외에 남은 개정이 없어야 한다(= 사실상 재구축).
         """
         incoming = (revision["embedding_model"], EMBEDDING_DIM, revision["chunk_params"])
-        cursor.execute("SELECT embedding_model, embedding_dim, chunk_params FROM hs_reg_index_meta FOR UPDATE")
+        version = revision.get("embedding_version")
+        select = ("SELECT embedding_model, embedding_dim, chunk_params, embedding_version "
+                  "FROM hs_reg_index_meta FOR UPDATE")
+        cursor.execute(select)
         current = cursor.fetchone()
         if current is None:
             # 메타 행이 아직 없으면 FOR UPDATE가 잠글 행이 없다(#54). 색인 전체에 하나뿐인 잠금을 잡고,
             # 기다리는 동안 다른 저장이 메타를 만들었을 수 있으므로 잠금 아래에서 다시 읽는다.
             cursor.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", ("hs_reg_index_meta",))
-            cursor.execute("SELECT embedding_model, embedding_dim, chunk_params FROM hs_reg_index_meta FOR UPDATE")
+            cursor.execute(select)
             current = cursor.fetchone()
         if current is not None:
-            if (current["embedding_model"], current["embedding_dim"], current["chunk_params"]) == incoming:
+            same = (current["embedding_model"], current["embedding_dim"], current["chunk_params"]) == incoming
+            # 모델 버전(#24): 기록된 버전이 있으면 같아야 한다. 이전 색인(NULL)은 이번 버전으로 채운다.
+            known = current["embedding_version"]
+            if same and (known is None or version is None or known == version):
+                if known is None and version is not None:
+                    cursor.execute("UPDATE hs_reg_index_meta SET embedding_version = %s, updated_at = now()",
+                                   (Json(version),))
                 return
             cursor.execute("SELECT count(*) AS others FROM hs_reg_revisions WHERE revision_id <> %s",
                            (revision["revision_id"],))
             if cursor.fetchone()["others"] > 0:
+                differs = "모델 버전(리비전·토크나이저)" if same else f"{current['embedding_model']}·{current['chunk_params']}"
                 raise IndexConsistencyError(
-                    f"색인은 {current['embedding_model']}·{current['chunk_params']} 기준입니다. "
-                    "다른 모델이나 청킹 설정으로 색인하려면 전체를 재구축하세요.")
+                    f"색인의 {differs}이(가) 이번 설정과 다릅니다. "
+                    "다른 모델·버전·청킹 설정으로 색인하려면 전체를 재구축하세요.")
         cursor.execute("""
-            INSERT INTO hs_reg_index_meta (id, embedding_model, embedding_dim, chunk_params)
-            VALUES (true, %s, %s, %s)
+            INSERT INTO hs_reg_index_meta (id, embedding_model, embedding_dim, chunk_params, embedding_version)
+            VALUES (true, %s, %s, %s, %s)
             ON CONFLICT (id) DO UPDATE SET embedding_model = EXCLUDED.embedding_model,
                 embedding_dim = EXCLUDED.embedding_dim, chunk_params = EXCLUDED.chunk_params,
-                updated_at = now()
-        """, (incoming[0], incoming[1], Json(incoming[2])))
+                embedding_version = EXCLUDED.embedding_version, updated_at = now()
+        """, (incoming[0], incoming[1], Json(incoming[2]), Json(version) if version is not None else None))
 
     def health(self) -> dict:
         with self.cursor() as cursor:
@@ -146,11 +156,13 @@ class OfficialRepository:
                                    (demoted,))
             cursor.execute(f"""
                 INSERT INTO hs_reg_revisions (revision_id, regulation_id, title, official_url, text_hash,
-                    visibility, is_current, embedding_model, chunk_params, chunk_count)
-                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING {REVISION_COLUMNS}
+                    visibility, is_current, embedding_model, embedding_version, chunk_params, chunk_count)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING {REVISION_COLUMNS}
             """, (revision["revision_id"], revision["regulation_id"], revision["title"], revision["official_url"],
                   revision["text_hash"], revision.get("visibility", "public"), make_current,
-                  revision["embedding_model"], Json(revision["chunk_params"]), len(rows)))
+                  revision["embedding_model"],
+                  Json(revision["embedding_version"]) if revision.get("embedding_version") else None,
+                  Json(revision["chunk_params"]), len(rows)))
             saved = cursor.fetchone()
             execute_values(cursor, """
                 INSERT INTO hs_reg_chunks (id, revision_id, ordinal, regulation_id, article_id, kind, chapter,
@@ -195,16 +207,47 @@ class OfficialRepository:
                            "VALUES (%s, %s) RETURNING id", (embedding_model, Json(revision_ids)))
             return cursor.fetchone()["id"]
 
-    def finish_run(self, run_id: int, report: dict, ok: bool) -> None:
+    def finish_run(self, run_id: int, report: dict, ok: bool, *, completed: bool | None = None) -> None:
+        """실행을 마감한다(#56). completed: 끝까지 갔는지. ok: 끝까지 갔고 실패한 규정이 없는지.
+
+        status는 succeeded·partial·aborted 중 하나로 남는다. completed를 주지 않으면(이전 호출) ok로 판단한다.
+        """
+        completed = ok if completed is None else completed
+        ok = bool(ok and completed)
+        status = "succeeded" if ok else "partial" if completed else "aborted"
+        version = (report.get("preflight") or {}).get("tokenizer_sha256") and {
+            key: report["preflight"].get(key) for key in ("model", "revision", "tokenizer_sha256", "dim")}
         with self.cursor() as cursor:
-            cursor.execute("UPDATE hs_reg_index_runs SET finished_at = now(), report = %s, ok = %s WHERE id = %s",
-                           (Json(report), ok, run_id))
+            cursor.execute("UPDATE hs_reg_index_runs SET finished_at = now(), report = %s, ok = %s, status = %s, "
+                           "completed = %s, embedding_version = COALESCE(%s, embedding_version) WHERE id = %s",
+                           (Json(report), ok, status, completed, Json(version) if version else None, run_id))
+
+    _RUN_COLUMNS = ("id, started_at, finished_at, embedding_model, snapshot_revisions, report, ok, "
+                    "COALESCE(status, 'running') AS status, completed, embedding_version")
 
     def last_run(self) -> dict | None:
+        """가장 최근 실행. 중단·부분 실패도 그대로 보인다(성공한 이전 실행으로 바꿔 보여 주지 않는다)."""
         with self.cursor() as cursor:
-            cursor.execute("SELECT id, started_at, finished_at, embedding_model, snapshot_revisions, report, ok "
-                           "FROM hs_reg_index_runs ORDER BY started_at DESC, id DESC LIMIT 1")
+            cursor.execute(f"SELECT {self._RUN_COLUMNS} FROM hs_reg_index_runs "
+                           "ORDER BY started_at DESC, id DESC LIMIT 1")
             return cursor.fetchone()
+
+    def last_successful_run(self) -> dict | None:
+        with self.cursor() as cursor:
+            cursor.execute(f"SELECT {self._RUN_COLUMNS} FROM hs_reg_index_runs WHERE status = 'succeeded' "
+                           "ORDER BY started_at DESC, id DESC LIMIT 1")
+            return cursor.fetchone()
+
+    def pending_revisions(self, revision_ids: list[str]) -> list[str]:
+        """실행 대상 개정 중 아직 현재 개정으로 색인되지 않은 것(다시 실행할 대상, #56)."""
+        wanted = [rid for rid in dict.fromkeys(revision_ids or []) if rid]
+        if not wanted:
+            return []
+        with self.cursor() as cursor:
+            cursor.execute("SELECT revision_id FROM hs_reg_revisions WHERE revision_id = ANY(%s) AND is_current",
+                           (wanted,))
+            done = {row["revision_id"] for row in cursor.fetchall()}
+        return [rid for rid in wanted if rid not in done]
     # ---- 검색 (#26) ----
     # 후보는 항상 (1) 현재 개정 또는 지정한 개정, (2) 권한 범위, (3) 삭제 조항 제외 조건을 거친다.
     # 조건은 모두 hs_reg_chunks의 열이므로 부분 인덱스 스캔 단계에서 적용되고 LIMIT 이후로 밀리지 않는다.

@@ -1,3 +1,4 @@
+import os
 from functools import cached_property
 
 
@@ -7,15 +8,22 @@ PREFIXES = {"intfloat/multilingual-e5-small": ("query: ", "passage: ")}
 
 
 class LocalEmbeddings:
-    def __init__(self, model_name: str = DEFAULT_MODEL):
+    """로컬 SentenceTransformer 임베딩.
+
+    revision: Hugging Face 모델 저장소의 커밋(또는 태그)을 고정한다(#24). 없으면 EMBEDDING_MODEL_REVISION
+    환경변수, 그것도 없으면 고정하지 않는다(그때는 토크나이저 해시로만 버전을 구분한다).
+    """
+
+    def __init__(self, model_name: str = DEFAULT_MODEL, revision: str | None = None):
         self.model_name = model_name
         self.query_prefix, self.passage_prefix = PREFIXES.get(model_name, ("", ""))
+        self.revision = revision or os.environ.get("EMBEDDING_MODEL_REVISION", "").strip() or None
 
     @cached_property
     def _model(self):
         from sentence_transformers import SentenceTransformer
 
-        return SentenceTransformer(self.model_name)
+        return SentenceTransformer(self.model_name, revision=self.revision)
 
     @property
     def tokenizer(self):
