@@ -141,7 +141,7 @@ class OfficialRepository:
                          chunk["source_end"], chunk["content"], chunk["embedding_text"],
                          normalize_search_text(chunk["content"]),
                          Json(chunk["references"]), chunk["deleted"], visibility, make_current,
-                         vector_literal(vector), chunk.get("source_id", "")))
+                         vector_literal(vector), chunk.get("source_id", ""), Json(chunk.get("reference_targets", []))))
         with self.cursor() as cursor:
             cursor.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", (revision["regulation_id"],))
             self._enforce_meta(cursor, revision)
@@ -167,9 +167,9 @@ class OfficialRepository:
             execute_values(cursor, """
                 INSERT INTO hs_reg_chunks (id, revision_id, ordinal, regulation_id, article_id, kind, chapter,
                     source_start, source_end, content, embedding_text, search_text, refs, deleted, visibility,
-                    searchable, embedding, source_article_id)
+                    searchable, embedding, source_article_id, ref_targets)
                 VALUES %s
-            """, rows, template="(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s::vector,%s)")
+            """, rows, template="(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s::vector,%s,%s)")
             return saved
 
     def delete_revision(self, revision_id: str) -> bool:
@@ -254,7 +254,7 @@ class OfficialRepository:
     _CANDIDATE = """
         c.id, c.revision_id, c.regulation_id, r.title, r.official_url, c.article_id, c.kind, c.chapter,
         c.content, c.source_start, c.source_end, c.refs, c.deleted, c.visibility, r.is_current,
-        c.source_article_id
+        c.source_article_id, c.ref_targets
     """
     SEARCH_TIMEOUT_MS = 5_000
     EF_SEARCH = 200

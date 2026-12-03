@@ -200,52 +200,129 @@ def dom_fingerprint(text: str, articles) -> str:
     return hashlib.sha256((text + "\0" + canonical).encode("utf-8")).hexdigest()
 
 
-def _reference_target(window: str, own_title: str) -> str:
-    """참조 바로 앞 낱말로 대상을 정한다: local(이름 없음), self(현재 규정), other(다른 규정·법률·미확정).
+BRACKETED_NAME = re.compile(r"[「『]([^」』\n]{1,60})[」』][ \t]*(?:의[ \t]*)?$")
+ADDENDUM_NAME = re.compile(r"부[ \t]*칙(?:[ \t]*[(（][^)）\n]*[)）])?[ \t]*(?:의[ \t]*)?$")
+TARGETS = ("self", "internal", "external", "addendum", "unresolved")
+SAME_LAW = "<앞의 법률>"
 
-    '이 규정'·'본 학칙'처럼 지시어가 붙으면 현재 규정이다. 법률 이름(「고등교육법」, 같은 법, 동법)은 외부다.
-    '학칙'·'정관'은 이름만으로 정해지므로 현재 규정 제목과 비교한다. '○○ 규정'처럼 앞 낱말 없이 '규정'만 보이는
-    경우는 어느 규정인지 확정할 수 없으므로 다른 대상으로 보고 로컬 조문으로 확장하지 않는다.
+
+def _compact_title(value: str) -> str:
+    return re.sub(r"[\s「」『』]", "", value or "")
+
+
+def _reference_target(window: str, own_title: str, catalog=None) -> tuple[str, str]:
+    """참조 바로 앞 낱말로 대상을 정한다(#57). 반환: (대상 종류, 이름).
+
+    - self: 이름 없음, '이 규정'·'본 학칙'처럼 지시어, 현재 규정 제목과 같은 이름
+    - internal: 학교의 다른 규정(학칙·정관·○○규정·세칙). 이름으로 대상 규정을 찾는다
+    - external: 법률·시행령·시행규칙(「고등교육법」, 같은 법, 동법)
+    - addendum: '부칙 제2조'처럼 부칙 안의 조. 어느 부칙인지 본문만으로 정해지지 않는다
+    - unresolved: '규정 제5조'처럼 어느 규정인지 확정할 수 없음
+    self만 현재 개정의 조문으로 확장한다. 나머지는 대상 이름(과 찾은 규정 ID)만 남기고 확장하지 않는다.
     """
+    if ADDENDUM_NAME.search(window):
+        return "addendum", "부칙"
+    bracketed = BRACKETED_NAME.search(window)  # 「고등교육법 시행령」처럼 낫표 안의 전체 이름을 우선한다
+    if bracketed:
+        name = re.sub(r"\s+", " ", bracketed.group(1)).strip()
+        if re.search(rf"{_LAW}$", name):
+            return "external", name
+        title = _compact_title(own_title)
+        compact = _compact_title(name)
+        return ("self", name) if title and (title == compact or title.endswith(compact)) else ("internal", name)
     match = TARGET_NAME.search(window)
     if not match:
-        return "local"
+        return "self", ""
     name, is_law = match.group("name"), bool(re.fullmatch(_LAW, match.group("suffix")))
     if match.group("demo") or ATTACHED_DEMO.match(name):
-        return "other" if is_law else "self"
+        # '같은 법'·'동법'은 앞에서 말한 법률이다. 이름은 classify_references가 앞 참조에서 채운다.
+        return ("external", SAME_LAW) if is_law else ("self", name)
     if is_law:
-        return "other"
-    title = re.sub(r"[\s「」『』]", "", own_title)
+        return "external", name
+    title = _compact_title(own_title)
+    tail = re.sub(r"의$", "", _compact_title(window))
+    if title and tail.endswith(title):  # '연계전공 시행세칙 제5조'처럼 띄어 쓴 현재 규정 이름
+        return "self", name
+    for key in sorted(catalog or (), key=len, reverse=True):  # '장학 규정 제5조'처럼 띄어 쓴 다른 규정 이름
+        if len(key) >= 2 and key != name and tail.endswith(key) and len(key) > len(name):
+            return "internal", key
     if name in BARE_UNIQUE:
-        return "self" if title.endswith(name) else "other"
+        return ("self", name) if title.endswith(name) else ("internal", name)
     if name == match.group("suffix"):  # '규정'·'세칙'만 보이면 어느 규정인지 모른다
-        return "other"
-    return "self" if title and (title == name or title.endswith(name)) else "other"
+        return "unresolved", name
+    return ("self", name) if title and (title == name or title.endswith(name)) else ("internal", name)
+
+
+def classify_references(content: str, own_article: str = "", own_title: str = "", catalog=None) -> list[dict]:
+    """조 교차 참조를 대상과 함께 등장 순서대로 돌려준다(#57).
+
+    항목: {"article": "제37조", "target": self|internal|external|addendum|unresolved, "name": 대상 이름,
+    "regulation_id": 찾은 내부 규정 ID 또는 None}. catalog({정규화한 규정명: regulation_id})가 있으면 internal의
+    대상 규정 ID를 찾는다(못 찾으면 None으로 두고 확장하지 않는다). 자기 조항(부칙 자기 헤더 포함)은 뺀다.
+    '학칙 제37조제2항 및 제38조'처럼 이어지는 참조는 앞 대상을 따른다.
+    """
+    found, previous, last_law = [], None, None  # previous: (끝 위치, 대상, 이름)
+    own_match = OWN_ARTICLE.search(own_article.split(")")[-1])
+    own = own_match.group(0) if own_match else own_article.split(")")[-1]
+    for match in REFERENCE.finditer(content):
+        line_start = content.rfind("\n", 0, match.start()) + 1
+        target, name = _reference_target(content[max(line_start, match.start() - 60):match.start()], own_title,
+                                         catalog)
+        if previous and CHAIN_JOINERS.match(content[previous[0]:match.start()]):
+            target, name = previous[1], previous[2]
+        if name == SAME_LAW:
+            name = last_law or "법"  # 앞에 법률 이름이 없으면 일반 표기로 남긴다
+        if target == "external":
+            last_law = name
+        previous = (match.end(), target, name)
+        article = f"제{match.group(1)}조" + (f"의{match.group(2)}" if match.group(2) else "")
+        if target == "self" and article == own:
+            continue
+        regulation_id = None
+        if target == "internal" and catalog:
+            regulation_id = catalog.get(_compact_title(name))
+        found.append({"article": article, "target": target, "name": name, "regulation_id": regulation_id})
+    unique = {}
+    for item in found:
+        unique.setdefault((item["article"], item["target"], item["name"]), item)
+    return list(unique.values())
 
 
 def extract_references(content: str, own_article: str = "", own_title: str = "") -> list[str]:
-    """조 교차 참조(제N조, 제N조의M)와 별표 참조를 정규화해 등장 순서대로 반환한다.
+    """현재 규정 안에서 확장할 조 참조(제N조, 제N조의M)와 별표 참조를 정규화해 등장 순서대로 반환한다.
 
-    다른 규정·외부 법률 이름이 붙은 참조(「고등교육법」 제8조, 학칙 제37조 등)와 대상을 확정할 수 없는 참조는
-    현재 규정의 같은 번호 조항과 다를 수 있으므로 제외한다(#57). 이름이 없는 참조와 현재 규정을 가리키는
-    참조('이 규정 제3조', 현재 규정 제목)만 남긴다.
+    다른 규정·외부 법률·부칙·대상 미확정 참조(「고등교육법」 제8조, 학칙 제37조, 부칙 제2조 등)는 현재 규정의 같은
+    번호 조항과 다를 수 있으므로 제외한다(#57). 대상 정보는 classify_references로 따로 보존한다.
     자기 조항(부칙 자기 헤더 포함)은 제외한다.
     """
-    refs, previous = [], None  # previous: (끝 위치, 대상)
-    for match in REFERENCE.finditer(content):
-        line_start = content.rfind("\n", 0, match.start()) + 1
-        target = _reference_target(content[max(line_start, match.start() - 60):match.start()], own_title)
-        if previous and CHAIN_JOINERS.match(content[previous[0]:match.start()]):
-            target = previous[1]  # '학칙 제37조제2항 및 제38조'처럼 이어지는 참조는 같은 대상을 따른다.
-        previous = (match.end(), target)
-        if target == "other":
-            continue
-        refs.append(f"제{match.group(1)}조" + (f"의{match.group(2)}" if match.group(2) else ""))
+    refs = [item["article"] for item in classify_references(content, own_article, own_title) if item["target"] == "self"]
     for match in APPENDIX_REFERENCE.finditer(content):
         refs.append(f"별표{match.group(2)}")
     own_match = OWN_ARTICLE.search(own_article.split(")")[-1])
     own = own_match.group(0) if own_match else own_article.split(")")[-1]
     return [ref for ref in dict.fromkeys(refs) if ref != own]
+
+
+def title_catalog(regulations) -> dict:
+    """스냅샷 규정 목록에서 {정규화한 제목·옛 이름: regulation_id}를 만든다(#57 내부 참조 대상 찾기).
+
+    같은 이름이 둘 이상의 규정에 있으면 어느 쪽인지 모르므로 넣지 않는다.
+    """
+    names = {}
+    for regulation in regulations or []:
+        if regulation.get("abolished"):
+            continue
+        for name in [regulation.get("title", "")] + list(regulation.get("former_names") or []):
+            key = _compact_title(name)
+            if key:
+                names.setdefault(key, set()).add(str(regulation.get("regulation_id")))
+    catalog = {key: next(iter(ids)) for key, ids in names.items() if len(ids) == 1}
+    # '한성대학교 학칙'은 본문에서 '학칙'으로 부른다. 대학 이름을 뺀 이름도 유일하면 넣는다.
+    for key, ids in list(names.items()):
+        short = key.removeprefix("한성대학교").removeprefix("학교법인한성학원")
+        if short != key and short and short not in names and len(ids) == 1:
+            catalog.setdefault(short, next(iter(ids)))
+    return catalog
 
 
 def _prefix(title: str, unit: dict, tokenizer, max_tokens: int) -> str:
@@ -330,10 +407,12 @@ def _is_deleted(unit: dict, body: str) -> bool:
     return False
 
 
-def chunk_regulation(regulation: dict, tokenizer, max_tokens: int = 128, overlap_tokens: int = 16) -> list[dict]:
+def chunk_regulation(regulation: dict, tokenizer, max_tokens: int = 128, overlap_tokens: int = 16,
+                     catalog=None) -> list[dict]:
     """검증된 공식 규정 본문 하나를 청크 목록으로 만든다.
 
     regulation: regulation_id, revision_id, title, official_url, text
+    catalog: 내부 참조의 대상 규정 ID를 찾을 제목 목록(title_catalog). 없으면 대상 ID는 None이다.
     """
     if not 0 <= overlap_tokens < max_tokens:
         raise ChunkingError("overlap_tokens는 0 이상이고 max_tokens보다 작아야 합니다.")
@@ -362,6 +441,8 @@ def chunk_regulation(regulation: dict, tokenizer, max_tokens: int = 128, overlap
                 "source_start": source_start, "source_end": source_end,
                 "content": content, "embedding_text": prefix + content,
                 "references": extract_references(content, unit["article_id"], regulation["title"]),
+                "reference_targets": [item for item in classify_references(
+                    content, unit["article_id"], regulation["title"], catalog) if item["target"] != "self"],
                 "deleted": bool(unit.get("dom_deleted")) or _is_deleted(unit, text[unit["start"]:unit["end"]]),
                 "source_id": unit.get("source_id", ""),
             })

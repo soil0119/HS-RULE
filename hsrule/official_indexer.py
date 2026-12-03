@@ -5,7 +5,7 @@ import math
 import sys
 import time
 
-from hsrule.official_chunking import ChunkingError, chunk_regulation, verify_chunks
+from hsrule.official_chunking import ChunkingError, chunk_regulation, title_catalog, verify_chunks
 from hsrule.official_repository import EMBEDDING_DIM
 
 # 색인 전 임베딩 모델을 확인할 한국어 표본. 가까운 문장 쌍과 관련 없는 문장을 비교한다.
@@ -108,7 +108,7 @@ def _embed_in_batches(embeddings, texts: list[str], batch_size: int, *, attempts
 
 def index_regulation(regulation: dict, repository, embeddings, *, max_tokens: int = 128,
                      overlap_tokens: int = 16, batch_size: int = 32, make_current: bool = True,
-                     force: bool = False, attempts: int = 3, sleep=time.sleep) -> dict:
+                     force: bool = False, attempts: int = 3, sleep=time.sleep, catalog=None) -> dict:
     """검증된 공식 규정 한 건을 색인한다.
 
     본문·제목·모델·청킹 설정·공개 범위·공식 URL이 모두 같으면 건너뛴다(unchanged). 본문과 제목은 같고
@@ -122,7 +122,7 @@ def index_regulation(regulation: dict, repository, embeddings, *, max_tokens: in
                 "removed_revisions": removed}
     visibility = regulation.get("visibility", "public")
     try:
-        chunks = chunk_regulation(regulation, embeddings.tokenizer, max_tokens, overlap_tokens)
+        chunks = chunk_regulation(regulation, embeddings.tokenizer, max_tokens, overlap_tokens, catalog=catalog)
     except ChunkingError as exc:
         raise IndexingError(str(exc)) from exc
     problems = verify_chunks(regulation, chunks, embeddings.tokenizer, max_tokens)
@@ -214,6 +214,7 @@ def sync_snapshot(regulations: list[dict], repository, embeddings, *, keep_previ
             report["preflight"] = validate_embeddings(embeddings, options.get("max_tokens", 128))
         stage = "index"
         seen = set()
+        options.setdefault("catalog", title_catalog(regulations))  # 내부 참조의 대상 규정 ID(#57)
         for regulation in regulations:
             seen.add(regulation.get("regulation_id"))
             try:
