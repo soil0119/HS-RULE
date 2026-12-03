@@ -1,0 +1,70 @@
+name: Regression checks
+
+on:
+  pull_request:
+  push:
+    branches: [develop]
+
+permissions:
+  contents: read
+
+jobs:
+  python:
+    name: Python and PostgreSQL
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_DB: hsrule_ci
+          POSTGRES_PASSWORD: hsrule_ci
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U postgres -d hsrule_ci"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.11'
+          cache: pip
+          cache-dependency-path: |
+            requirements-web.txt
+            requirements-ci.txt
+      - name: Install test dependencies
+        run: python -m pip install -r requirements-ci.txt
+      - name: Check Python syntax
+        run: git ls-files -z -- '*.py' | xargs -0 python -m py_compile
+      - name: Run regression suite with temporary PostgreSQL
+        env:
+          HSRULE_TEST_DATABASE_URL: postgresql://postgres:hsrule_ci@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/hsrule_ci
+          HSRULE_WEB_TEST_DSN: postgresql://postgres:hsrule_ci@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/hsrule_ci
+          HSRULE_TEST_PGVECTOR: '1' # RepositoryTests starts its own disposable container.
+          HF_HUB_OFFLINE: '1'
+        run: python -m unittest discover -s tests -v
+
+  frontend:
+    name: Frontend syntax and DOM contracts
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Check JavaScript syntax
+        run: |
+          for script in design/hs-rule-ui/*.js; do
+            node --check "$script"
+          done
+      - name: Run DOM and API contract checks
+        run: node design/hs-rule-ui/qa/verify.cjs
