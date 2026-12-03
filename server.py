@@ -1,3 +1,4 @@
+import logging
 import re
 from threading import BoundedSemaphore
 from typing import Annotated, Literal
@@ -24,9 +25,9 @@ from hsrule_web.errors import APIError, error_response
 from hsrule_web.file_response import SourcePDFResponse
 from hsrule_web.official import (
     LISTED_STATUSES, MAX_HISTORY, REGULATION_ID_PATTERN, OfficialSource, article_item, listed, not_found,
-    regulation_summary, require_official, revision_meta, snapshot_info, verify_citation,
+    regulation_summary, require_official, revision_meta, session_dsn, snapshot_info, verify_citation,
 )
-from hsrule_web.settings import BASE_DIR, Settings
+from hsrule_web.settings import BASE_DIR, Settings, env_values
 from routers.teacher import router as teacher_router
 
 NO_CACHE = {"Cache-Control": "no-store"}
@@ -46,6 +47,7 @@ RegulationId = Annotated[str, Path(pattern=REGULATION_ID_PATTERN)]
 History = Annotated[int, Path(ge=1, le=MAX_HISTORY)]
 ArticleLabel = Annotated[str, Path(min_length=1, max_length=64)]
 OFFICIAL_CHAPTER_FALLBACK = "공식 규정"
+log = logging.getLogger("hsrule.web")
 
 
 def create_app(
@@ -55,7 +57,11 @@ def create_app(
     official_source: OfficialSource | None = None,
 ) -> FastAPI:
     if settings is None:
+        # 기본 실행(uvicorn server:create_app --factory, server:app)은 설정을 환경에서 읽고 RAG 어댑터도 만든다(#20).
+        # 테스트처럼 settings를 넘기면 어댑터를 자동으로 만들지 않는다. 넘긴 rag_backend만 쓴다.
         settings = Settings.from_env()
+        if rag_backend is None:
+            rag_backend = rag_backend_from_env(settings)
     if document_store is None and settings.database_url:
         document_store = DocumentStore(settings.database_url, settings.upload_dir)
     if official_source is None and settings.database_url:
@@ -169,7 +175,9 @@ def create_app(
     @app.get("/health", response_model=HealthResponse)
     def readiness():
         if (not settings.admin_enabled or rag_backend is None or document_store is None
-                or not document_store.health()):
+                or not document_store.health()
+                # 원천 DB가 있으면 RAG 색인에 현재 개정 청크가 있어야 한다. 빈 색인은 모든 질문을 '근거 없음'으로 만든다.
+                or (official_source is not None and not official_source.index_ready())):
             raise APIError(503, "not_ready", "서비스에 필요한 설정 또는 연결이 준비되지 않았습니다.")
         return HealthResponse()
 
@@ -333,6 +341,31 @@ def create_app(
         return QueryResponse(**result.model_dump(exclude={"sources"}), sources=sources)
 
     return app
+
+
+def rag_backend_from_env(settings: Settings):
+    """기본 실행에 넣을 실제 RegulationAdapter(#20). 만들 수 없으면 None이고 /query·/conflict/는 503이다.
+
+    웹 전용 이미지처럼 RAG 패키지가 없거나(ImportError) LLM 설정이 빠졌으면(RagConfigError) 앱은 그대로 시작한다.
+    로그에는 원인 종류만 남긴다. 설정 오류 문구는 변수 이름만 담고 키 값은 담지 않는다.
+    색인 DB 연결에도 원천 DB 조회와 같은 연결·잠금·쿼리 시간 제한을 붙인다(DB가 멈춰도 요청이 무한정 기다리지 않게).
+    """
+    if not settings.database_url:
+        log.warning("DATABASE_URL이 없어 RAG 어댑터를 연결하지 않습니다. /query는 503 rag_not_connected입니다.")
+        return None
+    try:
+        from hsrule.adapter import create_backend_from_env
+        from hsrule.rag_config import RagConfigError
+    except ImportError:
+        log.warning("RAG 패키지가 설치되지 않아 RAG 어댑터를 연결하지 않습니다. /query는 503 rag_not_connected입니다.")
+        return None
+    try:
+        return create_backend_from_env(session_dsn(settings.database_url), env=env_values())
+    except RagConfigError as error:
+        log.warning("RAG 설정이 올바르지 않아 RAG 어댑터를 연결하지 않습니다: %s", error)
+    except ImportError:  # 선택한 LLM 제공자 패키지가 없음(예: langchain-google-genai)
+        log.warning("선택한 LLM 제공자 패키지가 설치되지 않아 RAG 어댑터를 연결하지 않습니다.")
+    return None
 
 
 def code_key(row: dict) -> tuple:

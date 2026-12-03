@@ -203,6 +203,22 @@ class OfficialSource:
         except APIError:
             return False
 
+    def index_ready(self) -> bool:
+        """원천 DB를 읽을 수 있고 RAG 색인(`hs_reg_*`, 같은 DB)에 현재 개정의 청크가 있는가(#20 준비 상태).
+
+        색인 테이블이 없거나(색인 전), 웹 계정에 읽기 권한이 없거나, 잠겨서 시간 안에 못 읽으면 False다.
+        """
+        try:
+            with self._cursor() as cursor:
+                cursor.execute("SELECT 1 FROM src_regulations LIMIT 0")
+                cursor.execute("""
+                    SELECT EXISTS (SELECT 1 FROM hs_reg_chunks c JOIN hs_reg_revisions r USING (revision_id)
+                                   WHERE r.is_current) AS ready
+                """)
+                return bool(cursor.fetchone()["ready"])
+        except APIError:
+            return False
+
     @staticmethod
     def _regulation_row(cursor, regulation_id: str, include_private: bool) -> dict:
         cursor.execute(f"SELECT {REGULATION_COLUMNS} FROM src_regulations g WHERE g.regulation_id = %s",

@@ -102,6 +102,9 @@ class OfficialFixture:
                          "excerpt_hashes": {(0, 5): hashlib.sha256(excerpt.encode()).hexdigest()},
                          "excerpts": {(0, 5): excerpt} if include_excerpts else {}}}
 
+    def index_ready(self):
+        return True
+
     def regulations(self, **kwargs):  # 목록은 이 대역의 범위가 아니다. 원천 DB를 쓸 수 없을 때와 같게 응답한다.
         from hsrule_web.official import unavailable
 
