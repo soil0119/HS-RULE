@@ -1,4 +1,5 @@
 import asyncio
+import hashlib
 import io
 import sys
 import tempfile
@@ -67,7 +68,8 @@ class RagFixture:
         self.conflict_input = (text, filename, include_private, language)
         # 실제 어댑터(hsrule.adapter)와 같은 형식: 지적·권고마다 근거, 처리 범위 scope(#67)
         evidence = {"regulation_id": "20", "revision_id": "20:7", "chunk_id": "20:7:0",
-                    "url": "https://untrusted.invalid/", "regulation_excerpt": "규정 발췌"}
+                    "url": "https://untrusted.invalid/", "regulation_excerpt": "규정 발췌",
+                    "source_start": 0, "source_end": 5, "source_sha256": hashlib.sha256("규정 발췌".encode()).hexdigest()}
         return {
             "summary": "요약", "conflicts": [
                 {"regulation": "규정", "article": "제1조", "issue": "충돌", "severity": "높음",
@@ -90,11 +92,15 @@ CONFLICT_SCOPE = {
 class OfficialFixture:
     """원천 DB 대역(#67). 20:7은 현재 시행 개정이고 조문은 제1조 하나다."""
 
-    def cited_revisions(self, revision_ids):
-        known = {"20:7": {"regulation_id": "20", "history": 7, "revision_status": "current", "effective_date": None,
-                          "text_length": 100, "title": "한성대학교 학칙", "visibility": "public", "status": "in_force",
-                          "articles": [{"label": "제1조", "kind": "article", "start_offset": 0, "end_offset": 50}]}}
-        return {revision_id: known[revision_id] for revision_id in revision_ids if revision_id in known}
+    def cited_revisions(self, ranges, *, include_excerpts=False):
+        if ("20:7", 0, 5) not in ranges:
+            return {}
+        excerpt = "규정 발췌"
+        return {"20:7": {"regulation_id": "20", "history": 7, "revision_status": "current", "effective_date": None,
+                         "text_length": 5, "title": "한성대학교 학칙", "visibility": "public", "status": "in_force",
+                         "articles": [{"label": "제1조", "kind": "article", "start_offset": 0, "end_offset": 5}],
+                         "excerpt_hashes": {(0, 5): hashlib.sha256(excerpt.encode()).hexdigest()},
+                         "excerpts": {(0, 5): excerpt} if include_excerpts else {}}}
 
     def regulations(self, **kwargs):  # 목록은 이 대역의 범위가 아니다. 원천 DB를 쓸 수 없을 때와 같게 응답한다.
         from hsrule_web.official import unavailable

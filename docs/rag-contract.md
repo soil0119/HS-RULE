@@ -35,10 +35,10 @@
 
 고정 예시: `tests/fixtures/contracts/rag_answer_official_html.json`, `tests/fixtures/contracts/rag_conflict_result.json`. 어댑터 출력의 키나 형식이 바뀌면 `tests/test_contract_examples.py`가 실패한다.
 
-- 답변: `{answer, found, sources, followups}`. 출처 항목은 `{label, chunk_id, regulation_id, revision_id, title, article_id, url, source_kind: "official_html", source_start, source_end, score}`이고 **페이지가 없다**. `score`는 벡터 코사인 유사도이며 없으면 null이다(RRF 점수를 유사도로 쓰지 않는다).
+- 답변: `{answer, found, sources, followups}`. 출처 항목은 `{label, chunk_id, regulation_id, revision_id, title, article_id, url, source_kind: "official_html", source_start, source_end, source_sha256, score}`이고 **페이지가 없다**. `source_sha256`은 모델에 전달한 발췌의 UTF-8 SHA-256이다. 웹 API는 원천의 같은 문자 범위와 대조해 같은 개정의 오래된 색인도 거른다. `score`는 벡터 코사인 유사도이며 없으면 null이다(RRF 점수를 유사도로 쓰지 않는다).
 - `chunk_id`(`개정:순번`)는 그 개정을 색인한 결과 안에서만 쓰는 값이라 저장·링크 키로 쓰지 않는다. 개정이 바뀌어도 같은 조문을 잇는 키는 `(regulation_id, article_id)`다. `article_id`는 원천 `src_articles.label`과 같은 라벨이고, 부칙 안 조는 `<부칙 라벨>제N조`다. 사이트 조문 ID(`source_article_id`)는 개정마다 새로 매겨지므로 그 개정 안에서만 쓴다(#60, `docs/rag-index-db.md` 조문 키 정책).
 - 보조 PDF 문서의 출처는 기존 페이지 기반 형식을 유지하고 `source_kind`로 구분한다. 웹 API는 두 형식을 모두 받고, 공식 출처는 원천 DB(#18)로 확인한다(#66, `docs/api-contract.md`).
-- 충돌 분석: `{summary, conflicts[].evidence, scope, recommendations(문자열), recommendation_details}`. `scope.truncated`, `stopped_for_time`, `passages_without_candidates`가 있거나 `passages_analyzed < passages_total`이면 "충돌 없음"으로 표시하지 않는다(#67·#70). 웹 API는 근거를 원천 DB로 확인하고 `scope`와 `complete`를 응답에 그대로 낸다(#67, `docs/api-contract.md`).
+- 충돌 분석: `{summary, conflicts[].evidence, scope, recommendations(문자열), recommendation_details}`. 지적과 권고의 근거의 `source_start`, `source_end`, `source_sha256`을 질의와 같은 방식으로 확인한다. 웹 API는 확인한 원천 발췌를 표시한다. 잘림, 시간 중단, 미검토 문단, 후보가 없는 문단 또는 제외된 지적이 있으면 웹 응답의 `scope.complete`를 `false`로 계산한다. #67·#70, `docs/api-contract.md`.
 - 오류: `RagError.code`(`rag_backend_error`, `rag_invalid_response`)는 502, `reason`(timeout·rate_limit·provider·json)은 로그·진단용 내부 값이다.
 
 ## 확정한 항목
@@ -48,8 +48,8 @@
 | 1 | 조문 ID | 원천 DB는 사이트 조문 ID를 저장하되 키로 쓰지 않는다. 한 개정 안의 키는 라벨(`UNIQUE (revision_id, label)`), 개정 간 키는 `(regulation_id, label)`이다. 색인 `article_id`는 같은 라벨이다 | 2026-11-30 실제 HTML에서 개정 사이 사이트 ID가 하나도 겹치지 않음(#18 문서). `tests/test_article_keys.py`가 학칙 1453·1647·최신으로 재확인 |
 | 2 | 스냅샷 완전성 | #17 발행본에 `schema_version: 1`·`complete`·`failures`·`incomplete_reasons`·`held`가 있다. 색인기는 `complete: true`이고 `failures`가 빈 스냅샷만 누락 규정을 지운다. 옮겨 실은 항목(`carried_over`)은 바뀌지 않았으면 다시 임베딩하지 않는다 | `docs/official-harvest.md`, `hsrule/official_indexer.py` |
 | 3 | 시행 예정 개정 | 색인하지 않는다. 원천 DB의 `upcoming`은 본문이 없다 | `docs/official-source-db.md` 상태 표 |
-| 4 | 출처 형식 | 서버가 출처의 `revision_id`·`article_id`(라벨)·`source_start/end`로 원천 DB를 확인한다. `source_article_id`는 출처에 넣지 않는다 | #66(PR #101). @sumiiniee 확인(PR #101 댓글) |
-| 5 | 오프셋 단위 | 파이썬 문자 위치(코드 포인트)로 정한다. 서버 응답의 `start`/`end`도 같다. JavaScript 문자열은 UTF-16 단위라 BMP 밖 문자(이모지·한자 확장)가 있으면 어긋나므로, 프론트(#69)는 오프셋으로 원문을 자르지 말고 `api_url`의 조문 본문을 쓰거나 `Array.from`으로 코드 포인트 기준으로 자른다 | 현재 수집 표본의 한국어 본문은 BMP 안이다. #69에 인계 |
+| 4 | 출처 형식 | 서버가 출처의 `revision_id`·`article_id`(라벨)·`source_start/end`·`source_sha256`으로 원천 DB를 확인한다. `source_article_id`는 출처에 넣지 않는다 | #66·#67(PR #101·#116) |
+| 5 | 오프셋 단위 | 서버 응답의 `start`/`end`는 개정 본문의 파이썬 문자 위치(코드 포인트)다. 조문 원문은 `api_url`로 조회한다. 조문 밖 문맥까지 포함한 발췌는 `revision_api_url`의 개정 본문을 `Array.from`으로 나눈 뒤 `[start,end)` 범위를 읽는다 | `docs/api-contract.md`, #69·#70에 인계 |
 | 6 | 폐기 | 새 개정이 현재가 되면 이전 개정 청크는 검색에서 빠지고 직전 1개만 남는다. 원천이 새 개정으로 바뀌었는데 색인을 아직 갱신하지 않았으면 이전 개정 인용은 502다. 원천 저장(`store save`) 직후 색인을 갱신한다 | #66 운영 순서. `test_contract_sample`이 재현 |
 
 ## 동일 표본 계약 검사
@@ -59,7 +59,7 @@
 1. 수집기 파서(`hsrule_crawler.parser`) → 2. 원천 DB 저장(`SourceStore.save_item`) → 3. 색인(`index_regulation`) → 4. 실제 `HybridRetriever`와 `RegulationAdapter` → 5. 웹 API(`/query`, `/conflict/`, `/official/...`)
 
 - 한국어 질문과 영어 후속 질문에서 출처가 같은 개정·라벨(`20:1647`, `제9조`)이고, 원문 범위가 원천 조문 범위 안에 있으며, `api_url`이 같은 라벨을 돌려준다.
-- 어댑터 출력과 HTTP 응답의 키 구조가 공유 예시(`rag_answer_official_html.json`, `official_query.json`, `conflict_response.json`)와 같다.
+- 어댑터 출력과 HTTP 응답의 키 구조를 공유 예시(`rag_answer_official_html.json`, `official_query.json`, `conflict_response.json`)와 비교한다. 질의 표본은 조문 안만 인용하므로 `revision_api_url`이 생략된다.
 - 충돌 분석 근거도 한국어·영어에서 같은 조문이고, 권고 문자열의 근거 표기가 언어에 맞다.
 - 원천만 새 개정으로 바뀌고 색인이 이전 개정이면 질의가 502로 거부된다.
 

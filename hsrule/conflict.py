@@ -3,6 +3,7 @@
 문서를 문단으로 나눠 규정 후보를 검색하고, 모델이 지적한 충돌은 문단·후보 라벨이 실제 존재할 때만 채택한다.
 검토하지 못한 범위(잘림·후보 없음·버려진 지적)는 `scope`에 그대로 보고하며, 미검토를 '충돌 없음'으로 말하지 않는다.
 """
+import hashlib
 import re
 import time
 
@@ -154,7 +155,7 @@ class ConflictAnalyzer:
         candidates, per_passage, without = {}, {}, 0
         for number, passage in batch:
             self._check_deadline(started)  # 배치 안의 검색마다 마감을 검사한다.
-            hits = self._search(passage, include_private)
+            hits = self._search(passage, include_private, self._remaining(started))
             per_passage[number] = [hit["id"] for hit in hits]
             if not hits:
                 without += 1
@@ -180,8 +181,14 @@ class ConflictAnalyzer:
                     "pairs": {(f"P{n}", cand_labels[i]) for n, ids in per_passage.items() for i in ids}}
         return parsed, evidence
 
-    def _search(self, passage, include_private):
-        return self.searcher.search(passage[:500], include_private=include_private, k=self.per_passage)
+    def _search(self, passage, include_private, remaining=None):
+        """검색 DB 질의도 문서 분석 마감 안에서 끝나게 남은 시간을 넘긴다(#51)."""
+        from hsrule.chains import accepts
+
+        options = {}
+        if remaining is not None and accepts(self.searcher.search, "timeout_ms"):
+            options["timeout_ms"] = max(1, int(remaining * 1000))
+        return self.searcher.search(passage[:500], include_private=include_private, k=self.per_passage, **options)
 
     def _ask(self, messages, started) -> BatchResult:
         """모델 호출과 형식 재시도가 같은 마감을 공유한다. 마감으로 끝나면 _DeadlineExceeded로 부분 결과를 남긴다."""
@@ -213,9 +220,12 @@ class ConflictAnalyzer:
 
     @staticmethod
     def _evidence_of(candidate: dict) -> dict:
+        content = candidate["content"]
         return {"regulation_id": candidate["regulation_id"], "revision_id": candidate["revision_id"],
                 "url": candidate["official_url"], "chunk_id": candidate["id"],
-                "regulation_excerpt": _excerpt(candidate["content"])}
+                "source_start": candidate["source_start"], "source_end": candidate["source_end"],
+                "source_sha256": hashlib.sha256(content.encode("utf-8")).hexdigest(),
+                "regulation_excerpt": _excerpt(content)}
 
     def _accept_recommendations(self, result: BatchResult, evidence: dict, scope: dict) -> list[dict]:
         """권고도 실제 조항 근거가 있을 때만 받아들인다."""
@@ -252,7 +262,7 @@ class ConflictAnalyzer:
     @staticmethod
     def _summary(scope, conflicts, language) -> str:
         """요약은 검증을 통과한 지적과 처리 범위로만 만든다(#52). 검증 전 모델 요약은 쓰지 않는다."""
-        done, total = scope["passages_analyzed"], scope["passages_total"]
+        done, total, dropped = scope["passages_analyzed"], scope["passages_total"], scope["dropped_findings"]
         if language == "ko":
             head = f"문단 {total}개 중 {done}개를 검토했고 충돌 가능성 {len(conflicts)}건을 찾았습니다."
             if scope["stopped_for_time"]:
@@ -261,6 +271,8 @@ class ConflictAnalyzer:
                 head += " 분량 한도로 일부 문단은 검토하지 못했습니다."
             if scope["passages_without_candidates"]:
                 head += f" {scope['passages_without_candidates']}개 문단은 비교할 규정 후보가 없어 판단하지 않았습니다."
+            if dropped:
+                head += f" 지적 {dropped}건은 근거를 확인할 수 없어 제외했습니다."
         else:
             head = f"Reviewed {done} of {total} passages and found {len(conflicts)} possible conflict(s)."
             if scope["stopped_for_time"]:
@@ -269,5 +281,7 @@ class ConflictAnalyzer:
                 head += " Some passages were not reviewed because of the size limit."
             if scope["passages_without_candidates"]:
                 head += f" {scope['passages_without_candidates']} passage(s) had no regulation candidates and were not judged."
+            if dropped:
+                head += f" {dropped} finding(s) were excluded because their evidence could not be verified."
         details = [f"{c['regulation']} {c['article']}: {c['issue']}" for c in conflicts[:3]]
         return " ".join([head] + details)

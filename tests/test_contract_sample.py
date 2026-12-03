@@ -116,6 +116,9 @@ class SameSampleContractTests(unittest.TestCase):
 
     def test_query_ko_then_en_follow_up_keeps_the_same_article_through_every_stage(self):
         client, model = self.client("제9조")
+        example = json.loads((CONTRACTS / "official_query.json").read_text("utf-8"))
+        # 이 표본은 조문 안만 인용하므로 조문 밖 문맥에 필요한 개정 링크가 생략된다.
+        del example["sources"][0]["revision_api_url"]
         history = []
         for language, question in (("ko", "학기는 어떻게 나뉘나요?"), ("en", "How is the academic year divided?")):
             with self.subTest(language=language):
@@ -132,8 +135,7 @@ class SameSampleContractTests(unittest.TestCase):
                 self.assertEqual(current["text"][source["start"]:source["end"]],
                                  self.item["text"][source["start"]:source["end"]])
                 self.assertEqual(client.get(source["api_url"]).json()["article"]["label"], "제9조")
-                self.assertEqual(key_shape(json.loads((CONTRACTS / "official_query.json").read_text("utf-8"))),
-                                 key_shape(body))
+                self.assertEqual(key_shape(example), key_shape(body))
                 history += [{"role": "user", "content": question}, {"role": "assistant", "content": body["answer"]}]
         answer_prompts = [m for m in model.seen if "[근거" in str(m[0].content)]
         self.assertIn("Answer in English", str(answer_prompts[-1][0].content))

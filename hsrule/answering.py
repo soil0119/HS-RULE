@@ -3,13 +3,14 @@
 모델은 검색된 후보 라벨(S1, S2...)로만 인용할 수 있다. 서버가 후보 메타데이터에서 출처를 만들고,
 후보에 없는 인용·근거 없는 답변은 거부한다. 페이지 번호는 만들지 않는다.
 """
+import hashlib
 import json
 import re
 
 from langchain_core.messages import AIMessage, HumanMessage
 from pydantic import BaseModel, Field, ValidationError
 
-from hsrule.chains import ANSWER_SYSTEM, RegulationChain, is_generation_failure, is_rate_limited, is_timeout_error
+from hsrule.chains import RegulationChain, is_generation_failure, is_rate_limited, is_timeout_error
 from hsrule.conditions import (GROUNDING_NOTICE, attach_questions, check_grounding, clarification,
                                detect_conditions, format_conditions)
 
@@ -31,11 +32,14 @@ JSON_INSTRUCTION = (
     "조건별 규정을 [근거]로 설명했다면 needs_clarification이 true여도 found는 true이고 citations에 그 라벨을 넣는다.\n"
     "- missing_conditions: admission_year, program, student_status, department, effective_date 중 빠진 조건."
 )
+CONDITIONS_ALLOWANCE = "\n\n[사용자가 밝힌 조건] 입학년도: 2014, 과정: 학석사연계, 학적 상태: 휴학, 학과: AI·소프트웨어학과"
 REPAIR_INSTRUCTION = {
-    "ko": "검증 결과: 답변의 수치 {values}는 인용한 [근거]에서 확인되지 않는다. 인용한 근거에 적힌 수치만 쓰거나 "
-          "확인되지 않는 내용을 빼고, 같은 JSON 형식으로 다시 출력하라.",
-    "en": "Check result: the figures {values} in your answer are not in the cited [Evidence]. Use only figures "
-          "written in the cited evidence or remove the unsupported content, and output the same JSON format again.",
+    "ko": "검증 결과: 답변의 수치·조항 {values}는 인용한 [근거]에서 확인되지 않는다. 인용한 근거에 적힌 수치·조항만 "
+          "쓰거나(그 조항을 근거로 쓴다면 citations에 그 라벨을 넣는다) 확인되지 않는 내용을 빼고, 같은 JSON 형식으로 "
+          "다시 출력하라.",
+    "en": "Check result: the figures or articles {values} in your answer are not in the cited [Evidence]. Use only "
+          "figures and articles written in the cited evidence (if you rely on an article, put its label in citations) "
+          "or remove the unsupported content, and output the same JSON format again.",
 }
 
 
@@ -83,10 +87,20 @@ def source_of(doc) -> dict:
     `score`는 벡터 검색의 코사인 유사도만 담고, 없으면 None이다(RRF 값을 유사도로 쓰지 않는다).
     """
     meta = doc.metadata
+    if meta.get("source_kind") == "pdf":
+        # 업로드 PDF(#28): 서버 PDF 출처 계약 {document_id, page_start, page_end, chunk_id, score}.
+        # 실제 페이지를 쓰고 URL은 서버가 만든다(여기 url은 로컬 도구 표시용이며 서버가 다시 확인한다).
+        document_id = meta["regulation_id"].removeprefix("pdf-")
+        return {"label": meta["label"], "chunk_id": meta["chunk_id"], "source_kind": "pdf",
+                "document_id": document_id, "page_start": meta["page_start"], "page_end": meta["page_end"],
+                "regulation_id": meta["regulation_id"], "revision_id": meta["revision_id"], "title": meta["title"],
+                "article_id": meta["article_id"], "url": f"/documents/{document_id}/file#page={meta['page_start']}",
+                "score": meta.get("cosine")}
     return {"label": meta["label"], "chunk_id": meta["chunk_id"], "regulation_id": meta["regulation_id"],
             "revision_id": meta["revision_id"], "title": meta["title"], "article_id": meta["article_id"],
             "url": meta["official_url"], "source_kind": "official_html",
             "source_start": meta["source_start"], "source_end": meta["source_end"],
+            "source_sha256": hashlib.sha256(doc.page_content.encode("utf-8")).hexdigest(),
             "score": meta.get("cosine")}
 
 
@@ -107,8 +121,11 @@ def validate(parsed: ModelAnswer, docs, *, include_private: bool = False) -> tup
 
 
 class CitedAnswerer:
-    def __init__(self, llm, searcher, *, k: int = 6, history_limit: int = 12, max_parse_attempts: int = 2):
-        self.chain = RegulationChain(llm, searcher, k=k, history_limit=history_limit)
+    def __init__(self, llm, searcher, *, k: int = 6, history_limit: int = 12, max_parse_attempts: int = 2,
+                 prompt_version: str | None = None):
+        self.chain = RegulationChain(llm, searcher, k=k, history_limit=history_limit, prompt_version=prompt_version)
+        # 형식 지시와 조건 요약도 같은 요청 예산에 든다(#50). 조건 요약은 길어야 수십 토큰이라 여유로 둔다.
+        self.chain.extra_system = JSON_INSTRUCTION + CONDITIONS_ALLOWANCE
         self.llm, self.max_parse_attempts = llm, max_parse_attempts
 
     def answer(self, question: str, messages: list[dict] | None = None, *, include_private: bool = False,
@@ -138,7 +155,8 @@ class CitedAnswerer:
         if not docs:  # 근거 후보가 없으면 모델을 부르지 않고 거절한다(근거 없음).
             return {"answer": REFUSAL[language], "found": False, "sources": [], "followups": [],
                     "reason": "no_evidence", "clarification": no_clarification, "usage": dict(state["usage"]),
-                    "grounding": {"checked": 0, "unsupported": [], "verified": True, "repaired": False}}
+                    "grounding": {"checked": 0, "unsupported": [], "unsupported_articles": [], "verified": True,
+                                  "repaired": False}}
         state["provided_conditions"] = provided
         parsed, messages_used = self._ask(state)
         kept, dropped = validate(parsed, docs, include_private=include_private)
@@ -146,7 +164,7 @@ class CitedAnswerer:
             # 조건을 되물으면서 근거로 조건별 규정을 설명한 답은 근거가 있는 답이다(#76 시연에서 확인).
             parsed = parsed.model_copy(update={"found": True})
         by_label = {doc.metadata["label"]: doc for doc in docs}
-        grounding = {"checked": 0, "unsupported": [], "verified": True, "repaired": False}
+        grounding = {"checked": 0, "unsupported": [], "unsupported_articles": [], "verified": True, "repaired": False}
         if parsed.found:
             parsed, kept, dropped, grounding = self._ground(state, parsed, kept, dropped, by_label, user_texts,
                                                             messages_used, include_private)
@@ -169,7 +187,8 @@ class CitedAnswerer:
         고쳐 쓰기가 실패하거나(시간·provider·형식) 그래도 어긋나면 처음 답변을 쓰고 verified=False로 표시한다.
         """
         def check(answer, labels):
-            return check_grounding(answer, [by_label[l].page_content for l in labels], user_texts)
+            return check_grounding(answer, [by_label[l].page_content for l in labels], user_texts,
+                                   cited_labels=[by_label[l].metadata["article_id"] for l in labels])
 
         result = dict(check(parsed.answer, kept), repaired=False)
         if result["verified"]:
@@ -190,7 +209,7 @@ class CitedAnswerer:
 
     def _ask(self, state: dict, messages: list | None = None) -> tuple[ModelAnswer, list]:
         if messages is None:
-            system = (ANSWER_SYSTEM[state["language"]] + JSON_INSTRUCTION
+            system = (self.chain.prompts["answer"][state["language"]] + JSON_INSTRUCTION
                       + format_conditions(state.get("provided_conditions", {}), state["language"]))
             messages = self.chain._answer_prompt.format_messages(
                 system=system, evidence=state["evidence"], history=state["history"], question=state["question"])

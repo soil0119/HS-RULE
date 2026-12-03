@@ -3,14 +3,38 @@ from hsrule.answering import CitedAnswerer
 from hsrule.conflict import ConflictAnalyzer
 
 
+ANSWER_KEYS = ("answer", "sources", "found", "followups")
+
+
 class RegulationAdapter:
-    def __init__(self, llm, searcher, *, k: int = 6, history_limit: int = 12):
-        self._answerer = CitedAnswerer(llm, searcher, k=k, history_limit=history_limit)
+    def __init__(self, llm, searcher, *, k: int = 6, history_limit: int = 12, prompt_version: str | None = None):
+        self._answerer = CitedAnswerer(llm, searcher, k=k, history_limit=history_limit, prompt_version=prompt_version)
         self._conflicts = ConflictAnalyzer(llm, searcher)
+        self._searcher, self._k, self._history_limit = searcher, k, history_limit
+
+    def answer_details(self, question, messages, include_private=False, *, language="ko") -> dict:
+        """웹 API와 같은 경로의 전체 결과. 로컬 시연·평가가 쓴다(#49·#76).
+
+        answer()는 이 결과에서 계약 키만 고른다. 추가 질문·수치 검사·호출 수 같은 진단 값은
+        웹 응답 계약에 없으므로 여기서만 본다.
+        """
+        return self._answerer.answer(question, messages, include_private=include_private, language=language)
 
     def answer(self, question, messages, include_private=False, *, language="ko") -> dict:
-        result = self._answerer.answer(question, messages, include_private=include_private, language=language)
-        return {key: result[key] for key in ("answer", "sources", "found", "followups")}
+        result = self.answer_details(question, messages, include_private, language=language)
+        return {key: result[key] for key in ANSWER_KEYS}
+
+    def describe(self) -> dict:
+        """기록용 설정 요약: 검색·문맥·시간 상한. 키·비밀값은 담지 않는다."""
+        from hsrule.chains import HISTORY_SHARE, MAX_CONTEXT_TOKENS, MAX_TOTAL_SECONDS
+
+        limits = dict(getattr(self._searcher, "limits", {}) or {})
+        weights = getattr(self._searcher, "weights", None)
+        return {"k": self._k, "history_limit": self._history_limit, "retriever": limits,
+                "prompt_version": self._answerer.chain.prompts["version"],
+                "weights": dict(weights) if isinstance(weights, dict) else None,
+                "max_context_tokens": MAX_CONTEXT_TOKENS, "history_share": HISTORY_SHARE,
+                "max_total_seconds": MAX_TOTAL_SECONDS}
 
     def analyze_conflict(self, text, filename, include_private=True, *, language="ko") -> dict:
         result = self._conflicts.analyze(text, filename, include_private=include_private, language=language)
@@ -34,4 +58,25 @@ def create_regulation_adapter(repository, embeddings=None, settings=None, llm=No
     settings = settings or RagSettings.from_env()
     embeddings = embeddings or LocalEmbeddings()
     return RegulationAdapter(llm or create_llm(settings), HybridRetriever(repository, embeddings, k=settings.retrieval_k),
-                             k=settings.retrieval_k, history_limit=settings.history_limit)
+                             k=settings.retrieval_k, history_limit=settings.history_limit,
+                             prompt_version=getattr(settings, "prompt_version", None))
+
+
+def create_backend_from_env(database_url: str | None = None, env=None) -> RegulationAdapter:
+    """웹 앱(create_app)에 넣을 RAG 백엔드를 환경 설정으로 만든다(#27, 앱 주입은 #20).
+
+    LLM_PROVIDER·GROQ_*/GEMINI_*·RAG_RETRIEVAL_K·RAG_PROMPT_VERSION과 DATABASE_URL을 읽는다. 설정이 빠지면
+    RagConfigError를 낸다(앱은 이때 RAG 없이 시작해 /query가 503을 낸다). 임베딩 모델은 첫 질문 때 내려받으므로
+    앱 시작을 늦추지 않는다. 키는 로그·응답에 나오지 않는다.
+    """
+    import os
+
+    from hsrule.official_repository import OfficialRepository
+    from hsrule.rag_config import RagConfigError, RagSettings
+
+    values = os.environ if env is None else env
+    settings = RagSettings.from_env(values)
+    url = (database_url or values.get("DATABASE_URL", "")).strip()
+    if not url:
+        raise RagConfigError("DATABASE_URL이 설정되지 않았습니다.")
+    return create_regulation_adapter(OfficialRepository(url), settings=settings)

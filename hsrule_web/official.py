@@ -6,6 +6,7 @@ SELECT 권한만 준다. 모든 URL은 서버가 만든다. 공식 원문 링크
 """
 import re
 from contextlib import closing, contextmanager
+from typing import TYPE_CHECKING
 from urllib.parse import quote
 
 import psycopg2
@@ -14,6 +15,9 @@ from psycopg2.extras import RealDictCursor
 
 from hsrule_crawler.collect import official_url
 from hsrule_web.errors import APIError
+
+if TYPE_CHECKING:
+    from hsrule_web.contracts import OfficialExcerptReference
 
 REGULATION_ID_PATTERN = r"^[1-9][0-9]{0,9}$"
 REVISION_ID_PATTERN = r"^[1-9][0-9]{0,9}:[1-9][0-9]{0,9}$"
@@ -46,14 +50,14 @@ def not_found(kind: str) -> APIError:
     return APIError(404, f"official_{kind}_not_found", messages[kind])
 
 
+def unavailable() -> APIError:
+    return APIError(503, "official_unavailable", "공식 규정 저장소를 사용할 수 없습니다.")
+
+
 def require_official(source: "OfficialSource | None") -> "OfficialSource":
     if source is None:
         raise APIError(503, "official_not_configured", "공식 규정 저장소가 설정되지 않았습니다.")
     return source
-
-
-def unavailable() -> APIError:
-    return APIError(503, "official_unavailable", "공식 규정 저장소를 사용할 수 없습니다.")
 
 
 def session_dsn(database_url: str) -> str:
@@ -77,12 +81,12 @@ class OfficialSource:
         self._dsn = session_dsn(database_url)
 
     @contextmanager
-    def _cursor(self):
+    def _cursor(self, *, isolation_level: str | None = None):
         try:
             # 마이그레이션·복원이 테이블을 잠그거나 쿼리가 느려도 요청이 무한정 기다리지 않게 한다. 기다린 요청이
             # 워커 스레드를 모두 차지하면 서버 전체(/health/live 포함)가 응답하지 않는다(#19 오류 점검에서 재현).
             with closing(psycopg2.connect(self._dsn)) as conn:
-                conn.set_session(readonly=True)
+                conn.set_session(readonly=True, isolation_level=isolation_level)
                 with conn, conn.cursor(cursor_factory=RealDictCursor) as cursor:
                     yield cursor
         except (psycopg2.OperationalError, psycopg2.ProgrammingError, psycopg2.InterfaceError):
@@ -152,20 +156,37 @@ class OfficialSource:
                            (revision["revision_id"],))
             return snapshot, regulation, revision, articles, cursor.fetchall()
 
-    def cited_revisions(self, revision_ids) -> dict[str, dict]:
-        """인용 검증용(#66). 개정마다 규정 상태·공개 범위, 개정 상태·본문 길이(코드 포인트), 조문 범위를 낸다.
-        본문은 가져오지 않는다. 없는 개정은 결과에서 빠진다."""
-        ids = sorted(set(revision_ids))
-        if not ids:
+    def cited_revisions(self, ranges: list[tuple[str, int, int]], *, include_excerpts: bool = False) -> dict[str, dict]:
+        """개정과 조문 메타데이터, 인용한 범위의 해시를 같은 시점의 데이터로 조회한다."""
+        ranges = sorted(set(ranges))
+        if not ranges:
             return {}
-        with self._cursor() as cursor:
+        revision_ids, starts, ends = zip(*ranges)
+        with self._cursor(isolation_level="REPEATABLE READ") as cursor:
             cursor.execute("""
+                WITH excerpts(revision_id, start_offset, end_offset) AS (
+                    SELECT * FROM unnest(%s::text[], %s::integer[], %s::integer[])
+                )
                 SELECT r.revision_id, r.regulation_id, r.history, r.status AS revision_status, r.effective_date,
-                       char_length(r.text) AS text_length, g.title, g.visibility, g.status
-                FROM src_revisions r JOIN src_regulations g ON g.regulation_id = r.regulation_id
-                WHERE r.revision_id = ANY(%s)
-            """, (ids,))
-            found = {row["revision_id"]: dict(row, articles=[]) for row in cursor.fetchall()}
+                       char_length(r.text) AS text_length, g.title, g.visibility, g.status,
+                       e.start_offset, e.end_offset,
+                       encode(sha256(convert_to(span.body, 'UTF8')), 'hex') AS excerpt_sha256,
+                       CASE WHEN %s THEN span.body END AS excerpt
+                FROM excerpts e
+                JOIN src_revisions r ON r.revision_id = e.revision_id
+                JOIN src_regulations g ON g.regulation_id = r.regulation_id
+                CROSS JOIN LATERAL (
+                    SELECT CASE WHEN e.end_offset <= char_length(r.text)
+                                THEN substr(r.text, e.start_offset + 1, e.end_offset - e.start_offset) END AS body
+                ) span
+            """, (list(revision_ids), list(starts), list(ends), include_excerpts))
+            found: dict[str, dict] = {}
+            for row in cursor.fetchall():
+                revision = found.setdefault(row["revision_id"], dict(row, articles=[], excerpt_hashes={}, excerpts={}))
+                offsets = row["start_offset"], row["end_offset"]
+                revision["excerpt_hashes"][offsets] = row["excerpt_sha256"]
+                if include_excerpts:
+                    revision["excerpts"][offsets] = row["excerpt"]
             cursor.execute("""
                 SELECT revision_id, label, kind, start_offset, end_offset FROM src_articles
                 WHERE revision_id = ANY(%s) ORDER BY revision_id, ordinal
@@ -260,70 +281,46 @@ def _cited_article(label: str, articles: list[dict]) -> int | None:
     return None
 
 
-def usable_revision(regulation_id: str, revision: dict | None, *, include_private: bool) -> bool:
-    """인용할 수 있는 개정인지: 원천 DB에 있고 그 규정의 현재 시행 개정이며 본문이 있고, 폐지되지 않았고,
-    공개 질의면 공개 규정이다."""
-    return (revision is not None and revision["regulation_id"] == regulation_id
-            and revision["revision_status"] == "current" and revision["text_length"] is not None
-            and revision["status"] in LISTED_STATUSES
-            and (revision["visibility"] == "public" or include_private))
-
-
-def resolve_label(label: str, articles: list[dict]) -> tuple[bool, int | None]:
-    """(허용 여부, 원천 조문 위치). 조문 밖 구간(머리말·장 제목·별표)이면 (True, None),
-    원천 DB에 없는데 조문처럼 보이는 라벨이면 (False, None)."""
-    label = _compact(label)
-    index = _cited_article(label, articles) if label else None
-    return (index is not None or not ARTICLE_LIKE.match(label)), index
-
-
-def cited_links(regulation_id: str, revision: dict, article: str | None) -> dict:
-    history = revision["history"]
-    return {"history": history, "title": revision["title"], "article": article,
-            "url": official_url(int(regulation_id), history),
-            "api_url": article_path(regulation_id, history, article) if article else revision_path(regulation_id, history)}
-
-
-def verify_evidence(evidence, article_label: str, revision: dict | None) -> dict | None:
-    """충돌 분석 근거(#67)를 원천 DB 기준으로 확인한다. 근거에는 문자 범위가 없으므로 개정과 조문 라벨만 본다.
-    관리자 분석이라 비공개 규정도 허용한다. 허용되지 않으면 None."""
-    if not usable_revision(evidence.regulation_id, revision, include_private=True):
-        return None
-    allowed, index = resolve_label(article_label, revision["articles"])
-    if not allowed:
-        return None
-    article = revision["articles"][index]["label"] if index is not None else None
-    return {"regulation_id": evidence.regulation_id, "revision_id": evidence.revision_id,
-            **cited_links(evidence.regulation_id, revision, article)}
-
-
-def verify_citation(reference, revision: dict | None, *, include_private: bool) -> dict | None:
+def verify_citation(reference: "OfficialExcerptReference", revision: dict | None, *,
+                    article_id: str, include_private: bool) -> dict | None:
     """원천 DB 기준으로 공식 출처 하나를 확인하고 응답 항목을 만든다. 허용되지 않으면 None.
 
     - 개정이 원천 DB에 있고 그 규정의 현재 시행 개정이며 본문이 있어야 한다(다른·이전·예정 개정 거부).
     - 규정이 폐지되지 않았고, 공개 질의면 공개 규정이어야 한다.
     - 문자 범위가 본문 안이어야 한다. 조문 라벨이 있으면 그 조문의 범위(앞뒤 조문 사이)를 벗어나지 않아야 한다.
       조문 밖 구간(머리말·별표)이라고 하면 어떤 조문과도 겹치지 않아야 하고, 조문처럼 보이는 없는 라벨은 거부한다.
+    - 색인이 제공한 발췌와 같은 범위의 원문 해시가 일치해야 한다.
     """
-    if not usable_revision(reference.regulation_id, revision, include_private=include_private):
+    if revision is None or revision["regulation_id"] != reference.regulation_id:
+        return None
+    if (revision["revision_status"] != "current" or revision["text_length"] is None
+            or revision["status"] not in LISTED_STATUSES
+            or (revision["visibility"] != "public" and not include_private)):
         return None
     start, end, length = reference.source_start, reference.source_end, revision["text_length"]
     if not 0 <= start < end <= length:
         return None
-    articles = revision["articles"]
-    allowed, index = resolve_label(reference.article_id, articles)
-    if not allowed:
+    if revision["excerpt_hashes"].get((start, end)) != reference.source_sha256:
         return None
+    articles = revision["articles"]
+    label = _compact(article_id)
+    index = _cited_article(label, articles) if label else None
     if index is None:
-        if any(a["start_offset"] < end and start < a["end_offset"] for a in articles):
+        if ARTICLE_LIKE.match(label) or any(a["start_offset"] < end and start < a["end_offset"] for a in articles):
             return None
         article = None
+        spans_context = False
     else:
         low = articles[index - 1]["end_offset"] if index > 0 else 0
         high = articles[index + 1]["start_offset"] if index + 1 < len(articles) else length
         if not low <= start < end <= high:
             return None
         article = articles[index]["label"]
-    return {"kind": "official_html", "regulation_id": reference.regulation_id, "revision_id": reference.revision_id,
-            **cited_links(reference.regulation_id, revision, article), "start": start, "end": end,
-            "effective_date": revision["effective_date"], "chunk_id": reference.chunk_id, "score": reference.score}
+        spans_context = start < articles[index]["start_offset"] or end > articles[index]["end_offset"]
+    rid, history = reference.regulation_id, revision["history"]
+    return {"kind": "official_html", "regulation_id": rid, "revision_id": reference.revision_id, "history": history,
+            "title": revision["title"], "article": article, "start": start, "end": end,
+            "effective_date": revision["effective_date"], "url": official_url(int(rid), history),
+            "api_url": article_path(rid, history, article) if article else revision_path(rid, history),
+            "revision_api_url": revision_path(rid, history) if spans_context else None,
+            "chunk_id": reference.chunk_id}

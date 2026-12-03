@@ -29,7 +29,7 @@ from hsrule_web.contracts import (
 )
 from hsrule_web.documents import MAX_PDF_BYTES, display_filename, parse_pdf, read_upload
 from hsrule_web.errors import APIError
-from hsrule_web.official import require_official, verify_evidence
+from hsrule_web.official import OfficialSource, require_official, verify_citation
 
 router = APIRouter(tags=["teacher"])
 
@@ -124,6 +124,7 @@ def conflict_summary(scope: dict, conflicts: list[ConflictItem], language: str) 
     웹 서버는 RAG 패키지 없이도 떠야 하므로 hsrule.conflict를 가져오지 않는다.
     """
     done, total, without = scope["passages_analyzed"], scope["passages_total"], scope["passages_without_candidates"]
+    dropped = scope["dropped_findings"]
     if language == "ko":
         head = f"문단 {total}개 중 {done}개를 검토했고 충돌 가능성 {len(conflicts)}건을 찾았습니다."
         if scope["stopped_for_time"]:
@@ -132,6 +133,8 @@ def conflict_summary(scope: dict, conflicts: list[ConflictItem], language: str) 
             head += " 분량 한도로 일부 문단은 검토하지 못했습니다."
         if without:
             head += f" {without}개 문단은 비교할 규정 후보가 없어 판단하지 않았습니다."
+        if dropped:
+            head += f" 지적 {dropped}건은 근거를 확인할 수 없어 제외했습니다."
     else:
         head = f"Reviewed {done} of {total} passages and found {len(conflicts)} possible conflict(s)."
         if scope["stopped_for_time"]:
@@ -140,23 +143,32 @@ def conflict_summary(scope: dict, conflicts: list[ConflictItem], language: str) 
             head += " Some passages were not reviewed because of the size limit."
         if without:
             head += f" {without} passage(s) had no regulation candidates and were not judged."
+        if dropped:
+            head += f" {dropped} finding(s) were excluded because their evidence could not be verified."
     details = [f"{f'{c.regulation} {c.article}'.strip()}: {c.issue}" for c in conflicts[:3]]
     return " ".join([head] + details)
 
 
-def verified_conflict(official, result: ConflictResult, filename: str, language: str) -> ConflictResponse:
+def verified_conflict(official: OfficialSource, result: ConflictResult, filename: str, language: str) -> ConflictResponse:
     """지적·권고의 근거를 원천 DB로 확인한다(#67). 하나라도 허용되지 않으면 전체 결과를 502로 거부한다.
 
     관리자 분석이므로 비공개 규정 근거도 허용한다. 제목·URL은 원천 DB로 만들고, 처리 범위(scope)는 그대로 전한다.
     """
     items = [*result.conflicts, *result.recommendation_details]
-    revisions = official.cited_revisions(item.evidence.revision_id for item in items)
+    ranges = [(item.evidence.revision_id, item.evidence.source_start, item.evidence.source_end) for item in items]
+    revisions = official.cited_revisions(ranges, include_excerpts=True)
 
     def evidence_of(item) -> dict:
-        checked = verify_evidence(item.evidence, item.article, revisions.get(item.evidence.revision_id))
+        reference = item.evidence
+        revision = revisions.get(reference.revision_id)
+        checked = verify_citation(reference, revision, article_id=item.article, include_private=True)
         if checked is None:
             raise invalid_rag_response()
-        return item.evidence.model_dump() | checked
+        excerpt = " ".join(revision["excerpts"][reference.source_start, reference.source_end].split())
+        if len(excerpt) > 300:
+            excerpt = excerpt[:300] + "…"
+        document = reference.model_dump(include={"document_passage", "document_excerpt"})
+        return checked | document | {"regulation_excerpt": excerpt}
 
     conflicts = []
     for item in result.conflicts:
