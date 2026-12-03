@@ -33,7 +33,10 @@ DATABASE_URL="$APP_URL" uvicorn server:app ...
 |---|---|---|
 | `web_documents` | `SELECT, INSERT, UPDATE, DELETE` | `UPDATE`는 행을 바꾸려는 것이 아니라 `SELECT … FOR UPDATE`(삭제)·`FOR SHARE`(본문 조회)에 필요하다. 빼면 본문 조회가 실패하는 것을 확인했다. |
 | `web_document_pages` | `SELECT, INSERT` | 페이지 삭제는 `ON DELETE CASCADE`가 테이블 소유자 권한으로 처리한다. |
+| `web_rag_settings` | `SELECT, INSERT` | 관리자 RAG 설정의 새 버전을 추가하고 최신 버전을 읽는다. 이전 행은 보존한다. |
 | `web_migrations` | 없음 | 앱은 이력을 읽거나 쓰지 않는다. |
+
+관리자 설정 `0002_rag_settings.sql`을 기존 DB에 적용한 뒤 앱 역할에 권한을 다시 부여한다. `hsrule_web.backup`은 PDF 문서 전용이다. 관리자 설정과 변경 이력은 DB 백업의 `web_rag_settings` 테이블에서 보관한다. [관리자 설정 API](api-contract.md#관리자-rag-설정-75)
 
 앱 계정은 `CREATE`·`DROP`·`TRUNCATE`·이력 조회가 거부된다(`test_cli_migrates_and_grants_an_app_role_row_access_only`). 새 DB의 `public` 스키마에서는 `REVOKE CREATE ON SCHEMA public FROM PUBLIC`도 함께 한다(PostgreSQL 15부터 기본값).
 

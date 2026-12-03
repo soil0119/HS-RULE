@@ -24,6 +24,7 @@ from test_web_documents import make_pdf
 
 DSN = os.getenv("HSRULE_WEB_TEST_DSN")
 BASELINE = "0001_web_documents.sql"
+WEB_MIGRATIONS = [BASELINE, "0002_rag_settings.sql"]
 
 
 class HistoryTableNameTests(unittest.TestCase):
@@ -69,9 +70,9 @@ class DocumentStoreOpsTests(unittest.TestCase):
     # --- migration ---------------------------------------------------------------------------------
 
     def test_fresh_database_records_the_baseline_once(self):
-        self.assertEqual(self.store.initialize(), [BASELINE])
+        self.assertEqual(self.store.initialize(), WEB_MIGRATIONS)
         self.assertEqual(self.store.initialize(), [])
-        self.assertEqual(self.query("SELECT name FROM web_migrations"), [(BASELINE,)])
+        self.assertEqual(self.query("SELECT name FROM web_migrations ORDER BY name"), [(name,) for name in WEB_MIGRATIONS])
         self.assertTrue(self.store.health())
 
     def test_pre_migration_database_adopts_the_baseline_without_changing_data(self):
@@ -83,7 +84,7 @@ class DocumentStoreOpsTests(unittest.TestCase):
         document = self.store.save(data, "kept.pdf", visibility="public")
         before = self.rows()
 
-        self.assertEqual(self.store.initialize(), [BASELINE])
+        self.assertEqual(self.store.initialize(), WEB_MIGRATIONS)
         self.assertEqual(self.rows(), before)
         self.assertEqual(self.files(), [f"{document.id}.pdf"])
         self.assertEqual(self.store.file_path(document.id).read_bytes(), data)
@@ -99,8 +100,8 @@ class DocumentStoreOpsTests(unittest.TestCase):
 
         with ThreadPoolExecutor(max_workers=workers) as pool:
             results = [future.result(timeout=10) for future in [pool.submit(initialize) for _ in range(workers)]]
-        self.assertEqual(sorted(results), [[]] * (workers - 1) + [[BASELINE]])
-        self.assertEqual(self.query("SELECT name FROM web_migrations"), [(BASELINE,)])
+        self.assertEqual(sorted(results), [[]] * (workers - 1) + [WEB_MIGRATIONS])
+        self.assertEqual(self.query("SELECT name FROM web_migrations ORDER BY name"), [(name,) for name in WEB_MIGRATIONS])
 
     def test_edited_baseline_is_refused(self):
         from hsrule.migrations import MigrationError
@@ -147,11 +148,17 @@ class DocumentStoreOpsTests(unittest.TestCase):
         self.assertEqual(self.rows(), ([], []))
         self.assertEqual(self.files(), [])
 
-        # The app role cannot change the schema or read the migration history.
+        with closing(psycopg2.connect(app_dsn)) as conn, conn, conn.cursor() as cur:
+            cur.execute("INSERT INTO web_rag_settings (revision, retrieval_k, min_cosine) VALUES (1, 6, 0.25)")
+            cur.execute("SELECT revision, updated_by FROM web_rag_settings")
+            self.assertEqual(cur.fetchall(), [(1, "admin")])
+
+        # The app role cannot change the schema, settings history or migration history.
         with self.assertRaises(APIError):
             app.initialize()
         for statement in ("CREATE TABLE web_extra (id int)", "DROP TABLE web_document_pages",
-                          "TRUNCATE web_documents", "SELECT * FROM web_migrations"):
+                          "TRUNCATE web_documents", "SELECT * FROM web_migrations",
+                          "UPDATE web_rag_settings SET retrieval_k = 9", "DELETE FROM web_rag_settings"):
             with self.subTest(statement=statement), closing(psycopg2.connect(app_dsn)) as conn:
                 with self.assertRaises(psycopg2.errors.InsufficientPrivilege), conn, conn.cursor() as cur:
                     cur.execute(statement)

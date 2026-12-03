@@ -202,8 +202,8 @@ class SourceStoreTests(unittest.TestCase):
         with closing(self.psycopg2.connect(dsn)) as conn, conn, conn.cursor() as cur:
             cur.execute("SELECT id FROM web_documents")
             self.assertEqual(cur.fetchall(), [("a" * 32,)])
-            cur.execute("SELECT name FROM web_migrations")
-            self.assertEqual(cur.fetchall(), [("0001_web_documents.sql",)])
+            cur.execute("SELECT name FROM web_migrations ORDER BY name")
+            self.assertEqual(cur.fetchall(), [("0001_web_documents.sql",), ("0002_rag_settings.sql",)])
 
     def test_concurrent_initialize_applies_once(self):
         schema = "src_race_" + uuid4().hex

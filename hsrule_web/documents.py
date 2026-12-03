@@ -33,6 +33,7 @@ MIGRATION_LOCK = int.from_bytes(hashlib.sha256(b"hsrule_web.migrations").digest(
 APP_PRIVILEGES = {
     "web_documents": ("SELECT", "INSERT", "UPDATE", "DELETE"),
     "web_document_pages": ("SELECT", "INSERT"),
+    "web_rag_settings": ("SELECT", "INSERT"),
 }
 METADATA_COLUMNS = "id, title, filename, visibility, content_hash, page_count, warnings"
 

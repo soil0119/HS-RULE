@@ -6,6 +6,8 @@ import os
 import re
 from dataclasses import dataclass
 
+from hsrule.official_retrieval import MIN_COSINE
+
 PROVIDERS = ("gemini", "groq")
 DEFAULT_PROVIDER = "groq"
 # 종료되었거나 지원 목록에서 빠진 모델. 설정에 있어도 거부한다.
@@ -28,6 +30,14 @@ class RagSettings:
     history_limit: int = 12
     temperature: float = 0.0
     prompt_version: str | None = None
+    min_cosine: float = MIN_COSINE
+
+    @property
+    def supports_temperature(self) -> bool:
+        if self.provider == "groq":
+            return True
+        generation = _gemini_generation(self.model)
+        return generation is not None and generation < 3
 
     @classmethod
     def from_env(cls, env=None) -> "RagSettings":
@@ -74,10 +84,9 @@ def create_llm(settings: RagSettings):
         # vertexai를 비워 두면 GOOGLE_GENAI_USE_VERTEXAI 같은 환경변수에 따라 Vertex AI로 바뀔 수 있다.
         options = {"model": settings.model, "google_api_key": settings.api_key, "max_retries": 1, "timeout": 60,
                    "vertexai": False}
-        generation = _gemini_generation(settings.model)
         # Gemini 3 이후 모델은 Google이 기본 temperature 유지를 권고한다(낮추면 반복·품질 저하 가능).
         # 이 경우 값을 넘기지 않아 라이브러리 기본값을 따른다.
-        if generation is not None and generation < 3:
+        if settings.supports_temperature:
             options["temperature"] = settings.temperature
         return ChatGoogleGenerativeAI(**options)
     from langchain_groq import ChatGroq
