@@ -13,6 +13,7 @@ from pydantic import BaseModel, Field, ValidationError
 from hsrule.chains import RegulationChain, is_generation_failure, is_rate_limited, is_timeout_error
 from hsrule.conditions import (GROUNDING_NOTICE, attach_questions, check_grounding, clarification,
                                detect_conditions, format_conditions)
+from hsrule.official_retrieval import query_articles
 
 REFUSAL = {
     "ko": "제공된 공식 규정에서 이 질문에 해당하는 근거를 찾지 못했습니다. 담당 부서에 문의해 주세요.",
@@ -120,6 +121,36 @@ def validate(parsed: ModelAnswer, docs, *, include_private: bool = False) -> tup
     return kept, dropped
 
 
+_BARE_ARTICLE = re.compile(
+    r"(?:제?\s*\d+\s*조(?:\s*의\s*\d+)?(?:의?\s*(?:내용|본문|원문))?(?:을|를|는|은|가|이)?"
+    r"(?:\s*(?:알려\s*(?:줘요?|주세요)|보여\s*주세요|뭐야|무엇인가요))?"
+    r"|(?:(?:what does|what is|show me|read|quote)\s+)?(?:article|art\.?)\s*\d+"
+    r"(?:\s*-\s*\d+)?(?:\s+say)?)\s*[?.!]*",
+    re.IGNORECASE,
+)
+
+
+def ask_which_regulation(query: str, docs, language: str, include_private: bool) -> str | None:
+    """A bare article number cannot identify which of the matching official regulations applies."""
+    if not _BARE_ARTICLE.fullmatch(query.strip()):
+        return None
+    article_ids = query_articles(query)
+    if len(article_ids) != 1:
+        return None
+    article = article_ids[0]
+    regulations = {
+        doc.metadata["regulation_id"] for doc in docs
+        if doc.metadata["article_id"] == article and doc.metadata["source_kind"] == "official_html"
+        and (include_private or doc.metadata["visibility"] == "public")
+    }
+    if len(regulations) < 2:
+        return None
+    if language == "ko":
+        return f"어느 규정의 {article}를 찾으시나요? 규정명을 알려 주세요."
+    number = article.removeprefix("제").replace("조의", "-").removesuffix("조")
+    return f"Which regulation does Article {number} refer to? Please enter its name."
+
+
 class CitedAnswerer:
     def __init__(self, llm, searcher, *, k: int = 6, history_limit: int = 12, max_parse_attempts: int = 2,
                  prompt_version: str | None = None):
@@ -151,12 +182,18 @@ class CitedAnswerer:
         docs = state["docs"]
         user_texts = [question] + [m.get("content", "") for m in messages or [] if m.get("role") == "user"]
         provided = detect_conditions(user_texts)
-        no_clarification = {"needed": False, "questions": [], "missing": [], "dropped_personal_questions": 0}
-        if not docs:  # 근거 후보가 없으면 모델을 부르지 않고 거절한다(근거 없음).
-            return {"answer": REFUSAL[language], "found": False, "sources": [], "followups": [],
-                    "reason": "no_evidence", "clarification": no_clarification, "usage": dict(state["usage"]),
-                    "grounding": {"checked": 0, "unsupported": [], "unsupported_articles": [], "verified": True,
-                                  "repaired": False}}
+        interpreted_question = state["search_query"] if state["history"] else state["question"]
+        which_regulation = ask_which_regulation(interpreted_question, docs, language, include_private)
+        if not docs or which_regulation:
+            return {
+                "answer": which_regulation or REFUSAL[language], "found": False, "sources": [], "followups": [],
+                "reason": "ambiguous_article" if which_regulation else "no_evidence",
+                "clarification": {"needed": bool(which_regulation), "questions": [which_regulation] if which_regulation else [],
+                                  "missing": [], "dropped_personal_questions": 0},
+                "usage": dict(state["usage"]),
+                "grounding": {"checked": 0, "unsupported": [], "unsupported_articles": [],
+                              "verified": True, "repaired": False},
+            }
         state["provided_conditions"] = provided
         parsed, messages_used = self._ask(state)
         kept, dropped = validate(parsed, docs, include_private=include_private)

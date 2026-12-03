@@ -6,7 +6,7 @@ from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
 from langchain_core.messages import AIMessage
 
 from hsrule.answering import REFUSAL, CitedAnswerer, RagError, extract_json
-from tests.test_chains import StubSearcher
+from tests.test_chains import StubSearcher, hit
 
 
 SECRET = "gsk_live_abcdef123456"
@@ -45,6 +45,36 @@ class CitationTests(unittest.TestCase):
         self.assertEqual(result["sources"][0]["revision_id"], "20:1")
         self.assertNotIn("page_start", result["sources"][0])
         self.assertEqual(result["followups"], ["신청은?"])
+
+    def test_bare_article_number_asks_which_regulation_without_generating_an_answer(self):
+        first = hit(article="제34조")
+        second = dict(hit(index=4, article="제34조"), regulation_id="104", revision_id="104:1",
+                      title="학사운영규정")
+        for question, language, expected in (
+            ("What does Article 34 say?", "en", "Which regulation"),
+            ("제34조 내용을 알려 주세요.", "ko", "어느 규정"),
+        ):
+            with self.subTest(language=language):
+                result = answerer(searcher=StubSearcher([first, second])).answer(question, language=language)
+                self.assertFalse(result["found"])
+                self.assertEqual(result["sources"], [])
+                self.assertIn(expected, result["answer"])
+                self.assertTrue(result["clarification"]["needed"])
+                self.assertEqual(result["usage"]["calls"], 0)
+
+    def test_named_article_and_single_regulation_do_not_require_clarification(self):
+        first, duplicate = hit(), hit(index=4)
+        other = dict(hit(index=5), regulation_id="104", revision_id="104:1")
+        private = dict(other, visibility="private")
+        for question, hits in (
+            ("한성대학교 학칙 제40조를 알려줘", [first, other]),
+            ("제40조를 알려줘", [first, duplicate]),
+            ("제40조를 알려줘", [first, private]),
+        ):
+            with self.subTest(question=question, hits=hits):
+                result = answerer(GOOD, searcher=StubSearcher(hits)).answer(question)
+                self.assertTrue(result["found"])
+                self.assertFalse(result["clarification"]["needed"])
 
     def test_fenced_and_surrounded_json_is_accepted(self):
         self.assertEqual(extract_json("설명\n```json\n{\"a\": 1}\n```")["a"], 1)
