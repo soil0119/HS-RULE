@@ -342,6 +342,26 @@ class OfficialRepository:
             return changed
 
 
+    def article_chunks(self, regulation_id: str, article_id: str, *, revision_id: str | None = None,
+                       include_private: bool = False) -> list[dict]:
+        """개정을 넘어 같은 조문을 찾는다(#60). 키는 (regulation_id, 조문 라벨)이다.
+
+        revision_id가 없으면 현재 개정에서, 있으면 그 개정(색인에 남아 있는 이전 개정 포함)에서 찾는다.
+        이전 개정을 인용한 기록을 현재 개정의 같은 조문으로 안내할 때 쓴다. 청크 ID·사이트 조문 ID는
+        개정마다 바뀌므로 이 조회에 쓰지 않는다. 띄어쓰기 차이는 무시한다.
+        """
+        label = "".join(article_id.split())
+        with self.cursor() as cursor:
+            cursor.execute(f"""
+                SELECT {self._CANDIDATE}, c.ordinal
+                FROM hs_reg_chunks c JOIN hs_reg_revisions r USING (revision_id)
+                WHERE c.regulation_id = %s AND c.article_id = %s
+                  AND (CASE WHEN %s::text IS NULL THEN r.is_current ELSE c.revision_id = %s END)
+                  AND (%s OR c.visibility = 'public')
+                ORDER BY c.revision_id, c.ordinal
+            """, (regulation_id, label, revision_id, revision_id, include_private))
+            return cursor.fetchall()
+
     def rebuild(self) -> None:
         """색인을 비운다. 모델이나 청킹 설정을 바꿀 때만 명시적으로 호출한다(migration에는 넣지 않는다)."""
         with self.cursor() as cursor:
