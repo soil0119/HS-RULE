@@ -304,6 +304,16 @@ class OfficialRepository:
         # 벡터 질의는 인덱스가 정렬을 제공해야 하므로 SQL에서 2차 키를 쓰지 않고 여기서 동순위를 정한다.
         return sorted(rows, key=lambda row: (-float(row["score"]), row["id"]))
 
+    def searchable_regulation_titles(self, *, include_private=False, timeout_ms=None) -> list[dict]:
+        """현재의 공식 규정 제목만 질의 범위 해석에 사용한다."""
+        with self._search_cursor(timeout_ms) as cursor:
+            cursor.execute("""
+                SELECT regulation_id, title FROM hs_reg_revisions
+                WHERE is_current AND regulation_id NOT LIKE 'pdf-%%'
+                  AND (%s OR visibility = 'public')
+            """, (include_private,))
+            return cursor.fetchall()
+
     def vector_candidates(self, embedding, *, limit=20, include_private=False, regulation_ids=None,
                           revision_ids=None, include_deleted=False, timeout_ms=None) -> list[dict]:
         """코사인 유사도 상위 후보. score는 1 - 코사인 거리이며 score_kind는 cosine이다."""
