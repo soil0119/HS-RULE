@@ -382,8 +382,9 @@ def chunk_regulation(regulation: dict, tokenizer, max_tokens: int = 128, overlap
                 "content": content, "embedding_text": prefix + content,
                 "references": extract_references(content, unit["article_id"], regulation["title"]),
                 "deleted": bool(unit.get("dom_deleted")) or _is_deleted(unit, text[unit["start"]:unit["end"]]),
-                "source_id": unit.get("source_id", ""), "dom_label": unit.get("dom_label", ""),
+                "source_id": unit.get("source_id", ""),
             })
+            chunks[-1]["dom_label"] = unit.get("dom_label", "")  # 소속 DOM 조문 라벨(verify_chunks가 조문별로 묶는다)
     return chunks
 
 
