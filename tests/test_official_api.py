@@ -1,4 +1,5 @@
 """공식 규정 목록·원문·개정·조문 조회 API (#19). 격리 PostgreSQL에서 테스트마다 새 스키마를 만든다."""
+import hashlib
 import json
 import os
 import tempfile
@@ -471,6 +472,40 @@ class OfficialApiTests(unittest.TestCase):
         self.assertEqual((body["conflicts"], body["scope"]["passages_without_candidates"], body["scope"]["complete"]),
                          ([], 1, False))
         self.assertIn("판단하지 않았습니다", body["summary"])
+
+    def test_conflict_marks_discarded_findings_as_incomplete(self):
+        item = self.seed()[0]
+        hit = next(h for h in official_hits(item) if h["article_id"] == "제1조")
+        finding = FINDING | {"conflicts": [dict(FINDING["conflicts"][0], candidate="C2")],
+                             "recommendations": []}
+        response = self.analyze(self.conflict_client([hit], finding))
+        self.assertEqual(response.status_code, 200, response.text)
+        body = response.json()
+        self.assertEqual(body["conflicts"], [])
+        self.assertEqual(body["scope"]["dropped_findings"], 1)
+        self.assertFalse(body["scope"]["complete"])
+        self.assertIn("지적 1건", body["summary"])
+
+    def test_conflict_rejects_old_evidence_after_same_revision_is_replaced(self):
+        item = make_item()
+        item["articles"][-1]["id"] = "addendum"
+        self.store.save_item(item)
+        original = next(h for h in official_hits(item) if h["article_id"] == "제2조")
+        first = self.analyze(self.conflict_client([original], FINDING))
+        self.assertEqual(first.status_code, 200, first.text)
+
+        corrected_text = item["text"].replace("본문", "수정")
+        corrected = item | {"text": corrected_text, "content_hash": hashlib.sha256(corrected_text.encode()).hexdigest(),
+                            "fetched_at": "2026-12-01T00:00:00+00:00"}
+        self.store.save_item(corrected, replace_content=True)
+        stale = self.analyze(self.conflict_client([original], FINDING))
+        self.assert_error(stale, 502, "rag_invalid_response")
+
+        refreshed = next(h for h in official_hits(corrected) if h["article_id"] == "제2조")
+        fresh = self.analyze(self.conflict_client([refreshed], FINDING))
+        self.assertEqual(fresh.status_code, 200, fresh.text)
+        evidence = fresh.json()["conflicts"][0]["evidence"]
+        self.assertIn("수정", evidence["regulation_excerpt"])
 
     def test_conflict_rejects_evidence_not_backed_by_the_source_db(self):
         second = self.seed()
