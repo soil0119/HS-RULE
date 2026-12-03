@@ -3,3 +3,5 @@
 {"id": "compliant-early-grad", "type": "compliant", "language": "ko", "filename": "조기졸업_안내.txt", "document": "조기졸업은 7학기만에 4학년 전 과정을 이수하고 전체 평점평균이 4.0 이상이며 과락이 없는 학생이 신청할 수 있다.", "expected_articles": []}
 {"id": "unrelated-parking", "type": "unrelated", "language": "ko", "filename": "주차_안내.txt", "document": "교내 주차 요금은 최초 30분 무료이고 이후 10분마다 500원을 받는다.", "expected_articles": []}
 {"id": "long-document", "type": "long_document", "language": "ko", "filename": "긴_지침.txt", "document": "PLACEHOLDER", "expected_articles": ["제40조"], "repeat_filler": 40}
+{"id": "conflict-early-grad-en", "type": "conflict", "language": "en", "filename": "draft_guideline.txt", "document": "Under this guideline, students may graduate early after completing all courses in 5 semesters.", "expected_articles": ["제40조"]}
+{"id": "compliant-credit-en", "type": "compliant", "language": "en", "filename": "credit_notice.txt", "document": "Students admitted in 2016 or later need at least 130 credits to graduate.", "expected_articles": []}
