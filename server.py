@@ -28,7 +28,7 @@ from hsrule_web.official import (
     LISTED_STATUSES, MAX_HISTORY, REGULATION_ID_PATTERN, OfficialSource, article_item, listed, not_found,
     regulation_summary, require_official, revision_meta, session_dsn, snapshot_info, verify_citation,
 )
-from hsrule_web.settings import BASE_DIR, Settings, env_values
+from hsrule_web.settings import BASE_DIR, Settings, rag_env_values
 from routers.teacher import router as teacher_router
 
 NO_CACHE = {"Cache-Control": "no-store"}
@@ -364,7 +364,12 @@ def rag_backend_from_env(settings: Settings):
         log.warning("RAG 패키지가 설치되지 않아 RAG 어댑터를 연결하지 않습니다. /query는 503 rag_not_connected입니다.")
         return None
     try:
-        return create_backend_from_env(session_dsn(settings.database_url), env=env_values())
+        env = rag_env_values()
+    except (OSError, UnicodeError):
+        log.warning("HSRULE_RAG_ENV_FILE을 읽지 못해 RAG 어댑터를 연결하지 않습니다.")
+        return None
+    try:
+        return create_backend_from_env(session_dsn(settings.database_url), env=env)
     except RagConfigError as error:
         log.warning("RAG 설정이 올바르지 않아 RAG 어댑터를 연결하지 않습니다: %s", error)
     except ImportError:  # 선택한 LLM 제공자 패키지가 없음(예: langchain-google-genai)

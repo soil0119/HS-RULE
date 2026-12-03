@@ -1,6 +1,6 @@
 # 공개 관리자 서버 배포
 
-`hs.officeworkkit.com`의 UI와 기존 FastAPI 서버를 같은 출처로 제공한다. 별도 관리자 회원가입 없이 `ADMIN_ID`·`ADMIN_PW` 한 쌍으로 로그인한다. PostgreSQL 문서 목록·PDF 업로드·다운로드·삭제는 실제 저장소를 사용한다. 이 구성은 모델을 설치하거나 RAG를 주입하지 않으므로 `/query`·`/conflict/`와 readiness `/health`는 503을 반환한다. 컨테이너 생존 점검은 `/health/live`를 사용한다. 현재 UI의 설정 저장은 비활성 상태이며 이 배포로 활성화되지 않는다.
+`hs.officeworkkit.com`의 UI와 FastAPI를 같은 출처로 제공한다. 별도 관리자 회원가입 없이 `ADMIN_ID`·`ADMIN_PW` 한 쌍으로 로그인한다. PostgreSQL 문서 목록·PDF 업로드·다운로드·삭제는 실제 저장소를 사용한다. 기본 Compose로 웹과 문서 저장소를 시작하면 `/query`·`/conflict/`와 readiness `/health`는 503을 반환한다. 컨테이너 생존 점검은 `/health/live`를 사용한다. 공식 원문과 RAG를 함께 제공하려면 [운영 RAG 배포](production-rag.md)의 Compose 오버레이를 적용한다.
 
 ## 구성과 경계
 
@@ -90,7 +90,7 @@ dc --profile setup run --rm -v /srv/hsrule-backups:/backups:ro bootstrap \
   python -m hsrule_web.backup verify "/backups/$BACKUP_ID"
 ```
 
-백업을 호스트 밖의 제한된 저장소에도 복사하고 주기적으로 빈 DB·빈 업로드 볼륨에서 복원을 연습한다. 이 도구는 웹 문서 테이블만 다루므로 향후 RAG 색인을 연결하면 DB 전체 `pg_dump` 백업도 별도로 추가한다.
+백업을 호스트 밖의 제한된 저장소에도 복사하고 주기적으로 빈 DB·빈 업로드 볼륨에서 복원을 연습한다. 공식 원천과 RAG 색인을 사용하는 환경은 [DB 전체 백업](production-rag.md#백업과-롤백)도 만든다.
 
 복원은 기존 서비스 정지 후 기존 볼륨을 보존한 상태에서 **새 이름의 빈 `pgdata`·`uploads` 볼륨**으로 진행한다. 두 볼륨의 `name`만 바꾸는 private Compose override를 추가해 사용한다. 고정 서브넷이 겹치므로 기존 프로젝트 네트워크를 남긴 채 두 번째 프로젝트를 동시에 기동하지 않는다. `docker compose down`은 볼륨을 유지하며 `down -v`는 사용하지 않는다. 새 DB를 기동한 뒤 아래 명령으로 복원하고 bootstrap으로 역할·권한을 부여한 후 API·web을 시작한다.
 
@@ -109,7 +109,7 @@ dc exec -T api python -m hsrule_web.storage_check --verify-hash
 
 UI·API만 되돌릴 때는 기록한 소스/이미지 태그로 돌아가 `dc up -d --wait --no-build api web`을 실행한다. DB migration 호환 여부를 먼저 확인한다. 호환되지 않으면 기존 볼륨을 덮어쓰지 않고 위 백업을 새 볼륨으로 복원한다. 공개 경로 장애는 Cloudflare의 기록한 Worker route·DNS로 되돌리고 Tunnel을 정지한다. 정적 UI로 되돌리는 동안 관리자 API 기능은 제공되지 않는다.
 
-빌드 컨텍스트는 `.dockerignore`의 파일 허용 목록으로 제한한다. API 이미지에는 웹 서버에 필요한 Python 파일·migration·기존 HTML/로고만, 공개 Nginx 이미지에는 `scripts/build_ui_site.py`가 만든 정적 UI만 복사한다. `.env`·ZIP·데이터·테스트·로그·백엔드 소스·`_headers`·`_redirects`는 공개 이미지에 포함하지 않는다. Nginx는 목록 밖의 URL에 404를 반환한다.
+빌드 컨텍스트는 `.dockerignore`의 파일 허용 목록으로 제한한다. 기본 API 이미지에는 웹 서버와 공식 원문 조회에 필요한 Python 파일·웹 migration·기존 HTML/로고를 넣는다. 공개 Nginx 이미지에는 `scripts/build_ui_site.py`가 만든 정적 UI를 넣는다. `.env`·ZIP·데이터·테스트·로그·백엔드 소스·`_headers`·`_redirects`는 공개 이미지에 포함하지 않는다. Nginx는 목록 밖의 URL에 404를 반환한다.
 
 ```sh
 # 예제값으로 구문만 점검하며 컨테이너는 시작하지 않는다.

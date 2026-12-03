@@ -67,11 +67,12 @@ def create_backend_from_env(database_url: str | None = None, env=None) -> Regula
     """웹 앱(create_app)에 넣을 RAG 백엔드를 환경 설정으로 만든다(#27, 앱 주입은 #20).
 
     LLM_PROVIDER·GROQ_*/GEMINI_*·RAG_RETRIEVAL_K·RAG_PROMPT_VERSION과 DATABASE_URL을 읽는다. 설정이 빠지면
-    RagConfigError를 낸다(앱은 이때 RAG 없이 시작해 /query가 503을 낸다). 임베딩 모델은 첫 질문 때 내려받으므로
-    앱 시작을 늦추지 않는다. 키는 로그·응답에 나오지 않는다.
+    RagConfigError를 낸다(앱은 이때 RAG 없이 시작해 /query가 503을 낸다). 임베딩 모델은 기본적으로 첫 질문 때
+    불러온다. HSRULE_PREWARM_EMBEDDINGS=1이면 준비된 모델을 앱 시작 중에 불러와 실행한다.
     """
     import os
 
+    from hsrule.embeddings import LocalEmbeddings
     from hsrule.official_repository import OfficialRepository
     from hsrule.rag_config import RagConfigError, RagSettings
 
@@ -80,4 +81,8 @@ def create_backend_from_env(database_url: str | None = None, env=None) -> Regula
     url = (database_url or values.get("DATABASE_URL", "")).strip()
     if not url:
         raise RagConfigError("DATABASE_URL이 설정되지 않았습니다.")
-    return create_regulation_adapter(OfficialRepository(url), settings=settings)
+    embeddings = LocalEmbeddings()
+    backend = create_regulation_adapter(OfficialRepository(url), embeddings=embeddings, settings=settings)
+    if values.get("HSRULE_PREWARM_EMBEDDINGS") == "1":
+        embeddings.embed_query("규정 임베딩 준비")
+    return backend

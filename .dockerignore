@@ -1,4 +1,5 @@
 **
+!requirements.txt
 !requirements-web.txt
 !server.py
 !index.html
@@ -11,8 +12,14 @@ routers/**
 !routers/teacher.py
 !hsrule/
 hsrule/**
-!hsrule/__init__.py
-!hsrule/migrations.py
+!hsrule/*.py
+!hsrule/migrations/
+!hsrule/migrations/*.sql
+!hsrule_crawler/
+hsrule_crawler/**
+!hsrule_crawler/*.py
+!hsrule_crawler/migrations/
+!hsrule_crawler/migrations/*.sql
 !hsrule_web/
 hsrule_web/**
 !hsrule_web/__init__.py
@@ -22,6 +29,7 @@ hsrule_web/**
 !hsrule_web/documents.py
 !hsrule_web/errors.py
 !hsrule_web/file_response.py
+!hsrule_web/official.py
 !hsrule_web/settings.py
 !hsrule_web/storage_check.py
 !hsrule_web/migrations/
@@ -52,3 +60,4 @@ deploy/**
 !deploy/Dockerfile
 !deploy/nginx.conf
 !deploy/bootstrap.py
+!deploy/rag_setup.py

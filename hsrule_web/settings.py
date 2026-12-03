@@ -14,8 +14,17 @@ PLACEHOLDERS = {"1234", "admin", "password", "changeme", "change-me", "secret",
 
 
 def env_values() -> dict[str, str]:
-    """`.env` 위에 실제 환경변수를 덮은 설정값. 웹 설정과 RAG 설정(#20)이 같은 값을 읽는다."""
+    """`.env` 위에 실제 환경변수를 덮은 설정값."""
     return {key: value for key, value in {**dotenv_values(BASE_DIR / ".env"), **environ}.items() if value is not None}
+
+
+def rag_env_values() -> dict[str, str]:
+    values = env_values()
+    if path := values.get("HSRULE_RAG_ENV_FILE"):
+        with open(path, encoding="utf-8") as stream:
+            provider = dotenv_values(stream=stream, interpolate=False)
+        values.update({key: value for key, value in provider.items() if value is not None})
+    return values
 
 
 def is_placeholder(value: str) -> bool:
