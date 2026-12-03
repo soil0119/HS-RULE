@@ -12,6 +12,7 @@
 |---|---|
 | `api` | 관리자·앱 DB 설정과 제공자 파일을 받는다. `hsrule_web`으로 공식 원천 5개 테이블과 `hs_reg_revisions`·`hs_reg_chunks`에 `SELECT`만 부여받는다. 기존 관리자 PDF 행 권한도 사용한다. |
 | `bootstrap`, `rag-ops` | DB 소유자 접속은 일회성 `setup` 작업에서 사용한다. `rag-ops`는 내부 `data` 네트워크에서 원천·색인 migration과 배치를 실행한다. |
+| `pdf-sync` | 선택 프로필에서 같은 CPU 임베딩 이미지와 기존 `DB_ADMIN_URL`로 PDF를 동기화한다. 내부 `data` 네트워크에서만 동작한다. |
 | `harvest` | 공식 공개 사이트에 접속한다. DB 자격증명과 제공자 파일을 받지 않는다. 수집 체크포인트와 스냅샷은 호스트의 작업 폴더에 쓴다. |
 
 아래 명령은 저장소 루트에서 실행한다. 환경마다 다른 DB·업로드 볼륨을 사용하고, 기본 Compose의 고정 서브넷 때문에 후보 환경은 별도 Docker 호스트 또는 별도 Docker 엔진에서 띄운다. 태그는 소스 커밋에 대응하는 새 값으로 정하고 이전 릴리스의 소스, 이미지 ID/태그, 모델 리비전, 적용한 스냅샷 ID를 보존한다.
@@ -28,6 +29,17 @@ dc_rag --profile setup run --rm --pull never rag-ops python deploy/rag_setup.py
 ```
 
 초기화는 기존 웹 문서와 업로드를 보존한다. 원천과 색인은 각자 migration 이력을 가지고 적용한 파일을 다시 실행하지 않는다. 같은 초기화를 재시도해도 기존 계정 비밀번호와 데이터는 유지된다. 웹 프로세스는 시작할 때 migration을 실행하지 않는다.
+
+## 보조 PDF 색인
+
+위 초기화가 끝난 환경에서 선택 프로필을 시작한다. 첫 회차는 기존 보조 PDF도 처리한다. 같은 API 이미지의 내장 CPU 임베딩 모델을 사용하며 DB에 저장된 페이지 텍스트를 처리한다. 업로드·삭제 API는 기존 앱 DB 권한을 사용한다.
+
+```sh
+dc_rag --profile pdf-sync up -d --no-build --pull never pdf-sync
+dc_rag --profile pdf-sync logs --tail 50 pdf-sync
+```
+
+한 번만 실행하려면 `dc_rag --profile pdf-sync run --rm --pull never pdf-sync python -m hsrule.pdf_index --sync`를 사용한다. 정기 작업이 실행 중이면 다음 회차에서 처리하거나 작업을 잠시 멈춘 뒤 실행한다. `failed`와 `busy`는 동기화 로그에 표시된다. 원천·색인 백업을 복원하거나 모델 구성을 변경할 때는 API와 함께 PDF 동기화 작업도 중지한다. [보조 PDF의 색인 범위](rag-pdf.md)
 
 ## 원천 갱신과 색인
 

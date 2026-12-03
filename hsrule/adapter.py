@@ -81,7 +81,8 @@ def create_backend_from_env(database_url: str | None = None, env=None) -> Regula
     if not url:
         raise RagConfigError("DATABASE_URL이 설정되지 않았습니다.")
     embeddings = LocalEmbeddings()
-    backend = create_regulation_adapter(OfficialRepository(url), embeddings=embeddings, settings=settings)
+    backend = create_regulation_adapter(OfficialRepository(url, require_stored_pdfs=True),
+                                        embeddings=embeddings, settings=settings)
     if values.get("HSRULE_PREWARM_EMBEDDINGS") == "1":
         embeddings.embed_query("규정 임베딩 준비")
     return backend

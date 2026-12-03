@@ -140,6 +140,11 @@ def create_app(
             raise APIError(503, "documents_not_configured", "문서 보관소가 설정되지 않았습니다.")
         return document_store
 
+    def with_index_status(documents: list[DocumentMetadata]) -> list[DocumentMetadata]:
+        if rag_backend is not None and isinstance(document_store, DocumentStore):
+            return document_store.with_index_status(documents)
+        return documents
+
     def find_document(document_id: str, admin: bool) -> DocumentMetadata:
         document = get_store().get(document_id, include_private=admin)
         if document is None or (not admin and document.metadata.visibility != "public"):
@@ -228,7 +233,7 @@ def create_app(
                 public_documents = None
         entries = [
             RuleItem(**metadata.model_dump(), name=metadata.title, url=source_url(metadata.id))
-            for metadata in public_documents or [] if metadata.visibility == "public"
+            for metadata in with_index_status(public_documents or []) if metadata.visibility == "public"
         ]
         if entries:
             chapters.append(RuleChapter(chapter="업로드 규정", rules=entries))
@@ -291,7 +296,7 @@ def create_app(
 
     @app.get("/uploaded-rules", response_model=AdminRulesResponse, dependencies=[Depends(require_admin)])
     def uploaded_rules():
-        return AdminRulesResponse(rules=get_store().list(include_private=True))
+        return AdminRulesResponse(rules=with_index_status(get_store().list(include_private=True)))
 
     @app.post("/upload-regulation", response_model=UploadResponse, status_code=201,
               dependencies=[Depends(require_admin)], max_body_size=MAX_MULTIPART_BODY)
@@ -301,7 +306,7 @@ def create_app(
         visibility: Annotated[Visibility, Form()] = "private",
     ):
         metadata = get_store().save(read_upload(file.file), file.filename or "", title=title, visibility=visibility)
-        return UploadResponse(document=metadata)
+        return UploadResponse(document=with_index_status([metadata])[0])
 
     @app.delete("/uploaded-rules/{document_id}", response_model=DeleteResponse,
                 dependencies=[Depends(require_admin)])
@@ -312,7 +317,7 @@ def create_app(
 
     @app.get("/documents/{document_id}", response_model=DocumentMetadata)
     def document_metadata(document_id: DocumentId, admin: bool = Depends(optional_admin)):
-        return find_document(document_id, admin)
+        return with_index_status([find_document(document_id, admin)])[0]
 
     @app.get("/documents/{document_id}/file", response_class=SourcePDFResponse)
     def document_file(document_id: DocumentId, admin: bool = Depends(optional_admin)):

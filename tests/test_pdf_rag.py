@@ -10,6 +10,7 @@ import tempfile
 import unittest
 from contextlib import closing
 from pathlib import Path
+from unittest.mock import patch
 from uuid import uuid4
 
 from hsrule.official_chunking import chunk_regulation, verify_chunks
@@ -94,12 +95,32 @@ class BackendFactoryTests(unittest.TestCase):  # #27: 앱에 넣을 백엔드
                "DATABASE_URL": "postgresql://u:p@127.0.0.1:1/none", "RAG_PROMPT_VERSION": "2026-12-03"}
         backend = create_backend_from_env(env=env)
         self.assertIsInstance(backend, RegulationAdapter)
+        self.assertTrue(backend._searcher.repository.require_stored_pdfs)
         self.assertEqual(backend.describe()["prompt_version"], "2026-12-03")
         self.assertNotIn("sentence_transformers", sys.modules)  # 첫 질문 전에는 모델을 내려받지 않는다
         with self.assertRaises(RagConfigError):
             create_backend_from_env(env={key: value for key, value in env.items() if key != "DATABASE_URL"})
         with self.assertRaises(RagConfigError):
             create_backend_from_env(env={"DATABASE_URL": "x"})
+
+
+class PdfSyncCommandTests(unittest.TestCase):
+    def test_watch_retries_after_a_storage_failure(self):
+        from hsrule import pdf_index
+
+        completed = {"indexed": [], "unchanged": [], "rescoped": [], "failed": [], "removed": []}
+        with patch.dict(os.environ, {"DATABASE_URL": "postgresql://unused/local"}, clear=True), \
+             patch("hsrule.official_repository.OfficialRepository.initialize"), \
+             patch("hsrule.embeddings.LocalEmbeddings"), \
+             patch.object(pdf_index, "sync_documents", side_effect=[RuntimeError("private DSN"), completed]) as sync, \
+             patch("time.sleep", side_effect=[None, KeyboardInterrupt]) as pause, \
+             patch("sys.stdout", new_callable=io.StringIO) as out, \
+             patch("sys.stderr", new_callable=io.StringIO) as err:
+            self.assertEqual(pdf_index.main(["pdf_index", "--watch"]), 130)
+        self.assertEqual(sync.call_count, 2)
+        self.assertEqual([call.args for call in pause.call_args_list], [(60,), (60,)])
+        self.assertNotIn("private DSN", err.getvalue())
+        self.assertEqual(json.loads(out.getvalue()), completed)
 
 
 @unittest.skipUnless(URL, "set HSRULE_TEST_DATABASE_URL to a disposable PostgreSQL with pgvector")
@@ -180,6 +201,104 @@ class UploadToQueryTests(unittest.TestCase):
         report = sync_documents(self.store, self.repository, embeddings)
         self.assertEqual(report["removed"], [document.id])
         self.assertEqual(retriever.search("staff evaluation criteria", include_private=True), [])
+
+    def test_live_store_filters_stale_index_before_sync(self):
+        from hsrule.official_repository import OfficialRepository
+        from hsrule.pdf_index import regulation_id, sync_documents
+
+        doc = self.upload("Article 3 Internal staff evaluation criteria")
+        embeddings = FakeEmbeddings("Article Internal staff evaluation criteria")
+        sync_documents(self.store, self.repository, embeddings)
+        guarded = OfficialRepository(self.dsn, require_stored_pdfs=True)
+        regulation = regulation_id(doc.id)
+        revision = self.repository.current_revision(regulation)
+        chunks = self.repository.chunks_of(revision["revision_id"])
+        article = chunks[0]["article_id"]
+        embedding = embeddings.embed_query("staff evaluation criteria")
+
+        def candidates(include_private=False):
+            filters = {"regulation_ids": [regulation], "include_private": include_private}
+            return [
+                guarded.vector_candidates(embedding, **filters),
+                guarded.keyword_candidates(["criteria"], **filters),
+                guarded.article_candidates([article], **filters),
+                guarded.article_chunks(regulation, article, include_private=include_private),
+            ]
+
+        self.assertTrue(all(candidates()))
+        with self.repository.cursor() as cursor:
+            cursor.execute("UPDATE web_documents SET content_hash = %s WHERE id = %s", ("0" * 64, doc.id))
+        self.assertFalse(any(candidates(include_private=True)))
+        with self.repository.cursor() as cursor:
+            cursor.execute("UPDATE web_documents SET visibility = 'private', content_hash = %s WHERE id = %s",
+                           (doc.content_hash, doc.id))
+        self.assertFalse(any(candidates()))
+        self.assertTrue(all(candidates(include_private=True)))
+        self.assertTrue(self.store.delete(doc.id))
+        self.assertFalse(any(candidates(include_private=True)))
+        self.assertTrue(self.repository.current_revision(regulation))  # No cleanup has run yet.
+        self.assertEqual(sync_documents(self.store, self.repository, embeddings)["removed"], [doc.id])
+        self.assertIsNone(self.repository.current_revision(regulation))
+
+    def test_overlapping_sync_skips_while_the_first_worker_holds_its_lock(self):
+        from hsrule.pdf_index import sync_documents
+
+        doc = self.upload("Article 3 Internal staff evaluation criteria")
+        embeddings = FakeEmbeddings("Article Internal staff evaluation criteria")
+        with self.repository.pdf_sync_lock() as acquired:
+            self.assertTrue(acquired)
+            report = sync_documents(self.store, self.repository, embeddings)
+            self.assertTrue(report["busy"])
+            self.assertEqual(report["indexed"], [])
+        self.assertEqual(sync_documents(self.store, self.repository, embeddings)["indexed"], [doc.id])
+
+    def test_deletion_during_embedding_is_removed_by_the_same_pass(self):
+        from hsrule.pdf_index import regulation_id, sync_documents
+
+        doc = self.upload("Article 4 End of the term registration")
+        delete = self.store.delete
+
+        class DeletingEmbeddings(FakeEmbeddings):
+            def embed_documents(self, texts):
+                delete(doc.id)
+                return super().embed_documents(texts)
+
+        embeddings = DeletingEmbeddings("Article End of the term registration")
+        report = sync_documents(self.store, self.repository, embeddings)
+        self.assertEqual(report["indexed"], [doc.id])
+        self.assertEqual(report["removed"], [doc.id])
+        self.assertIsNone(self.repository.current_revision(regulation_id(doc.id)))
+
+    def test_web_metadata_reports_pending_indexed_and_unavailable(self):
+        from psycopg2.extensions import make_dsn
+
+        from hsrule.pdf_index import sync_documents
+        from tests.test_web_auth import PASSWORD, configured_client
+        from tests.test_web_documents import make_pdf
+
+        client = configured_client(document_store=self.store, rag_backend=object())
+        token = client.post("/login", json={"username": "test-admin", "password": PASSWORD}).json()["token"]
+        auth = {"Authorization": "Bearer " + token}
+        uploaded = client.post("/upload-regulation", headers=auth, data={"visibility": "public"},
+                               files={"file": ("rules.pdf", make_pdf("Article 7 Public enrolment"), "application/pdf")})
+        self.assertEqual(uploaded.status_code, 201, uploaded.text)
+        metadata = uploaded.json()["document"]
+        self.assertEqual(metadata["index_status"], "pending")
+        document_url = f"/documents/{metadata['id']}"
+        self.assertEqual(client.get(document_url).json()["index_status"], "pending")
+
+        embeddings = FakeEmbeddings("Article Public enrolment")
+        sync_documents(self.store, self.repository, embeddings)
+        self.assertEqual(client.get(document_url).json()["index_status"], "indexed")
+        self.assertEqual(client.get("/uploaded-rules", headers=auth).json()["rules"][0]["index_status"], "indexed")
+        self.assertEqual(client.get("/rules").json()["chapters"][0]["rules"][0]["index_status"], "indexed")
+
+        with self.repository.cursor() as cursor:
+            cursor.execute("ALTER TABLE hs_reg_chunks RENAME TO temporarily_unavailable_chunks")
+        self.store.database_url = make_dsn(self.dsn, options=f"-c search_path={self.schema}")
+        response = client.get("/uploaded-rules", headers=auth)
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.json()["rules"][0]["index_status"], "not_connected")
 
     def test_database_rejects_pdf_chunks_without_pages(self):
         import psycopg2

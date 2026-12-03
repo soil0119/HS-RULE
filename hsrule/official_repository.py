@@ -30,14 +30,26 @@ class IndexConsistencyError(ValueError):
 
 
 class OfficialRepository:
-    def __init__(self, database_url: str):
+    def __init__(self, database_url: str, *, require_stored_pdfs: bool = False):
         self.database_url = database_url
+        self.require_stored_pdfs = require_stored_pdfs
 
     @contextmanager
     def cursor(self):
         with closing(psycopg2.connect(self.database_url)) as conn, conn:
             with conn.cursor(cursor_factory=RealDictCursor) as cursor:
                 yield cursor
+
+    @contextmanager
+    def pdf_sync_lock(self):
+        """Serialize PDF reconciliation across processes without holding a write transaction."""
+        with closing(psycopg2.connect(self.database_url)) as conn:
+            conn.autocommit = True
+            with conn.cursor() as cursor:
+                cursor.execute("SELECT pg_try_advisory_lock(hashtext(%s), 0)", ("hsrule_pdf_sync",))
+                acquired = cursor.fetchone()[0]
+            # The connection releases the lock on close, including after interrupted runs.
+            yield acquired
 
     def initialize(self) -> list[str]:
         """적용되지 않은 migration만 실행한다. 여러 번 실행해도 데이터를 지우지 않는다."""
@@ -251,17 +263,21 @@ class OfficialRepository:
         return [rid for rid in wanted if rid not in done]
     # ---- 검색 (#26) ----
     # 후보는 항상 (1) 현재 개정 또는 지정한 개정, (2) 권한 범위, (3) 삭제 조항 제외 조건을 거친다.
-    # 조건은 모두 hs_reg_chunks의 열이므로 부분 인덱스 스캔 단계에서 적용되고 LIMIT 이후로 밀리지 않는다.
+    # 웹 모드에서는 보조 PDF의 보관 상태도 후보 제한 전에 확인한다.
     _CANDIDATE = """
         c.id, c.revision_id, c.regulation_id, r.title, r.official_url, c.article_id, c.kind, c.chapter,
         c.content, c.source_start, c.source_end, c.refs, c.deleted, c.visibility, r.is_current,
         c.source_article_id, c.ref_targets, c.source_kind, c.page_start, c.page_end
     """
+    _STORED_PDF = """(c.source_kind <> 'pdf' OR EXISTS (
+        SELECT 1 FROM web_documents d WHERE d.id = substring(c.regulation_id FROM 5)
+          AND c.revision_id = c.regulation_id || ':' || left(d.content_hash, 12)
+          AND (%s OR d.visibility = 'public')
+    ))"""
     SEARCH_TIMEOUT_MS = 5_000
     EF_SEARCH = 200
 
-    @staticmethod
-    def _scope(include_private, regulation_ids, revision_ids, include_deleted):
+    def _scope(self, include_private, regulation_ids, revision_ids, include_deleted):
         clauses, params = [], []
         if revision_ids:
             revision_ids = list(dict.fromkeys(revision_ids))
@@ -276,6 +292,9 @@ class OfficialRepository:
             clauses.append("c.visibility = 'public'")
         if not include_deleted:
             clauses.append("NOT c.deleted")
+        if self.require_stored_pdfs:
+            clauses.append(self._STORED_PDF)
+            params.append(include_private)
         return " AND ".join(clauses), params
 
     def _guard_revisions(self, revision_ids) -> None:
@@ -420,15 +439,20 @@ class OfficialRepository:
         개정마다 바뀌므로 이 조회에 쓰지 않는다. 띄어쓰기 차이는 무시한다.
         """
         label = "".join(article_id.split())
+        params = [regulation_id, label, revision_id, revision_id, include_private]
+        stored_pdf = ""
+        if self.require_stored_pdfs:
+            stored_pdf = f"AND {self._STORED_PDF}"
+            params.append(include_private)
         with self.cursor() as cursor:
             cursor.execute(f"""
                 SELECT {self._CANDIDATE}, c.ordinal
                 FROM hs_reg_chunks c JOIN hs_reg_revisions r USING (revision_id)
                 WHERE c.regulation_id = %s AND c.article_id = %s
                   AND (CASE WHEN %s::text IS NULL THEN r.is_current ELSE c.revision_id = %s END)
-                  AND (%s OR c.visibility = 'public')
+                  AND (%s OR c.visibility = 'public') {stored_pdf}
                 ORDER BY c.revision_id, c.ordinal
-            """, (regulation_id, label, revision_id, revision_id, include_private))
+            """, params)
             return cursor.fetchall()
 
     def rebuild(self) -> None:

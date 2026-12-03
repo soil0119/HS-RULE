@@ -49,6 +49,25 @@ services:
     cpus: 1
     pids_limit: 64
 
+  pdf-sync:
+    <<: *rag-job
+    profiles: [pdf-sync]
+    restart: unless-stopped
+    command: [python, -m, hsrule.pdf_index, --watch]
+    environment:
+      DATABASE_URL: ${DB_ADMIN_URL:?Set DB_ADMIN_URL in the private env file}
+    networks: [data]
+    depends_on:
+      db: {condition: service_healthy}
+    mem_limit: 2g
+    cpus: 1
+    pids_limit: 64
+    logging:
+      driver: json-file
+      options:
+        max-size: 5m
+        max-file: "2"
+
 secrets:
   rag-provider:
     file: ${HSRULE_RAG_PROVIDER_FILE:-/srv/hsrule-private/rag-provider.env}
