@@ -48,7 +48,7 @@ class DocumentMetadata(BaseModel):
     page_count: int
     warnings: list[str]
     status: Literal["stored"] = "stored"
-    index_status: Literal["not_connected"] = "not_connected"
+    index_status: Literal["not_connected", "pending", "indexed"] = "not_connected"
 
 
 class DocumentPage(BaseModel):
@@ -230,6 +230,34 @@ class DocumentStore:
         except APIError:
             return False
         return True
+
+    def with_index_status(self, documents: list[DocumentMetadata]) -> list[DocumentMetadata]:
+        """Add current PDF index status in one lookup, keeping storage usable without RAG tables."""
+        if not documents:
+            return documents
+        try:
+            with self._transaction() as cursor:
+                cursor.execute("SET LOCAL statement_timeout = '2s'")
+                cursor.execute("""
+                    SELECT d.id, d.content_hash, d.visibility FROM web_documents d
+                    JOIN hs_reg_revisions r ON r.regulation_id = 'pdf-' || d.id
+                     AND r.revision_id = r.regulation_id || ':' || left(d.content_hash, 12)
+                    WHERE d.id = ANY(%s) AND r.is_current AND r.visibility = d.visibility
+                      AND EXISTS (
+                          SELECT 1 FROM hs_reg_chunks c WHERE c.revision_id = r.revision_id
+                          AND c.source_kind = 'pdf' AND c.searchable AND NOT c.deleted
+                          AND c.visibility = d.visibility
+                      )
+                """, ([document.id for document in documents],))
+                indexed = set(cursor.fetchall())
+        except APIError:
+            return [document.model_copy(update={"index_status": "not_connected"}) for document in documents]
+
+        return [
+            document.model_copy(update={"index_status":
+                "indexed" if (document.id, document.content_hash, document.visibility) in indexed else "pending"})
+            for document in documents
+        ]
 
     def list(self, *, include_private: bool = False) -> list[DocumentMetadata]:
         with self._transaction() as cursor:

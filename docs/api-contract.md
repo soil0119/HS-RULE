@@ -66,7 +66,7 @@ API 오류 응답에는 문자열 `detail`, 안정적인 `code`, `request_id`가
 | `GET /documents/{document_id}` | 공개 또는 관리자 | 문서 메타데이터. 비공개는 관리자 토큰이 필요합니다. |
 | `GET /documents/{document_id}/file` | 공개 또는 관리자 | PDF inline 및 바이트 범위 요청. 비공개는 토큰을 붙인 fetch로 읽을 수 있습니다. |
 
-문서 메타데이터는 `id`, `title`, `filename`, `visibility`, `content_hash`(SHA-256), `page_count`, `warnings`, `status:"stored"`, `index_status:"not_connected"`입니다. `id`는 서버가 생성한 32자리 소문자 16진 UUID입니다. 제목은 기본 파일명에서 확장자를 뺀 값이고, 공개 범위는 기본 `private`입니다. `visibility=public`은 공개 목록과 원본 접근을 허용합니다. 제목과 파일명은 표시용 원문으로, 브라우저에서 텍스트로 표시합니다.
+문서 메타데이터는 `id`, `title`, `filename`, `visibility`, `content_hash`(SHA-256), `page_count`, `warnings`, `status:"stored"`, `index_status`입니다. 색인의 현재 공개 범위·개정과 검색 가능 여부가 맞으면 `indexed`, 색인은 조회할 수 있지만 해당 PDF가 준비되지 않았으면 `pending`, 색인을 확인할 수 없으면 `not_connected`입니다. `pending` 응답은 색인 작업이 실행 중임을 보장하지 않습니다. `id`는 서버가 생성한 32자리 소문자 16진 UUID입니다. 제목은 기본 파일명에서 확장자를 뺀 값이고, 공개 범위는 기본 `private`입니다. `visibility=public`은 공개 목록과 원본 접근을 허용합니다. 제목과 파일명은 표시용 원문으로, 브라우저에서 텍스트로 표시합니다.
 
 PDF 한 파일당 최대 20 MiB·1,000페이지이며, 같은 SHA-256의 파일은 409입니다. 손상되거나 모든 페이지에서 추출 가능한 텍스트가 없으면 422입니다. 일부 빈 페이지의 번호와 빈 텍스트는 그대로 저장되며 `warnings`에 페이지 안내가 포함됩니다. 원본은 `UPLOAD_DIR/<id>.pdf`에 기록합니다. DB를 백업할 때 원본 디렉터리도 같은 시점에 보관합니다. 저장·삭제·복구는 같은 쓰기 PostgreSQL에 연결해 문서별 세션 잠금으로 조정합니다. 커밋 후 연결이 끊기면 확정된 DB 상태를 확인할 때까지 원본을 보존합니다. 삭제 도중 중단된 원본은 `.<id>.pdf.deleting`에 남을 수 있으며, 해당 ID의 DB 행이 있으면 원래 이름으로 복구할 수 있습니다.
 

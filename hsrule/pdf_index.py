@@ -11,9 +11,11 @@ import hashlib
 import json
 import os
 import sys
+import time
 
 PREFIX = "pdf-"
 PAGE_SEPARATOR = "\n\n"
+WATCH_INTERVAL = 60
 
 
 def regulation_id(document_id: str) -> str:
@@ -73,51 +75,85 @@ def remove_document(repository, document_id: str) -> int:
     return repository.delete_regulation(regulation_id(document_id))
 
 
-def sync_documents(store, repository, embeddings) -> dict:
-    """보관소(DocumentStore)의 모든 PDF를 색인하고, 보관소에 없는 문서의 색인을 지운다.
-
-    한 문서의 실패가 다른 문서를 막지 않는다. 텍스트가 없는 스캔 PDF는 failed에 사유를 남긴다.
-    """
+def sync_documents(store, repository, embeddings, *, initialize=False) -> dict:
+    """보관 PDF를 색인하고 사라진 문서를 걷어낸다. 다른 동기화가 진행 중이면 건너뛴다."""
     report = {"indexed": [], "unchanged": [], "rescoped": [], "failed": [], "removed": []}
-    present = set()
-    for metadata in store.list(include_private=True):
-        present.add(metadata.id)
-        source = store.get(metadata.id, include_private=True, include_pages=True)
-        if source is None:
-            continue
-        document = {"document_id": metadata.id, "title": metadata.title, "visibility": metadata.visibility,
-                    "content_hash": metadata.content_hash,
-                    "pages": [{"page_number": page.page_number, "text": page.text} for page in source.pages]}
-        try:
-            result = index_document(document, repository, embeddings)
-        except Exception as exc:  # 문서 하나의 실패가 나머지를 막지 않는다
-            report["failed"].append({"document_id": metadata.id, "error": str(exc)[:200]})
-            continue
-        report[result["status"]].append(metadata.id)
-    for indexed in repository.regulation_ids():
-        if is_pdf_regulation(indexed) and indexed[len(PREFIX):] not in present:
-            repository.delete_regulation(indexed)
-            report["removed"].append(indexed[len(PREFIX):])
+    with repository.pdf_sync_lock() as acquired:
+        if not acquired:
+            return dict(report, busy=True)
+        if initialize:
+            repository.initialize()
+        for metadata in store.list(include_private=True):
+            try:
+                source = store.get(metadata.id, include_private=True, include_pages=True)
+                if source is None:
+                    continue
+                current = source.metadata
+                document = {"document_id": current.id, "title": current.title, "visibility": current.visibility,
+                            "content_hash": current.content_hash, "pages": [page.model_dump() for page in source.pages]}
+                result = index_document(document, repository, embeddings)
+                report[result["status"]].append(current.id)
+            except Exception as error:  # One document's failure is retried separately on the next pass.
+                report["failed"].append({"document_id": metadata.id, "error": type(error).__name__})
+
+        # Read the complete catalog again after embedding, which may outlast an upload or deletion.
+        present = {metadata.id for metadata in store.list(include_private=True)}
+        for indexed in repository.regulation_ids():
+            if not is_pdf_regulation(indexed):
+                continue
+            document_id = indexed[len(PREFIX):]
+            if document_id in present:
+                continue
+            try:
+                remove_document(repository, document_id)
+                report["removed"].append(document_id)
+            except Exception as error:
+                report["failed"].append({"document_id": document_id, "error": type(error).__name__})
     return report
 
 
 def main(argv: list[str]) -> int:
-    if argv[1:] != ["--sync"] or not os.environ.get("DATABASE_URL"):
-        print("사용법: DATABASE_URL=... UPLOAD_DIR=... python -m hsrule.pdf_index --sync", file=sys.stderr)
+    if argv[1:] not in (["--sync"], ["--watch"]) or not os.environ.get("DATABASE_URL"):
+        print("사용법: DATABASE_URL=... UPLOAD_DIR=... python -m hsrule.pdf_index --sync|--watch", file=sys.stderr)
         return 2
     from pathlib import Path
+
+    from psycopg2 import Error
+    from psycopg2.extensions import make_dsn
 
     from hsrule.embeddings import LocalEmbeddings
     from hsrule.official_repository import OfficialRepository
     from hsrule_web.documents import DocumentStore
 
-    url = os.environ["DATABASE_URL"]
+    try:
+        url = make_dsn(os.environ["DATABASE_URL"], connect_timeout=3)
+    except Error:
+        print("DATABASE_URL 형식을 확인하세요.", file=sys.stderr)
+        return 2
+
     repository = OfficialRepository(url)
-    repository.initialize()
     store = DocumentStore(url, Path(os.environ.get("UPLOAD_DIR", "uploads")))
-    report = sync_documents(store, repository, LocalEmbeddings())
-    print(json.dumps(report, ensure_ascii=False, indent=2))
-    return 1 if report["failed"] else 0
+    embeddings = LocalEmbeddings()
+    watch = argv[1] == "--watch"
+    initialized = False
+    try:
+        while True:
+            try:
+                report = sync_documents(store, repository, embeddings, initialize=not initialized)
+            except Exception as error:
+                print(f"PDF 색인 동기화 실패 ({type(error).__name__})", file=sys.stderr, flush=True)
+                initialized = False
+                status = 1
+            else:
+                busy = report.get("busy", False)
+                initialized = initialized or not busy
+                status = int(busy or bool(report["failed"]))
+                print(json.dumps(report, ensure_ascii=False, indent=None if watch else 2), flush=True)
+            if not watch:
+                return status
+            time.sleep(WATCH_INTERVAL)
+    except KeyboardInterrupt:
+        return 130
 
 
 if __name__ == "__main__":
