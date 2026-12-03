@@ -11,6 +11,7 @@ from hsrule_web.official import (REGULATION_ID_PATTERN, REVISION_ID_PATTERN, art
                                  revision_path)
 
 Locale = Literal["ko", "en"]
+MAX_SOURCE_OFFSET = 2_147_483_647  # PostgreSQL substring accepts integer character offsets.
 MAX_JSON_BODY = 1024 * 1024
 MAX_MULTIPART_BODY = MAX_PDF_BYTES + 64 * 1024
 INVALID_TEXT = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]")
@@ -63,20 +64,15 @@ class SourceReference(BaseModel):
         return self
 
 
-class OfficialSourceReference(BaseModel):
-    """어댑터가 내는 공식 규정 출처(#66, docs/rag-contract.md). 페이지가 없고 개정 본문의 문자 범위를 가리킨다.
+class OfficialExcerptReference(BaseModel):
+    """질의와 충돌 분석이 공통으로 검증하는 공식 규정의 발췌 위치와 해시."""
 
-    제목·URL은 받지 않는다(서버가 원천 DB에서 만든다). 조문 라벨(`article_id`)은 원천 DB 라벨과 같은 값이고,
-    머리말·별표처럼 조문 밖 구간이면 빈 문자열이나 '별표/서식'이다.
-    """
-    source_kind: Literal["official_html"]
     regulation_id: Annotated[str, Field(pattern=REGULATION_ID_PATTERN)]
     revision_id: Annotated[str, Field(pattern=REVISION_ID_PATTERN)]
-    article_id: Text = Field(default="", max_length=200)
-    source_start: int = Field(strict=True, ge=0)
-    source_end: int = Field(strict=True, ge=1)
+    source_start: int = Field(strict=True, ge=0, le=MAX_SOURCE_OFFSET)
+    source_end: int = Field(strict=True, ge=1, le=MAX_SOURCE_OFFSET)
+    source_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     chunk_id: Text | None = Field(default=None, min_length=1, max_length=256)
-    score: FiniteFloat | None = Field(default=None, strict=True)
 
     @model_validator(mode="after")
     def check_range(self) -> Self:
@@ -85,6 +81,14 @@ class OfficialSourceReference(BaseModel):
         if self.revision_id.split(":")[0] != self.regulation_id:
             raise ValueError("Revision does not belong to the regulation")
         return self
+
+
+class OfficialSourceReference(OfficialExcerptReference):
+    """질의용 공식 인용. 제목·URL은 서버가 만들고, 머리말·별표는 조문 밖 라벨을 사용한다."""
+
+    source_kind: Literal["official_html"]
+    article_id: Text = Field(default="", max_length=200)
+    score: FiniteFloat | None = Field(default=None, strict=True)
 
 
 def source_kind(value) -> str:
@@ -136,6 +140,7 @@ class OfficialQuerySource(BaseModel):
     effective_date: date | None = None
     url: str = Field(max_length=200)  # 공식 사이트 원문
     api_url: str = Field(max_length=300)  # 이 API의 조문(없으면 개정 본문) 조회 경로
+    revision_api_url: str | None = Field(default=None, max_length=100)  # 조문 경계 밖까지 인용한 경우
     chunk_id: Text | None = Field(default=None, min_length=1, max_length=256)
     score: FiniteFloat | None = Field(default=None, strict=True)
 
@@ -150,6 +155,8 @@ class OfficialQuerySource(BaseModel):
                     else revision_path(self.regulation_id, self.history))
         if self.api_url != expected:
             raise ValueError("Invalid source API URL")
+        if self.revision_api_url is not None and self.revision_api_url != revision_path(self.regulation_id, self.history):
+            raise ValueError("Invalid source revision API URL")
         return self
 
 
@@ -358,7 +365,7 @@ class ConflictLimits(BaseModel):
 
 
 class ConflictScope(BaseModel):
-    """처리 범위. 검토하지 못한 부분(잘림·시간 중단·후보 없는 문단)이 있으면 '충돌 없음'으로 말하지 않는다."""
+    """처리 범위와 검증에서 제외된 지적을 기록한다."""
     characters_total: Count
     characters_analyzed: Count
     passages_total: Count
@@ -384,21 +391,13 @@ class ConflictScope(BaseModel):
 
     def is_complete(self) -> bool:
         return (not self.truncated and not self.stopped_for_time and self.passages_analyzed == self.passages_total
-                and self.passages_without_candidates == 0)
+                and self.passages_without_candidates == 0 and self.dropped_findings == 0)
 
 
-class EvidenceReference(BaseModel):
-    """어댑터가 낸 규정 근거. URL·제목은 받지 않는다(서버가 원천 DB로 만든다)."""
-    regulation_id: Annotated[str, Field(pattern=REGULATION_ID_PATTERN)]
-    revision_id: Annotated[str, Field(pattern=REVISION_ID_PATTERN)]
-    chunk_id: Text | None = Field(default=None, min_length=1, max_length=256)
+class EvidenceReference(OfficialExcerptReference):
+    """어댑터의 충돌 근거. 서버는 원천 DB에서 발췌·제목·URL을 구성한다."""
+
     regulation_excerpt: Excerpt
-
-    @model_validator(mode="after")
-    def check_revision(self) -> Self:
-        if self.revision_id.split(":")[0] != self.regulation_id:
-            raise ValueError("Revision does not belong to the regulation")
-        return self
 
 
 class FindingEvidenceReference(EvidenceReference):
@@ -436,6 +435,9 @@ class Evidence(BaseModel):
     article: str | None
     url: str  # 공식 사이트 원문
     api_url: str  # 조문(없으면 개정 본문) 조회 경로
+    revision_api_url: str | None = None  # 인용에 조문 밖 문맥이 포함된 경우
+    start: int
+    end: int
     chunk_id: str | None = None
     regulation_excerpt: str
 

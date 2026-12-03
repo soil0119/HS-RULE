@@ -15,6 +15,9 @@
         "article": "제1조",
         "url": "https://rule.hansung.ac.kr/lmxsrv/law/lawFullView.do?SEQ=20&SEQ_HISTORY=1647",
         "api_url": "/official/regulations/20/revisions/1647/articles/%EC%A0%9C1%EC%A1%B0",
+        "revision_api_url": "/official/regulations/20/revisions/1647",
+        "start": 9,
+        "end": 127,
         "chunk_id": "20:1647:1",
         "regulation_excerpt": "제 1 장 총 칙 제 1 조 (목적) 본 대학교는 대한민국의 교육이념에 입각하여 국가와 인류 사회발전에 기여하는 심오한 이론과 광범하고 치밀한 응용방법을 교수 연구하여 지도적 인격을 도야하는 것을 목적으로 한다.",
         "document_passage": "P1",
@@ -36,6 +39,9 @@
         "article": "제1조",
         "url": "https://rule.hansung.ac.kr/lmxsrv/law/lawFullView.do?SEQ=20&SEQ_HISTORY=1647",
         "api_url": "/official/regulations/20/revisions/1647/articles/%EC%A0%9C1%EC%A1%B0",
+        "revision_api_url": "/official/regulations/20/revisions/1647",
+        "start": 9,
+        "end": 127,
         "chunk_id": "20:1647:1",
         "regulation_excerpt": "제 1 장 총 칙 제 1 조 (목적) 본 대학교는 대한민국의 교육이념에 입각하여 국가와 인류 사회발전에 기여하는 심오한 이론과 광범하고 치밀한 응용방법을 교수 연구하여 지도적 인격을 도야하는 것을 목적으로 한다."
       }

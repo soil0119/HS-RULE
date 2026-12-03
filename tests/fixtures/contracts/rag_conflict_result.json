@@ -12,6 +12,9 @@
         "url": "https://rule.example/20",
         "chunk_id": "20:1:3",
         "regulation_excerpt": "조기졸업은 7학기에 할 수 있다.",
+        "source_start": 0,
+        "source_end": 10,
+        "source_sha256": "1be64d7170040a7bbe072b34f58ee34b793326649ecba1df3d8b56b707995234",
         "document_passage": "P1",
         "document_excerpt": "본 지침은 5학기에 조기졸업을 허용한다."
       }
@@ -49,7 +52,10 @@
         "revision_id": "20:1",
         "url": "https://rule.example/20",
         "chunk_id": "20:1:3",
-        "regulation_excerpt": "조기졸업은 7학기에 할 수 있다."
+        "regulation_excerpt": "조기졸업은 7학기에 할 수 있다.",
+        "source_start": 0,
+        "source_end": 10,
+        "source_sha256": "1be64d7170040a7bbe072b34f58ee34b793326649ecba1df3d8b56b707995234"
       }
     }
   ]

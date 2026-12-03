@@ -348,6 +348,8 @@ class OfficialApiTests(unittest.TestCase):
         self.assertNotIn("(p. ", text)
         forged = dict(body["sources"][0], url="https://evil.example/")
         self.assertEqual(client.post("/export/docx", json=export | {"sources": [forged]}).status_code, 422)
+        wrong_revision = dict(body["sources"][0], revision_api_url="/official/regulations/20/revisions/1453")
+        self.assertEqual(client.post("/export/docx", json=export | {"sources": [wrong_revision]}).status_code, 422)
 
     def test_query_rejects_official_sources_not_backed_by_the_source_db(self):
         second = self.seed()
@@ -382,13 +384,49 @@ class OfficialApiTests(unittest.TestCase):
         self.assert_error(response, 502, "rag_invalid_response")
         self.assertEqual(self.answering_client([article]).post("/query", json={"question": "휴학?"}).status_code, 200)
 
+    def test_query_rejects_old_excerpt_after_same_revision_is_replaced(self):
+        item = make_item()
+        item["articles"][-1]["id"] = "addendum"
+        self.store.save_item(item)
+        original = next(h for h in official_hits(item) if h["article_id"] == "제2조")
+        request = {"question": "제2조의 정의는?"}
+        self.assertEqual(self.answering_client([original]).post("/query", json=request).status_code, 200)
+
+        corrected_text = item["text"].replace("본문", "수정")
+        corrected = item | {"text": corrected_text, "content_hash": hashlib.sha256(corrected_text.encode()).hexdigest(),
+                            "fetched_at": "2026-12-01T00:00:00+00:00"}
+        self.store.save_item(corrected, replace_content=True)
+        stale = self.answering_client([original]).post("/query", json=request)
+        self.assert_error(stale, 502, "rag_invalid_response")
+
+        refreshed = next(h for h in official_hits(corrected) if h["article_id"] == "제2조")
+        fresh = self.answering_client([refreshed]).post("/query", json=request)
+        self.assertEqual(fresh.status_code, 200, fresh.text)
+        self.assertNotIn("revision_api_url", fresh.json()["sources"][0])
+
+    def test_query_links_to_full_revision_for_an_excerpt_with_chapter_context(self):
+        item = self.seed()[0]
+        hit = next(h for h in official_hits(item) if h["article_id"] == "제1조")
+        client = self.answering_client([hit])
+        response = client.post("/query", json={"question": "학칙 제1조의 목적은?"})
+        self.assertEqual(response.status_code, 200, response.text)
+        source = response.json()["sources"][0]
+        article = client.get(source["api_url"]).json()
+        self.assertEqual(article["article"]["label"], "제1조")
+        self.assertLess(source["start"], article["article"]["start"])
+        self.assertEqual(source.get("revision_api_url"), "/official/regulations/20/revisions/1647")
+        revision = client.get(source["revision_api_url"]).json()
+        self.assertEqual(revision["text"][source["start"]:source["end"]], hit["content"])
+
     def test_query_checks_each_source_kind_against_its_own_store(self):
         from hsrule_web.official import OfficialSource
         from psycopg2.extensions import make_dsn
 
         second = self.seed()
-        official = {k: v for k, v in official_hits(second[0])[1].items() if k != "content"}
-        official = dict(official, source_kind="official_html", score=None)
+        hit = official_hits(second[0])[1]
+        official = {k: v for k, v in hit.items() if k != "content"}
+        official = dict(official, source_kind="official_html", score=None,
+                        source_sha256=hashlib.sha256(hit["content"].encode()).hexdigest())
         pdf = {"document_id": PUBLIC, "page_start": 1, "page_end": 1}
 
         class Backend:
@@ -450,6 +488,9 @@ class OfficialApiTests(unittest.TestCase):
             self.assertEqual(client.get(evidence["api_url"]).json()["article"]["label"], hit["article_id"])
             self.assertEqual(evidence["chunk_id"], hit["id"])
             self.assertTrue(" ".join(hit["content"].split()).startswith(evidence["regulation_excerpt"].rstrip("…")))
+            revision = client.get(evidence["revision_api_url"]).json()
+            self.assertEqual(revision["text"][evidence["start"]:evidence["end"]], hit["content"])
+            self.assertNotIn("source_sha256", evidence)
         self.assertEqual((conflict["severity"], conflict["evidence"]["document_passage"]), ("높음", "P1"))
         self.assertIn("5학기", conflict["evidence"]["document_excerpt"])
         self.assertEqual(body["recommendations"], f"- 7학기로 고친다 (근거: 한성대학교 학칙 {hit['article_id']})")
@@ -628,9 +669,11 @@ class CitationRuleTests(unittest.TestCase):
         from hsrule_web.contracts import OfficialSourceReference
         from hsrule_web.official import verify_citation
 
+        digest = hashlib.sha256(("가" * (end - start)).encode()).hexdigest()
         reference = OfficialSourceReference(source_kind="official_html", regulation_id="20", revision_id="20:7",
-                                            article_id=label, source_start=start, source_end=end)
-        item = verify_citation(reference, self.REVISION | changes, include_private=include_private)
+                                            article_id=label, source_start=start, source_end=end, source_sha256=digest)
+        revision = self.REVISION | {"excerpt_hashes": {(start, end): digest}} | changes
+        item = verify_citation(reference, revision, article_id=reference.article_id, include_private=include_private)
         return None if item is None else item["article"] or ""
 
     def test_accepted(self):
@@ -653,29 +696,6 @@ class CitationRuleTests(unittest.TestCase):
                               (("제1조", 10, 20), {"regulation_id": "21"})]:
             with self.subTest(args=args, changes=changes):
                 self.assertIsNone(self.check(*args, **changes))
-
-
-class EvidenceRuleTests(unittest.TestCase):
-    """verify_evidence 규칙(#67). 근거에는 문자 범위가 없어 개정과 조문 라벨을 본다. 관리자 분석이라 비공개도 허용."""
-
-    def check(self, label, revision_id="20:7", **changes):
-        from hsrule_web.contracts import EvidenceReference
-        from hsrule_web.official import verify_evidence
-
-        evidence = EvidenceReference(regulation_id="20", revision_id=revision_id, regulation_excerpt="발췌")
-        item = verify_evidence(evidence, label, CitationRuleTests.REVISION | changes)
-        return None if item is None else item["article"] or ""
-
-    def test_rules(self):
-        self.assertEqual(self.check("제 1 조"), "제1조")
-        self.assertEqual(self.check("부칙#1제2조"), "부칙#1")
-        self.assertEqual(self.check("별표/서식"), "")
-        self.assertEqual(self.check("제1조", visibility="private"), "제1조")
-        for label, changes in [("제9조", {}), ("부칙", {}), ("제1조", {"revision_status": "superseded"}),
-                               ("제1조", {"status": "abolished"}), ("제1조", {"text_length": None}),
-                               ("제1조", {"regulation_id": "21"})]:
-            with self.subTest(label=label, changes=changes):
-                self.assertIsNone(self.check(label, **changes))
 
 
 class ConflictContractTests(unittest.TestCase):
@@ -726,6 +746,7 @@ class ConflictContractTests(unittest.TestCase):
             "개정·규정 불일치": conflict(evidence=evidence | {"revision_id": "21:7"}),
             "빈 지적": conflict(issue="   "), "과대 지적": conflict(issue="가" * 4001),
             "알 수 없는 심각도": conflict(severity="critical"), "과대 발췌": conflict(evidence=evidence | {"regulation_excerpt": "가" * 401}),
+            "발췌 해시 누락": conflict(evidence={k: v for k, v in evidence.items() if k != "source_sha256"}),
             "NUL 발췌": conflict(evidence=evidence | {"document_excerpt": "a\x00"}),
             "분석 문단 > 전체": scope(passages_analyzed=2), "후보 없음 > 분석": scope(passages_without_candidates=2),
             "분석 글자 > 전체": scope(characters_analyzed=6), "시간 중단인데 잘림 아님": scope(stopped_for_time=True),
@@ -751,12 +772,12 @@ class ConflictSummaryTests(unittest.TestCase):
 
         evidence = {"regulation_id": "20", "revision_id": "20:7", "history": 7, "title": "학칙", "article": "제1조",
                     "url": "u", "api_url": "a", "regulation_excerpt": "r", "document_passage": "P1",
-                    "document_excerpt": "d"}
+                    "document_excerpt": "d", "start": 0, "end": 1}
         items = [ConflictItem(regulation="학칙", article=article, issue=f"문제 {i}", severity="높음", evidence=evidence)
                  for i, article in enumerate(["제1조", "", "제3조", "제4조"])]
         for language in ("ko", "en"):
             for change in ({}, {"truncated": True}, {"truncated": True, "stopped_for_time": True},
-                           {"passages_without_candidates": 1}):
+                           {"passages_without_candidates": 1}, {"dropped_findings": 1}):
                 scope = CONFLICT_SCOPE | change
                 for conflicts in ([], items):
                     with self.subTest(language=language, change=change, n=len(conflicts)):

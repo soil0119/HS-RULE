@@ -402,13 +402,14 @@ def valid_host(authority: str, allowed_hosts: tuple[str, ...]) -> bool:
 def verified_official_sources(official: OfficialSource, references: list[OfficialSourceReference], *,
                               include_private: bool) -> dict[int, OfficialQuerySource]:
     """공식 출처를 원천 DB로 확인한다(#66). 하나라도 허용되지 않으면 전체 응답을 502로 거부한다."""
-    revisions = official.cited_revisions(ref.revision_id for ref in references)
+    revisions = official.cited_revisions([(ref.revision_id, ref.source_start, ref.source_end) for ref in references])
     sources = {}
     for reference in references:
-        item = verify_citation(reference, revisions.get(reference.revision_id), include_private=include_private)
+        item = verify_citation(reference, revisions.get(reference.revision_id),
+                               article_id=reference.article_id, include_private=include_private)
         if item is None:
             raise invalid_rag_response()
-        sources[id(reference)] = OfficialQuerySource(**item)
+        sources[id(reference)] = OfficialQuerySource(**item, score=reference.score)
     return sources
 
 
