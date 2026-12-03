@@ -423,8 +423,10 @@ def chunk_regulation(regulation: dict, tokenizer, max_tokens: int = 128, overlap
     articles = regulation.get("articles")
     if articles:  # 수집기 스냅샷: DOM 조항 범위를 그대로 쓴다(#60).
         units, text_hash = dom_units(text, articles), dom_fingerprint(text, articles)
-    else:  # 조항 범위가 없는 입력(발췌본·이전 스냅샷): 줄 정규식으로 나눈다.
+    else:  # 조항 범위가 없는 입력(발췌본·이전 스냅샷·업로드 PDF): 줄 정규식으로 나눈다.
         units, text_hash = split_units(text), hashlib.sha256(text.encode("utf-8")).hexdigest()
+    if regulation.get("source_kind") == "pdf":  # 업로드 PDF(#28): 청크가 페이지를 넘지 않게 페이지 경계에서도 나눈다
+        units = _split_at_pages(units, regulation["page_starts"])
     chunks = []
     for unit in units:
         prefix = _prefix(regulation["title"], unit, tokenizer, max_tokens)
@@ -445,8 +447,31 @@ def chunk_regulation(regulation: dict, tokenizer, max_tokens: int = 128, overlap
                     content, unit["article_id"], regulation["title"], catalog) if item["target"] != "self"],
                 "deleted": bool(unit.get("dom_deleted")) or _is_deleted(unit, text[unit["start"]:unit["end"]]),
                 "source_id": unit.get("source_id", ""),
+                "source_kind": regulation.get("source_kind", "official_html"),
+                **_pages(regulation, source_start, source_end),
             })
     return chunks
+
+
+def _split_at_pages(units: list[dict], page_starts: list[int]) -> list[dict]:
+    """단위를 페이지 시작 위치에서 나눈다. 조문 ID는 두 조각 모두 유지해 '제12조(3~4쪽)'가 각 쪽으로 인용된다."""
+    pieces = []
+    for unit in units:
+        cuts = [start for start in page_starts if unit["start"] < start < unit["end"]]
+        edges = [unit["start"]] + cuts + [unit["end"]]
+        for left, right in zip(edges, edges[1:]):
+            pieces.append(dict(unit, start=left, end=right))
+    return pieces
+
+
+def _pages(regulation: dict, start: int, end: int) -> dict:
+    """업로드 PDF(#28)면 원문 범위가 걸친 실제 페이지를 돌려준다. 공식 규정은 페이지가 없다."""
+    if regulation.get("source_kind") != "pdf":
+        return {}  # 공식 규정 청크에는 페이지 키 자체를 두지 않는다
+    from hsrule.pdf_index import page_range
+
+    first, last = page_range(regulation["page_starts"], regulation["page_numbers"], start, end)
+    return {"page_start": first, "page_end": last}
 
 
 def verify_chunks(regulation: dict, chunks: list[dict], tokenizer, max_tokens: int = 128) -> list[str]:

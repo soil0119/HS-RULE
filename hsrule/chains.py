@@ -77,7 +77,8 @@ class RegulationRetriever(BaseRetriever):
             "source_start": hit["source_start"], "source_end": hit["source_end"],
             "visibility": hit.get("visibility", "public"),
             "found_by": hit.get("found_by", []), "fused_score": hit.get("fused_score", 0.0),
-            "cosine": hit.get("cosine"),
+            "cosine": hit.get("cosine"), "source_kind": hit.get("source_kind", "official_html"),
+            "page_start": hit.get("page_start"), "page_end": hit.get("page_end"),
         }) for hit in hits]
 
 
@@ -104,8 +105,13 @@ def format_evidence(docs: list[Document], language: str) -> str:
     blocks = []
     for doc in docs:
         meta = doc.metadata
-        blocks.append(f"[{meta['label']}] {meta['title']} {meta['article_id']} (개정 {meta['revision_id']})\n"
-                      f"{doc.page_content}")
+        if meta.get("source_kind") == "pdf":  # 업로드 문서는 개정 대신 실제 페이지를 보인다(#28)
+            pages = (f"p. {meta['page_start']}" if meta["page_start"] == meta["page_end"]
+                     else f"p. {meta['page_start']}-{meta['page_end']}")
+            where = f"(업로드 문서 {pages})"
+        else:
+            where = f"(개정 {meta['revision_id']})"
+        blocks.append(f"[{meta['label']}] {meta['title']} {meta['article_id']} {where}\n{doc.page_content}")
     return "\n\n".join(blocks)
 
 

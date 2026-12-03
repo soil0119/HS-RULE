@@ -141,7 +141,8 @@ class OfficialRepository:
                          chunk["source_end"], chunk["content"], chunk["embedding_text"],
                          normalize_search_text(chunk["content"]),
                          Json(chunk["references"]), chunk["deleted"], visibility, make_current,
-                         vector_literal(vector), chunk.get("source_id", ""), Json(chunk.get("reference_targets", []))))
+                         vector_literal(vector), chunk.get("source_id", ""), Json(chunk.get("reference_targets", [])),
+                         chunk.get("source_kind", "official_html"), chunk.get("page_start"), chunk.get("page_end")))
         with self.cursor() as cursor:
             cursor.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", (revision["regulation_id"],))
             self._enforce_meta(cursor, revision)
@@ -167,9 +168,9 @@ class OfficialRepository:
             execute_values(cursor, """
                 INSERT INTO hs_reg_chunks (id, revision_id, ordinal, regulation_id, article_id, kind, chapter,
                     source_start, source_end, content, embedding_text, search_text, refs, deleted, visibility,
-                    searchable, embedding, source_article_id, ref_targets)
+                    searchable, embedding, source_article_id, ref_targets, source_kind, page_start, page_end)
                 VALUES %s
-            """, rows, template="(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s::vector,%s,%s)")
+            """, rows, template="(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s::vector,%s,%s,%s,%s,%s)")
             return saved
 
     def delete_revision(self, revision_id: str) -> bool:
@@ -254,7 +255,7 @@ class OfficialRepository:
     _CANDIDATE = """
         c.id, c.revision_id, c.regulation_id, r.title, r.official_url, c.article_id, c.kind, c.chapter,
         c.content, c.source_start, c.source_end, c.refs, c.deleted, c.visibility, r.is_current,
-        c.source_article_id, c.ref_targets
+        c.source_article_id, c.ref_targets, c.source_kind, c.page_start, c.page_end
     """
     SEARCH_TIMEOUT_MS = 5_000
     EF_SEARCH = 200
