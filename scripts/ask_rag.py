@@ -7,7 +7,9 @@
     python scripts/ask_rag.py --ping             # 키·모델 연결만 확인
     python scripts/ask_rag.py --index            # 학칙 발췌본을 색인하고 대화형으로 질문
     python scripts/ask_rag.py -q "졸업학점은?"   # 한 번만 질문
+    python scripts/ask_rag.py --script eval/demo_script.txt --log demo.jsonl   # 시연 대본을 차례로 질문
 
+질문은 웹 API와 같은 RegulationAdapter(create_regulation_adapter)를 거친다(#49·#76).
 대화 명령: /new(새 대화) /en /ko(답변 언어) /private(비공개 포함 전환) /quit
 """
 import argparse
@@ -67,16 +69,29 @@ def format_result(result: dict, seconds: float) -> str:
     return "\n".join(lines)
 
 
+def read_script(path) -> list[str]:
+    """시연 대본: 한 줄에 질문 하나 또는 대화 명령. 빈 줄과 '#'으로 시작하는 줄은 건너뛴다."""
+    lines = Path(path).read_text(encoding="utf-8").splitlines()
+    return [line.strip() for line in lines if line.strip() and not line.lstrip().startswith("#")]
+
+
 def run_session(answerer, questions, out, *, language="ko", include_private=False, log=None, meta=None,
-                debug=False):
-    """질문을 차례로 처리한다. 대화 이력을 이어 가며, 오류가 나도 다음 질문을 계속 받는다."""
+                debug=False, echo=False):
+    """질문을 차례로 처리한다. 대화 이력을 이어 가며, 오류가 나도 다음 질문을 계속 받는다.
+
+    answerer가 RegulationAdapter면 웹 API와 같은 경로의 전체 결과(answer_details)를 쓴다.
+    echo이면 대본 질문을 화면에 먼저 보인다.
+    """
     from hsrule.answering import RagError
 
+    ask = getattr(answerer, "answer_details", None) or answerer.answer
     history = []
     for raw in questions:
         question = raw.strip()
         if not question:
             continue
+        if echo:
+            print(f"질문> {question}", file=out)
         if question == "/quit":
             break
         if question == "/new":
@@ -96,7 +111,7 @@ def run_session(answerer, questions, out, *, language="ko", include_private=Fals
                   "language": language, "include_private": include_private, "history_turns": len(history) // 2,
                   **(meta or {})}
         try:
-            result = answerer.answer(question, list(history), include_private=include_private, language=language)
+            result = ask(question, list(history), include_private=include_private, language=language)
         except RagError as exc:
             from hsrule.chains import provider_detail
 
@@ -208,6 +223,7 @@ def _commit() -> str | None:
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description="공식 규정 RAG 로컬 질문 도구 (#76)")
     parser.add_argument("-q", "--question", help="한 번만 질문하고 끝낸다")
+    parser.add_argument("--script", help="한 줄에 질문 하나인 대본 파일을 차례로 질문한다(대화 이력 유지)")
     parser.add_argument("--language", choices=("ko", "en"), default="ko")
     parser.add_argument("--private", action="store_true", help="비공개 규정도 검색한다")
     parser.add_argument("--index", action="store_true", help="질문 전에 규정을 색인한다(바뀐 규정만 다시 임베딩)")
@@ -246,20 +262,20 @@ def main(argv=None) -> int:
               file=sys.stderr)
         return 2
 
-    from hsrule.answering import CitedAnswerer
+    from hsrule.adapter import create_regulation_adapter
     from hsrule.embeddings import LocalEmbeddings
     from hsrule.official_indexer import index_regulation, validate_embeddings
     from hsrule.official_repository import OfficialRepository
-    from hsrule.official_retrieval import HybridRetriever
-
     import psycopg2
 
     from hsrule.official_repository import IndexConsistencyError
 
     _quiet_tokenizer_warnings()
     embeddings = LocalEmbeddings()
+    preflight = None
     if args.check_embeddings or args.index or args.rebuild:
-        print("임베딩 사전검증:", json.dumps(validate_embeddings(embeddings), ensure_ascii=False))
+        preflight = validate_embeddings(embeddings)
+        print("임베딩 사전검증:", json.dumps(preflight, ensure_ascii=False))
     repository = OfficialRepository(url)
     try:
         repository.initialize()
@@ -279,14 +295,18 @@ def main(argv=None) -> int:
                       "일회용 DB라면 --rebuild로 다시 만드세요.", file=sys.stderr)
                 return 5
             print(f"색인 {regulation.get('regulation_id')} {regulation.get('title', '')}: {result['status']}")
-    answerer = CitedAnswerer(llm, HybridRetriever(repository, embeddings, k=settings.retrieval_k),
-                             k=settings.retrieval_k)
-    meta = {"provider": settings.provider, "model": settings.model, "embedding_model": embeddings.model_name,
-            "corpus": corpus, "commit": _commit()}
-    print(f"모델 {settings.provider}/{settings.model} · 임베딩 {embeddings.model_name} · 데이터 {corpus}")
-    if args.question:
-        run_session(answerer, [args.question], sys.stdout, language=args.language, include_private=args.private,
-                    log=args.log, meta=meta, debug=args.debug)
+    answerer = create_regulation_adapter(repository, embeddings=embeddings, settings=settings, llm=llm)
+    revisions = sorted(row["revision_id"] for row in repository.list_revisions() if row["is_current"])
+    meta = {"path": "RegulationAdapter", "provider": settings.provider, "model": settings.model,
+            "temperature": settings.temperature, "embedding_model": embeddings.model_name, "corpus": corpus,
+            "revisions": revisions[:20], "revision_count": len(revisions), "config": answerer.describe(),
+            "preflight": preflight, "commit": _commit()}
+    print(f"모델 {settings.provider}/{settings.model} · 임베딩 {embeddings.model_name} · 데이터 {corpus} "
+          f"(현재 개정 {len(revisions)}개) · 경로 RegulationAdapter(웹 API와 같은 어댑터)")
+    if args.question or args.script:
+        questions = [args.question] if args.question else read_script(args.script)
+        run_session(answerer, questions, sys.stdout, language=args.language, include_private=args.private,
+                    log=args.log, meta=meta, debug=args.debug, echo=bool(args.script))
         return 0
     print("질문을 입력하세요. /new 새 대화, /en·/ko 언어, /private 비공개 포함, /quit 종료")
 
