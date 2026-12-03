@@ -29,12 +29,13 @@ from hsrule_web.official import (
     regulation_summary, require_official, revision_meta, session_dsn, snapshot_info, verify_citation,
 )
 from hsrule_web.settings import BASE_DIR, Settings, env_values
-from routers.teacher import CONFLICT_REQUEST_SECONDS, router as teacher_router
+from routers.teacher import router as teacher_router
 
 NO_CACHE = {"Cache-Control": "no-store"}
 DEV_ORIGIN = re.compile(r"https?://(?:localhost|127\.0\.0\.1)(?::[0-9]{1,5})?")
 EXPOSE_HEADERS = ["X-Request-ID", "Content-Disposition", "Content-Range", "Retry-After"]
 LOGIN_BODY = 16 * 1024
+CONFLICT_REQUEST_SECONDS = 105  # 120초 UI / 125초 운영 프록시 전에 근거 확인과 응답 시간 확보
 BODY_LIMITS = {
     "/login": LOGIN_BODY,
     "/query": MAX_JSON_BODY,

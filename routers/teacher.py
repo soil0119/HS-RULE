@@ -34,7 +34,6 @@ from hsrule_web.errors import APIError
 from hsrule_web.official import OfficialSource, require_official, verify_citation
 
 router = APIRouter(tags=["teacher"])
-CONFLICT_REQUEST_SECONDS = 105  # 120초 UI / 125초 운영 프록시 전에 근거 확인과 응답 시간 확보
 
 
 def _pdf_font() -> str:
