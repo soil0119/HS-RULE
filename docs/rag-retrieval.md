@@ -28,6 +28,7 @@
 | 근거 수 | 기본 6, 최대 `MAX_K` = 12 | `hsrule/official_retrieval.py` |
 | 검색별 후보 수 | 기본 20, 최대 `MAX_CANDIDATES` = 50 | 같음 |
 | 질의 길이 | `MAX_QUERY_CHARS` = 2,000자 (웹 API 질문 한도와 같다) | 같음 |
+| 규정명과 조 번호 | 조 번호 하나에 붙은 규정명이 현재 검색 범위에서 하나로 확인되면 후보를 제한하기 전에 해당 규정으로 좁힌다. 공식 제목과 유일한 축약형, 학칙의 영어 표기를 지원한다. 이름을 특정할 수 없는 질의와 호출자가 직접 범위를 정한 질의는 기존 검색 범위를 쓴다(#77). | `hsrule/official_retrieval.py` |
 | DB 질의 시간 | `SEARCH_TIMEOUT_MS` = 5,000ms (`statement_timeout`). 답변·충돌 분석에서는 요청 마감까지 남은 시간이 더 짧으면 그 값으로 줄인다(#51) | `hsrule/official_repository.py` |
 | HNSW 탐색 폭 | `hnsw.ef_search` = 200 | 같음 |
 | 요청 예산 | 요청 하나의 **시스템 지시(형식 지시·조건 요약 포함) + 질문 + 이력 + 근거 + 출력 여유** ≤ `MAX_REQUEST_TOKENS` = 7,000 토큰. 출력 여유 `OUTPUT_RESERVE_TOKENS` = 2,048(Groq는 `max_tokens`로 강제, Gemini는 사고 토큰 계산이 모델마다 달라 강제하지 않음). 시스템 지시·질문·출력 몫을 먼저 빼고 남은 만큼만 이력+근거(문맥)에 주며 문맥은 `MAX_CONTEXT_TOKENS` = 2,048을 넘지 않는다. 남는 몫이 없으면 문맥 0(근거 없음 거절)이며 음수가 되지 않는다. 각 요청의 `budget`(request·output_reserve·system·question·context·history·evidence)이 상태에 남는다. Groq 무료 한도(gpt-oss-120b 분당 8K 토큰) 안에서 요청 하나가 혼자 한도를 넘지 않게 잡은 값이며, 토큰 수는 임베딩 토크나이저로 센 추정이다. | `hsrule/chains.py` (#50) |

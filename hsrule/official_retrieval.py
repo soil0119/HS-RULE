@@ -1,6 +1,9 @@
 """한국어 키워드·벡터 결합 검색과 권한·개정 필터 (#26)."""
 import re
 
+from hsrule.official_chunking import title_catalog
+from hsrule.official_repository import normalize_search_text
+
 ARTICLE_QUERY = re.compile(r"제?\s*(\d+)\s*조(?:\s*의\s*(\d+))?")
 # 영어 질의의 조 번호(Article 34, Art. 3-2)도 조항 ID로 맞춘다(#77, 실제 평가 english-article-34 실패).
 ARTICLE_QUERY_EN = re.compile(r"\bArt(?:icle|\.)?\s*(\d+)(?:\s*-\s*(\d+))?\b", re.I)
@@ -37,6 +40,47 @@ def query_articles(query: str) -> list[str]:
     return list(dict.fromkeys(
         f"제{m.group(1)}조" + (f"의{m.group(2)}" if m.group(2) else "") for m in matches
     ))[:5]
+
+
+_TITLE_EDGES = " \t\r\n「」『』〈〉《》“”‘’\"'()"
+_ENGLISH_TITLE_PREFIX = re.compile(r"\s+(?:of|in|under)\s+(?:the\s+)?")
+
+
+def _title_at_edge(fragment: str, catalog: dict[str, str], *, before: bool) -> str | None:
+    fragment = fragment.strip(_TITLE_EDGES)
+    words = list(re.finditer(r"\w+", fragment))
+    # 단어 경계에서 가장 긴 제목을 먼저 확인해 '대학원 학칙'을 '학칙'으로 오인하지 않는다.
+    boundaries = (fragment[word.start():] for word in words) if before else (
+        fragment[:word.end()] for word in reversed(words)
+    )
+    for phrase in boundaries:
+        title = "".join(phrase.strip(_TITLE_EDGES).split())
+        if title in catalog:
+            return catalog[title]
+        if before and title.endswith("의") and title[:-1] in catalog:
+            return catalog[title[:-1]]
+    return None
+
+
+def _named_regulation(query: str, revisions: list[dict]) -> str | None:
+    names = {normalize_search_text(name): rid for name, rid in title_catalog(revisions).items()}
+    main_rules = names.get("한성대학교학칙")
+    if main_rules:
+        names.setdefault("hansunguniversityacademicregulations", main_rules)
+        names.setdefault("academicregulationsofhansunguniversity", main_rules)
+    query = normalize_search_text(query[:1024])
+    named = set()
+    for pattern in (ARTICLE_QUERY, ARTICLE_QUERY_EN):
+        for match in pattern.finditer(query):
+            before = _title_at_edge(query[max(0, match.start() - 100):match.start()], names, before=True)
+            if before:
+                named.add(before)
+            if pattern is ARTICLE_QUERY_EN:
+                right = query[match.end():match.end() + 120]
+                prefix = _ENGLISH_TITLE_PREFIX.match(right)
+                if prefix and (after := _title_at_edge(right[prefix.end():], names, before=False)):
+                    named.add(after)
+    return next(iter(named)) if len(named) == 1 else None
 
 
 def amendment_dates(content: str) -> list[str]:
@@ -111,6 +155,11 @@ class HybridRetriever:
         limit = min(k or self.k, MAX_K)
         rankings = []
         articles = query_articles(query)
+        if len(articles) == 1 and regulation_ids is None and revision_ids is None:
+            titles = self.repository.searchable_regulation_titles(include_private=include_private, timeout_ms=timeout_ms)
+            named = _named_regulation(query, titles)
+            if named:
+                scope["regulation_ids"] = [named]
         if articles:
             rankings.append(("article", self.weights["article"],
                              self.repository.article_candidates(articles, limit=self.candidates, **scope)))

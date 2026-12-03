@@ -79,6 +79,43 @@ class JudgeTests(unittest.TestCase):
         self.assertIsNone(search_query({"question": "그럼요?", "history": [{"role": "user", "content": "x"}]}))
         self.assertEqual(search_query({"question": "그럼요?", "history": [{}], "search_query": "재작성"}), "재작성")
 
+    def test_measure_uses_the_retrievers_configured_result_limit(self):
+        from scripts.tune_retrieval import measure
+
+        retriever = mock.Mock()
+        retriever.search.return_value = [
+            {"regulation_id": "20", "article_id": "제9조"},
+        ]
+        case = {"id": "exact", "type": "exact_article", "question": "제9조",
+                "expected_regulation_id": "20", "expected_articles": ["제9조"]}
+        self.assertEqual(measure(retriever, [case])["recall"]["@5"], 1)
+        retriever.search.assert_called_once_with("제9조")
+
+    def test_deleted_article_case_distinguishes_the_regulation(self):
+        from scripts.run_rag_eval import case_targets, hit_key
+
+        cases = Path(__file__).parent.parent / "eval/regulation_eval.jsonl"
+        case = next(case for case in map(json.loads, cases.read_text(encoding="utf-8").splitlines())
+                    if case["id"] == "deleted-17")
+        targets = case_targets(case)
+        self.assertIn(hit_key(targets, "20", "제17조"), targets["absent"])
+        self.assertNotIn(hit_key(targets, "186", "제17조"), targets["absent"])
+
+    def test_real_tuning_rejects_chunk_sizes_beyond_the_embedding_limit_before_rebuilding(self):
+        from types import SimpleNamespace
+
+        from scripts import tune_retrieval
+
+        embeddings = SimpleNamespace(tokenizer=SimpleNamespace(model_max_length=128))
+        with mock.patch.dict(os.environ, {"DATABASE_URL": "postgresql://unused"}), \
+                mock.patch.object(tune_retrieval, "make_embeddings", return_value=embeddings), \
+                mock.patch.object(tune_retrieval, "build_index") as build, \
+                mock.patch("sys.stderr", new=io.StringIO()) as errors:
+            status = tune_retrieval.main(["--chunking", "128:16,192:24", "--env-file", "/nonexistent"])
+        self.assertEqual(status, 2)
+        self.assertIn("128 토큰", errors.getvalue())
+        build.assert_not_called()
+
     def test_eval_set_follow_ups_have_reference_search_queries(self):
         cases = [json.loads(line) for line in (Path(__file__).parent.parent / "eval/regulation_eval.jsonl")
                  .read_text(encoding="utf-8").splitlines() if line.strip()]

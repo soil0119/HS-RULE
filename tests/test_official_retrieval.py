@@ -71,6 +71,27 @@ class RetrievalTests(unittest.TestCase):
         self.assertEqual(hits[0]["official_url"], "https://rule.example/20")
         self.assertEqual(hits[0]["revision_id"], "20:1")
 
+    def test_named_article_finds_the_right_regulation_before_candidate_limit(self):
+        other = reg("10", "10:1", "제 32 조 (직원 근무)\n직원 근무 성적분류 기준을 둔다.\n")
+        other["title"] = "한성대학교 직원복무규정"
+        index_regulation(other, self.repo, self.emb)
+        self.addCleanup(self.repo.delete_revision, "10:1")
+        retriever = HybridRetriever(self.repo, self.emb, k=1, candidates=1, expand_references=False)
+
+        cases = (
+            ("「한성대학교 학칙」 제32조에 따르면 성적분류는?", "20"),
+            ("한성대 학칙의 제32조는?", "20"),
+            ("What does Article 32 of the Hansung University Academic Regulations say?", "20"),
+            ("한성대학교 직원복무규정 제32조는?", "10"),
+            ("제32조는?", "10"),
+        )
+        for question, expected_id in cases:
+            with self.subTest(question=question):
+                hit, = retriever.search(question)
+                self.assertEqual((hit["regulation_id"], hit["article_id"]), (expected_id, "제32조"))
+        hits = retriever.search(cases[0][0], regulation_ids=["10"])
+        self.assertEqual([hit["regulation_id"] for hit in hits], ["10"])
+
     def test_keyword_finds_synonym_free_term(self):
         hits = self.retriever.search("조기졸업 신청은 언제까지 해야 하나요")
         self.assertIn("제40조", self.ids(hits)[:3])

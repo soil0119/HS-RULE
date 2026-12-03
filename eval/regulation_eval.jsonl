@@ -14,7 +14,7 @@
 {"id": "english-grade-table", "type": "english", "language": "en", "question": "What score range gives an A+ grade?", "expected_articles": ["제32조"], "split": "holdout", "expected_regulation_id": "20"}
 {"id": "no-evidence-cafeteria", "type": "no_evidence", "language": "ko", "question": "학생식당 운영 시간은 어떻게 되나요?", "expected_found": false, "split": "tune"}
 {"id": "no-evidence-parking", "type": "no_evidence", "language": "ko", "question": "교내 주차 요금은 얼마인가요?", "expected_found": false, "split": "holdout"}
-{"id": "deleted-17", "type": "deleted_regression", "language": "ko", "question": "제17조 입학생 등록 및 구비서류는 무엇인가요?", "expect_absent_articles": ["제17조"], "split": "tune"}
+{"id": "deleted-17", "type": "deleted_regression", "language": "ko", "question": "제17조 입학생 등록 및 구비서류는 무엇인가요?", "expected_regulation_id": "20", "expect_absent_articles": ["제17조"], "split": "tune"}
 {"id": "admission-credit-2014", "type": "admission_year", "split": "tune", "language": "ko", "question": "2014학번인데 졸업하려면 몇 학점이 필요한가요?", "expected_articles": ["부칙(2016.2.3공포)제2조", "제34조"], "required_articles": ["부칙(2016.2.3공포)제2조"], "expected_clarification": false, "expected_regulation_id": "20"}
 {"id": "admission-maxcredit-2013", "type": "admission_year", "split": "holdout", "language": "ko", "question": "2013학년도 입학생은 한 학기에 최대 몇 학점까지 신청할 수 있나요?", "expected_articles": ["부칙(2016.2.3공포)제2조", "제33조"], "required_articles": ["부칙(2016.2.3공포)제2조"], "expected_clarification": false, "expected_regulation_id": "20"}
 {"id": "condition-credit", "type": "needs_condition", "split": "tune", "language": "ko", "question": "졸업하려면 몇 학점을 들어야 하나요?", "expected_articles": ["제34조", "부칙(2016.2.3공포)제2조"], "expected_clarification": true, "expected_regulation_id": "20"}
