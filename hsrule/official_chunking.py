@@ -118,29 +118,45 @@ def validate_dom_articles(text: str, articles) -> list[dict]:
 
     각 항목: id(사이트 조문 ID), kind(article|addendum), label(제3조의2·부칙(2016.2.3.공포) 등), heading,
     start·end(text[start:end]가 그 조문), deleted. 범위는 겹치지 않고 순서대로이며, 범위는 heading으로 시작해야 한다.
+
+    한 개정 안의 조문 키는 라벨이다(원천 DB `UNIQUE (revision_id, label)`, `duplicate_label`과 같은 규칙).
+    사이트 조문 ID는 개정마다 새로 매겨지고 수집기가 찾지 못하면 빈 문자열이므로 키로 쓰지 않는다.
+    값이 있으면 그 개정 안에서 중복되지 않아야 한다.
     """
     if not isinstance(articles, list) or not articles:
         raise ChunkingError("스냅샷 articles가 비어 있습니다.")
-    checked, seen, previous_end = [], set(), 0
+    checked, ids, labels, previous_end = [], set(), set(), 0
     for index, item in enumerate(articles):
         if not isinstance(item, dict):
             raise ChunkingError(f"articles[{index}]가 객체가 아닙니다.")
-        source_id, kind, label = str(item.get("id") or ""), item.get("kind"), _compact(str(item.get("label") or ""))
-        start, end = item.get("start"), item.get("end")
-        where = f"articles[{index}]({source_id or label or '?'})"
-        if not source_id or source_id in seen:
-            raise ChunkingError(f"{where}: 조문 ID가 없거나 중복입니다.")
+        raw_id, kind = item.get("id"), item.get("kind")
+        label = _compact(str(item.get("label") or ""))
+        start, end, deleted = item.get("start"), item.get("end"), item.get("deleted", False)
+        where = f"articles[{index}]({raw_id or label or '?'})"
+        if raw_id is None or isinstance(raw_id, bool) or not isinstance(raw_id, (str, int)):
+            raise ChunkingError(f"{where}: 조문 ID는 문자열이어야 합니다(없으면 빈 문자열).")
+        source_id = str(raw_id).strip()
+        if source_id and source_id in ids:
+            raise ChunkingError(f"{where}: 조문 ID가 중복입니다.")
         if kind not in DOM_KINDS or not label:
             raise ChunkingError(f"{where}: kind 또는 label이 올바르지 않습니다.")
-        if not (isinstance(start, int) and isinstance(end, int) and previous_end <= start < end <= len(text)):
+        if label in labels:
+            raise ChunkingError(f"{where}: 한 개정 안에 같은 라벨이 둘 있습니다(duplicate_label).")
+        if (kind == "addendum") != label.startswith("부칙"):  # 본칙 조와 부칙을 라벨로 구분한다
+            raise ChunkingError(f"{where}: kind({kind})와 라벨이 맞지 않습니다.")
+        if not isinstance(deleted, bool):  # 'false' 같은 문자열을 참으로 읽지 않는다
+            raise ChunkingError(f"{where}: deleted는 true/false여야 합니다.")
+        if not (type(start) is int and type(end) is int and previous_end <= start < end <= len(text)):
             raise ChunkingError(f"{where}: 범위가 본문 밖이거나 앞 조문과 겹칩니다.")
         heading = _compact(str(item.get("heading") or ""))
         if heading and not _compact(text[start:end]).startswith(heading):
             raise ChunkingError(f"{where}: 범위가 조문 제목({item.get('heading')})으로 시작하지 않습니다.")
-        seen.add(source_id)
+        if source_id:
+            ids.add(source_id)
+        labels.add(label)
         previous_end = end
         checked.append({"id": source_id, "kind": kind, "label": label, "start": start, "end": end,
-                        "heading": str(item.get("heading") or "").strip(), "deleted": bool(item.get("deleted"))})
+                        "heading": str(item.get("heading") or "").strip(), "deleted": deleted})
     return checked
 
 
@@ -151,7 +167,8 @@ def dom_units(text: str, articles) -> list[dict]:
     - 조문 사이에 남은 글(장·관 제목 등)도 다음 조문 단위에 붙여 원문을 빠짐없이 덮는다.
     - 부칙 범위 안의 '제N조'는 부칙 라벨을 붙여 따로 나눈다(부칙(…)제2조). 본칙 조와 섞이지 않는다.
     - 마지막 조문 뒤의 [별표/서식 파일]은 attachments 단위다.
-    - 단위마다 사이트 조문 ID(source_id)와 DOM 삭제 표시(dom_deleted)를 남긴다.
+    - 단위마다 사이트 조문 ID(source_id, 그 개정 안에서만 유효), 소속 DOM 조문 라벨(dom_label)과
+      DOM 삭제 표시(dom_deleted)를 남긴다.
     """
     items = validate_dom_articles(text, articles)
     units, cursor, chapter = [], 0, ""
@@ -165,22 +182,23 @@ def dom_units(text: str, articles) -> list[dict]:
             lead = sections[0].start() if sections else len(gap)
             if gap[:lead].strip():
                 units.append({"start": 0, "end": lead, "kind": "preamble", "article_id": "", "header": "",
-                              "chapter": "", "source_id": "", "dom_deleted": False})
+                              "chapter": "", "source_id": "", "dom_label": "", "dom_deleted": False})
                 unit_start = lead
         if item["kind"] == "article":
             units.append({"start": unit_start, "end": item["end"], "kind": "article", "article_id": item["label"],
                           "header": _compact(item["heading"]) or item["label"], "chapter": chapter,
-                          "source_id": item["id"], "dom_deleted": item["deleted"]})
+                          "source_id": item["id"], "dom_label": item["label"], "dom_deleted": item["deleted"]})
         else:
             body = text[item["start"]:item["end"]]
             inner = [m for m in ARTICLE_HEADER.finditer(body) if m.start() > 0]
             edges = [unit_start] + [item["start"] + m.start() for m in inner] + [item["end"]]
             labels = [item["label"]] + [f"{item['label']}{_article_id(m.group(0))}" for m in inner]
             for number, (start, end) in enumerate(zip(edges, edges[1:])):
+                inner_id = f"{item['id']}#{labels[number]}" if item["id"] else ""
                 units.append({"start": start, "end": end, "kind": "addendum", "article_id": labels[number],
                               "header": labels[number], "chapter": chapter,
-                              "source_id": item["id"] if number == 0 else f"{item['id']}#{labels[number]}",
-                              "dom_deleted": item["deleted"]})
+                              "source_id": item["id"] if number == 0 else inner_id,
+                              "dom_label": item["label"], "dom_deleted": item["deleted"]})
         cursor = item["end"]
     tail = text[cursor:]
     attachment = ATTACHMENT_HEADER.search(tail)
@@ -188,7 +206,8 @@ def dom_units(text: str, articles) -> list[dict]:
     units[-1]["end"] = attach_start  # 마지막 조문 뒤 남은 글은 마지막 단위에 붙인다.
     if attachment:
         units.append({"start": attach_start, "end": len(text), "kind": "attachments", "article_id": "별표/서식",
-                      "header": "[별표/서식 파일]", "chapter": chapter, "source_id": "", "dom_deleted": False})
+                      "header": "[별표/서식 파일]", "chapter": chapter, "source_id": "", "dom_label": "",
+                      "dom_deleted": False})
     return [unit for unit in units if unit["end"] > unit["start"]]
 
 
@@ -365,6 +384,7 @@ def chunk_regulation(regulation: dict, tokenizer, max_tokens: int = 128, overlap
                 "deleted": bool(unit.get("dom_deleted")) or _is_deleted(unit, text[unit["start"]:unit["end"]]),
                 "source_id": unit.get("source_id", ""),
             })
+            chunks[-1]["dom_label"] = unit.get("dom_label", "")  # 소속 DOM 조문 라벨(verify_chunks가 조문별로 묶는다)
     return chunks
 
 
@@ -391,11 +411,12 @@ def verify_chunks(regulation: dict, chunks: list[dict], tokenizer, max_tokens: i
         problems.append(f"원문 {len(missing)}자가 어떤 청크에도 포함되지 않았습니다 (첫 위치 {missing[0]}).")
     if regulation.get("articles"):  # DOM 범위를 썼다면 모든 조문이 청크로 남고 범위를 넘지 않아야 한다.
         items = validate_dom_articles(text, regulation["articles"])
-        by_source = {}
+        by_label = {}  # 사이트 조문 ID는 빈 값일 수 있으므로 개정 안에서 유일한 라벨로 묶는다
         for chunk in chunks:
-            by_source.setdefault(chunk.get("source_id", ""), []).append(chunk)
+            if chunk.get("dom_label"):
+                by_label.setdefault(chunk["dom_label"], []).append(chunk)
         for item in items:
-            own = by_source.get(item["id"], [])
+            own = by_label.get(item["label"], [])
             if not own:
                 problems.append(f"DOM 조문 {item['id']}({item['label']})의 청크가 없습니다.")
             elif any(c["source_end"] > item["end"] for c in own):
