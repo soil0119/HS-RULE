@@ -121,7 +121,8 @@ class AnswerFlowTests(unittest.TestCase):
         answerer, model = self.answerer(reply("졸업에는 120학점이 필요합니다(제34조).", ["S1"]),
                                         reply("졸업에는 130학점 이상이 필요합니다(제34조).", ["S1"]))
         result = answerer.answer("졸업학점은?")
-        self.assertEqual(result["grounding"], {"checked": 1, "unsupported": [], "verified": True, "repaired": True})
+        self.assertEqual(result["grounding"], {"checked": 1, "unsupported": [], "unsupported_articles": [], "verified": True,
+                                               "repaired": True})
         self.assertIn("130학점", result["answer"])
         self.assertIn("120", model.seen[1][-1].content)  # 고쳐 쓰기 요청에 어긋난 수치를 알린다
         self.assertEqual(len(model.seen), 2)
