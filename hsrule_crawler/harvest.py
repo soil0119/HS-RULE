@@ -55,11 +55,18 @@ def _write_json_atomic(path: Path, data) -> None:
         os.replace(temp, path)
     finally:
         temp.unlink(missing_ok=True)
-    directory = os.open(path.parent, os.O_RDONLY)
+    _fsync_directory(path.parent)
+
+
+def _fsync_directory(directory: Path) -> None:
+    """rename이 디스크에 남도록 폴더를 fsync한다. Windows는 폴더를 열 수 없어(PermissionError) 건너뛴다."""
+    if os.name == "nt":
+        return
+    descriptor = os.open(directory, os.O_RDONLY)
     try:
-        os.fsync(directory)
+        os.fsync(descriptor)
     finally:
-        os.close(directory)
+        os.close(descriptor)
 
 
 def _append_line(path: Path, record: dict) -> None:
