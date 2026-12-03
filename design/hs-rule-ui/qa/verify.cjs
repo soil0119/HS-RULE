@@ -4,6 +4,7 @@ const vm = require('node:vm');
 const assert = require('node:assert/strict');
 const { File } = require('node:buffer');
 const project = require('node:path').resolve(__dirname, '..');
+const fixture = name => JSON.parse(fs.readFileSync(`${project}/../../tests/fixtures/contracts/${name}.json`, 'utf8'));
 const trees = JSON.parse(require('node:child_process').execFileSync('python3', [require('node:path').join(__dirname, 'html-tree.py'), project], { encoding: 'utf8' }));
 let checks = 0;
 function ok(value, message) { assert.ok(value, message); checks++; }
@@ -54,6 +55,57 @@ const idA='a'.repeat(32),idB='b'.repeat(32);
 const metadata=(id=idA,filename='원본 규정.pdf',visibility='private')=>({id,title:'원본 제목',name:'원본 제목',filename,page_count:9,visibility,status:'stored',index_status:'not_connected',warnings:[],url:'/documents/'+id+'/file'});
 const answer=()=>({answer:'실제 응답 검증용 원문\n<img src=x onerror=alert(1)>',sources:[{document_id:idA,page_start:2,page_end:4,title:'원본 제목',url:'/documents/'+idA+'/file',score:0.84}],found:true,followups:['원본 언어의 후속 질문']});
 const flush=async()=>{for(let i=0;i<12;i++)await new Promise(resolve=>setImmediate(resolve));};
+async function checkOfficialSources() {
+  for (const [width, language] of [[1440, 'ko'], [390, 'en']]) {
+    const response = fixture('official_query');
+    const pdfSource = { kind: 'pdf', ...answer().sources[0], url: `/documents/${idA}/file#page=2` };
+    const revision = { ...response.sources[0], article: null, start: 0, end: 9, api_url: response.sources[0].revision_api_url, revision_api_url: null };
+    response.sources.push(pdfSource, revision);
+    const view = environment('index.html', width, { hsu_language: language, hsu_token: 'test-only-session' });
+    view.boot(); view.$('#question-input').value = '학칙 확인'; view.responses.push(json(response));
+    await view.$('#question-form').emit('submit'); await flush();
+    const first = view.$('[data-od-id="reference-1"]');
+    ok(first.textContent.includes('제1조') && first.textContent.includes('20:1647') && !/쪽|Page/.test(first.textContent), 'official citation identifies the article and revision without pages');
+    assert.deepEqual(first.querySelectorAll('a').map(link => link.href), [response.sources[0].api_url, response.sources[0].revision_api_url, response.sources[0].url]); checks++;
+    ok(first.querySelectorAll('a').every(link => link.getAttribute('rel') === 'noopener noreferrer'), 'official navigation uses isolated tabs');
+    ok(view.$('[data-od-id="reference-3"]').textContent.includes(language === 'ko' ? '2–4쪽' : 'pp. 2–4'), 'PDF and official citations are distinguished');
+    ok(view.$('[data-od-id="reference-4"]').querySelector('a').href === revision.api_url, 'article-free official evidence opens the revision directly');
+    view.responses.push(pdfResponse()); await view.$('[data-od-id="reference-3"]').querySelector('button').click();
+    ok(!view.fetchCalls.at(-1).headers.Authorization && view.opened.at(-1).location.href.endsWith('#page=2'), 'public PDF citations open their exact page without the administrator token');
+    const restored = environment('index.html', width, Object.fromEntries(view.memory)); restored.boot();
+    for (const format of ['pdf', 'docx']) {
+      const control = restored.$(`[data-od-id="export-${format}-1"]`);
+      ok(!control.disabled, 'verified sources enable export after restoring history');
+      restored.responses.push(format === 'pdf' ? pdfResponse() : new Response('PK\x03\x04'));
+      await control.click();
+      const request = restored.fetchCalls.at(-1);
+      assert.deepEqual(JSON.parse(request.body).sources, response.sources); checks++;
+      ok(request.path === `/export/${format}` && !request.headers.Authorization, 'export is public and sends the original citation payload');
+    }
+    const unverified = { ...response, sources: [
+      { ...response.sources[0], url: 'https://rule.hansung.ac.kr.attacker.test/' },
+      { ...response.sources[0], api_url: '//attacker.test/official/regulations/20' },
+      { ...response.sources[0], api_url: response.sources[1].api_url },
+      { ...response.sources[0], start: -1 },
+      { ...response.sources[0], revision_api_url: '/official/regulations/20/revisions/999' }
+    ] };
+    view.$('#question-input').value = '근거 다시 확인'; view.responses.push(json(unverified));
+    await view.$('#question-form').emit('submit'); await flush();
+    ok(view.$('[data-od-id="export-pdf-2"]').disabled && !view.all('#references-content a').length, 'invalid official evidence has no unsafe links or download');
+
+    const library = fixture('official_rules');
+    library.chapters.push({ chapter: '업로드 규정', rules: [metadata(idA, '규정.pdf', 'public')] });
+    view.responses.push(json(library)); view.context.location.hash = '#library'; await view.windowEvent('hashchange'); await flush();
+    const rows = view.all('#rules-list tbody tr');
+    ok(rows.length === 3 && rows[0].textContent.includes('2-1-1') && rows[0].textContent.includes('공통') && rows[0].textContent.includes('2026-11-11'), 'official library uses metadata from /rules and preserves the PDF entry');
+    assert.deepEqual(rows[0].querySelectorAll('a').map(link => link.href), [library.chapters[0].rules[0].api_url, library.chapters[0].rules[0].url]); checks++;
+    ok(view.$('#rules-list').textContent.includes(language === 'ko' ? '수집이 일부 완료' : 'collection is incomplete'), 'library discloses incomplete snapshot');
+    view.$('#library-search').value = '대학원 교학팀'; await view.$('#library-search').emit('input');
+    ok(view.all('#rules-list tbody tr').length === 1 && view.$('#rules-list tbody').textContent.includes('대학원학칙'), 'library search covers the responsible department');
+    view.$('#chapter-filter').value = '1'; await view.$('#chapter-filter').emit('change');
+    ok(!view.all('#rules-list tbody tr').length, 'library search combines with a chapter filter');
+  }
+}
 async function checkLanguageSwitch() {
   const view=environment();view.boot();
   const control=view.$('[data-language-toggle]');
@@ -128,13 +180,14 @@ async function checkRagSettings() {
   ok(!view.memory.has('hsu_token')&&view.$('#rag-settings').hidden&&view.$('#rag-settings-controls').disabled&&view.$('#save-rag-settings').disabled,'session expiry hides and locks RAG settings again');
 }
 (async()=>{
+  if(process.argv.includes('--official-only')){await checkOfficialSources();console.log(`Official sources: ${checks} assertions passed.`);return;}
   if(process.argv.includes('--rag-settings-only')){await checkRagSettings();console.log(`RAG settings: ${checks} assertions passed.`);return;}
   if(process.argv.includes('--navigation-only')){await checkFooterNavigation();console.log('Footer navigation: PASS');return;}
   await checkFooterNavigation();
   if(process.argv.includes('--animation-only')){await checkAnimatedExamples();console.log('Animated examples: PASS');return;}
   await checkLanguageSwitch();await checkAnimatedExamples();
   if(process.argv.includes('--feedback-only')){console.log('Language switch and animated examples: PASS');return;}
-  await checkRagSettings();
+  await checkRagSettings();await checkOfficialSources();
   const e=environment(),api=e.context.HSRuleAPI;
   e.responses.push(json(answer()));const history=Array.from({length:16},(_,i)=>({role:i%2?'assistant':'user',content:'prior '+i}));history.push({role:'system',content:'must be excluded'});await api.query('  질문  ',history,'en');let call=e.fetchCalls.at(-1),body=JSON.parse(call.body);ok(body.question==='질문'&&body.language==='en'&&body.messages.length===12,'query language and max 12 prior messages');ok(body.messages.every(m=>['user','assistant'].includes(m.role))&&!call.headers.Authorization,'history roles and public query');
   await assert.rejects(api.query('a'.repeat(2001)),err=>err.code==='question_too_long');checks++;await assert.rejects(api.query(' '),err=>err.code==='question_required');checks++;

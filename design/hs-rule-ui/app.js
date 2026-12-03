@@ -47,20 +47,76 @@
     if (retry) $('div', block).append(button(t('retry'), 'button', retry)); return block;
   }
   function pageLabel(source) { return source.page_start ? t(source.page_end > source.page_start ? 'pageRange' : 'pageOne', { start: source.page_start, end: source.page_end }) : t('pageMissing'); }
+  const regulationPath = id => typeof id === 'string' && /^[1-9][0-9]{0,9}$/.test(id) ? `/official/regulations/${id}` : '';
+  function schoolURL(value, id, history) {
+    const expected = `https://rule.hansung.ac.kr/lmxsrv/law/lawFullView.do?SEQ=${id}&SEQ_HISTORY=${history}`;
+    return value === expected ? expected : '';
+  }
+  function validOfficialCitation(source) {
+    const path = regulationPath(source.regulation_id), { history, article } = source;
+    if (!path || !Number.isSafeInteger(history) || history < 1 || source.revision_id !== `${source.regulation_id}:${history}` ||
+        typeof source.title !== 'string' || !source.title.trim() || !Number.isSafeInteger(source.start) ||
+        source.start < 0 || !Number.isSafeInteger(source.end) || source.end <= source.start ||
+        !schoolURL(source.url, source.regulation_id, history)) return false;
+    const revision = `${path}/revisions/${history}`;
+    if (article != null && (typeof article !== 'string' || !article.trim())) return false;
+    let label;
+    try { label = article && encodeURIComponent(article).replace(/[!'()*]/g, char => `%${char.charCodeAt(0).toString(16).toUpperCase()}`); }
+    catch { return false; }
+    return source.api_url === (label ? `${revision}/articles/${label}` : revision) &&
+      (source.revision_api_url == null || source.revision_api_url === revision);
+  }
+  function externalLink(url, label, className = 'text-link') {
+    const link = node('a', className, label);
+    link.href = url; link.target = '_blank'; link.setAttribute('rel', 'noopener noreferrer');
+    link.append(icon('external')); return link;
+  }
+  const officialPosition = source => source.article || t('revisionText');
+  const revisionLabel = source => [t('revisionNumber', { id: source.revision_id }), source.effective_date && t('effectiveDate', { date: source.effective_date })].filter(Boolean).join(' · ');
+  function officialLinks(source) {
+    const links = node('div', 'source-links');
+    links.append(externalLink(source.api_url, t(source.article ? 'articleText' : 'revisionText')));
+    if (source.revision_api_url && source.revision_api_url !== source.api_url) links.append(externalLink(source.revision_api_url, t('revisionContext')));
+    links.append(externalLink(source.url, t('officialOriginal')));
+    return links;
+  }
   function normalizeSource(source) {
-    const start = Number.isInteger(source.page_start) && source.page_start > 0 ? source.page_start : null;
-    const end = source.page_end === undefined || source.page_end === null ? start : Number.isInteger(source.page_end) && source.page_end >= start ? source.page_end : null;
-    const result = { document_id: API.validId(source.document_id) ? source.document_id : '', title: text(source.title), url: safeURL(source.url), page_start: start && end ? start : null, page_end: start && end ? end : null };
-    if (typeof source.chunk_id === 'string') result.chunk_id = source.chunk_id;
-    if (typeof source.score === 'number' && Number.isFinite(source.score)) result.score = source.score;
+    const result = {};
+    if (source.kind === 'official_html') {
+      if (!validOfficialCitation(source)) return null;
+      for (const key of ['kind', 'regulation_id', 'revision_id', 'history', 'title', 'article', 'start', 'end', 'effective_date', 'url', 'api_url', 'revision_api_url']) {
+        if (Object.hasOwn(source, key)) result[key] = source[key];
+      }
+    } else {
+      if (source.kind != null && source.kind !== 'pdf') return null;
+      const id = /^[0-9a-f]{32}$/.test(source.document_id) ? source.document_id : '';
+      const start = source.page_start, end = source.page_end ?? start;
+      if (!id || typeof source.title !== 'string' || !source.title.trim() ||
+          !Number.isInteger(start) || !Number.isInteger(end) || start < 1 || end < start || end > 1000) return null;
+      const file = `/documents/${id}/file`, url = `${file}#page=${start}`;
+      // Saved PDF answers from the previous UI used absolute URLs and omitted the page fragment.
+      const accepted = source.kind === 'pdf' ? [url] : [url, file, location.origin + url, location.origin + file, ''];
+      if (!accepted.includes(source.url)) return null;
+      Object.assign(result, { document_id: id, title: source.title, page_start: start, page_end: end, url });
+      if (source.kind === 'pdf') result.kind = 'pdf';
+    }
+    if (Object.hasOwn(source, 'chunk_id') && (source.chunk_id === null || typeof source.chunk_id === 'string')) result.chunk_id = source.chunk_id;
+    if (Object.hasOwn(source, 'score') && (source.score === null || Number.isFinite(source.score))) result.score = source.score;
     return result;
   }
   function normalizeAnswer(data) {
     if (!data || typeof data.answer !== 'string' || typeof data.found !== 'boolean' || !Array.isArray(data.sources) || (data.found && !data.answer.trim())) throw new API.ServiceError('invalid_response', 502);
-    return { answer: data.answer, found: data.found, sources: data.sources.filter(item => item && typeof item === 'object').map(normalizeSource), followups: Array.isArray(data.followups) ? data.followups.filter(item => typeof item === 'string' && item.trim()).slice(0, 4) : [] };
+    return { answer: data.answer, found: data.found, sources: data.sources.filter(item => item && typeof item === 'object').map(normalizeSource).filter(Boolean), followups: Array.isArray(data.followups) ? data.followups.filter(item => typeof item === 'string' && item.trim()).slice(0, 4) : [] };
   }
-  const validEvidence = source => Boolean(source.page_start && (source.document_id || source.url));
   function normalizeDocument(item, chapter = '') {
+    if (item.kind === 'official') {
+      const path = regulationPath(item.regulation_id), revision = text(item.revision_id);
+      const [revisionRegulation, revisionHistory] = revision.split(':');
+      const history = revision ? (revisionRegulation === item.regulation_id ? revisionHistory : '') : /&SEQ_HISTORY=([1-9][0-9]{0,9})$/.exec(item.url)?.[1];
+      return { kind: 'official', title: text(item.title) || text(item.name), chapter, code: text(item.code), dept: text(item.dept),
+        status: text(item.status), revision_id: revision, effective_date: text(item.effective_date),
+        api_url: path === item.api_url ? path : '', url: path && /^[1-9][0-9]{0,9}$/.test(history) ? schoolURL(item.url, item.regulation_id, history) : '' };
+    }
     return { id: API.validId(item.id) ? item.id : '', title: text(item.title) || text(item.name), filename: text(item.filename), chapter, page_count: Number.isInteger(item.page_count) && item.page_count > 0 ? item.page_count : null, visibility: ['public', 'private'].includes(item.visibility) ? item.visibility : '', status: text(item.status), index_status: text(item.index_status), warnings: Array.isArray(item.warnings) ? item.warnings.filter(warning => typeof warning === 'string') : typeof item.warnings === 'string' ? [item.warnings] : [], url: safeURL(item.url) };
   }
   function downloadBlob(blob, filename) { const url = URL.createObjectURL(blob), link = node('a'); link.href = url; link.download = filename; document.body.append(link); link.click(); link.remove(); setTimeout(() => URL.revokeObjectURL(url), 60000); }
@@ -80,18 +136,35 @@
     control.append(icon('external')); control.disabled = !record.id && !record.document_id && (!record.url || record.visibility === 'private');
     if (control.disabled) control.title = t('originalUnavailable'); return control;
   }
+  function officialRow(item) {
+    const name = node('td'), title = node('div', 'document-title');
+    title.append(icon('file'), node('span', '', item.title)); name.append(title);
+    const details = [item.code, item.dept, item.chapter].filter(Boolean).join(' · ');
+    if (details) name.append(node('p', 'document-filename', details));
+    const type = node('td', '', t('officialRegulation')); type.setAttribute('data-label', t('materialColumn'));
+    const revision = node('td', '', item.revision_id ? revisionLabel(item) : t('unknown')); revision.setAttribute('data-label', t('detailsColumn'));
+    const statusKey = { in_force: 'officialInForce', abolition_scheduled: 'officialAbolitionScheduled', abolished: 'officialAbolished' };
+    const status = node('td', '', t(statusKey[item.status] || 'unknownStatus'));
+    const actions = node('td'), controls = node('div', 'row-actions');
+    if (item.api_url) controls.append(externalLink(item.api_url, t('regulationDetails'), 'button'));
+    if (item.url) controls.append(externalLink(item.url, t('officialOriginal'), 'button'));
+    if (!controls.children.length) controls.append(node('span', '', t('originalUnavailable')));
+    actions.append(controls);
+    return [name, type, revision, status, actions];
+  }
   function documentTable(documents, admin = false, onDelete) {
     const table = node('table', `document-table${admin ? ' admin-table' : ''}`); table.append(node('caption', 'sr-only', t(admin ? 'storedDocuments' : 'pdfDocuments')));
-    const head = node('thead'), heading = node('tr'); const columns = ['titleColumn', 'visibility', 'pagesColumn', 'statusColumn', admin ? 'manageColumn' : 'actionsColumn'];
+    const head = node('thead'), heading = node('tr'); const columns = ['titleColumn', admin ? 'visibility' : 'materialColumn', admin ? 'pagesColumn' : 'detailsColumn', 'statusColumn', admin ? 'manageColumn' : 'actionsColumn'];
     columns.forEach(key => { const th = node('th', '', t(key)); th.scope = 'col'; heading.append(th); }); head.append(heading); table.append(head);
     const body = node('tbody'); documents.forEach((item, index) => {
       const row = node('tr'); row.setAttribute('data-od-id', `${admin ? 'admin' : 'library'}-document-${item.id || index}`);
+      if (item.kind === 'official') { row.append(...officialRow(item)); body.append(row); return; }
       const name = node('td'), title = node('div', 'document-title'); title.append(icon('file'), node('span', '', item.title || item.filename || t('documentUntitled'))); name.append(title);
       if (item.filename && item.title && item.filename !== item.title) name.append(node('p', 'document-filename', item.filename));
       if (item.chapter) name.append(node('p', 'document-filename', item.chapter));
       item.warnings.forEach(warning => name.append(node('p', 'document-warnings', ['rag_not_connected', 'index_not_connected', 'not_connected'].includes(warning) ? t('searchNotConnected') : warning)));
-      const visibility = node('td', '', t(item.visibility || 'unknownVisibility')); visibility.setAttribute('data-label', t('visibility'));
-      const pages = node('td', 'page-count', item.page_count ? item.page_count.toLocaleString(I.language) : t('unknown')); pages.setAttribute('data-label', t('pagesColumn'));
+      const visibility = node('td', '', admin ? t(item.visibility || 'unknownVisibility') : 'PDF'); visibility.setAttribute('data-label', t(admin ? 'visibility' : 'materialColumn'));
+      const pages = node('td', 'page-count', item.page_count ? admin ? item.page_count.toLocaleString(I.language) : t('pageCount', { count: item.page_count.toLocaleString(I.language) }) : t('unknown')); pages.setAttribute('data-label', t(admin ? 'pagesColumn' : 'detailsColumn'));
       const status = node('td'); const statusText = node('div', 'document-status', t(item.status === 'stored' ? 'stored' : 'unknownStatus')); statusText.append(node('span', '', t(item.index_status === 'not_connected' ? 'searchNotConnected' : 'unknownSearchStatus'))); status.append(statusText);
       const actions = node('td'), controls = node('div', 'row-actions'); controls.append(originalButton(item));
       if (admin) { const remove = button('', 'icon-button', () => onDelete(item), `delete-${item.id || index}`); remove.setAttribute('aria-label', t('deleteNamed', { filename: item.filename || item.title })); remove.append(icon('trash')); remove.disabled = !item.id || !item.filename; if (remove.disabled) remove.title = t('errorDocumentId'); controls.append(remove); }
@@ -123,7 +196,7 @@
     let current = history.find(item => item.id === storage.get('hsu_active_v2', '')) || null;
     const restoredTurns = items => items.filter(item => item && typeof item.question === 'string').slice(-20).flatMap(item => { try { return [{ question: item.question, status: 'answer', response: normalizeAnswer(item.response) }]; } catch { return []; } });
     let turns = current ? restoredTurns(current.turns) : [], busy = false, questionError = '';
-    let libraryState = 'idle', libraryError = null, documents = [], chapters = [], selectedChapter = 'all';
+    let libraryState = 'idle', libraryError = null, documents = [], chapters = [], selectedChapter = 'all', officialListing, uploadListing;
     let placeholderTimer, placeholderExamples = [], placeholderIndex = 0, placeholderLength = 0, placeholderDeleting = false, placeholderFocused = false;
     const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
     function stopPlaceholder() { clearTimeout(placeholderTimer); }
@@ -176,9 +249,14 @@
         if (turn.status === 'pending') { answer.setAttribute('aria-busy', 'true'); answer.append(stateBlock(t('pendingQuery'), t('pendingDescription'), { pending: true })); }
         else if (turn.status === 'error') answer.append(errorBlock(turn.error, 'query', () => sendQuestion(turn.question, index)));
         else {
-          const data = turn.response, evidence = data.found && data.sources.some(validEvidence); heading.append(node('span', `status-label${evidence ? '' : ' warning'}`, t(evidence ? 'foundReferences' : 'noEvidence', { count: data.sources.filter(validEvidence).length })));
+          const data = turn.response, evidence = data.found && data.sources.length > 0; heading.append(node('span', `status-label${evidence ? '' : ' warning'}`, t(evidence ? 'foundReferences' : 'noEvidence', { count: data.sources.length })));
           const body = node('div', 'answer-text'); renderRichText(body, data.answer || t('noEvidenceBody')); answer.append(body); if (!evidence) answer.append(node('p', 'answer-note', t('noEvidenceNote')));
-          if (data.sources.length) { const citations = node('div', 'answer-citations'); data.sources.forEach((source, number) => { const control = originalButton(source, 'citation-button', 'openPdf', source.page_start); control.replaceChildren(document.createTextNode(`[${number + 1}] ${source.title || t('documentUntitled')} · ${pageLabel(source)}`), icon('external')); citations.append(control); }); answer.append(citations); }
+          if (data.sources.length) { const citations = node('div', 'answer-citations'); data.sources.forEach((source, number) => {
+            const official = source.kind === 'official_html';
+            const label = `[${number + 1}] ${source.title} · ${official ? officialPosition(source) : pageLabel(source)}`;
+            if (official) citations.append(externalLink(source.api_url, label, 'citation-button'));
+            else { const control = originalButton({ ...source, visibility: 'public' }, 'citation-button', 'openPdf', source.page_start); control.replaceChildren(document.createTextNode(label), icon('external')); citations.append(control); }
+          }); answer.append(citations); }
           const actions = node('div', 'answer-actions'); actions.append(node('span', '', t('exportLabel')));
           [['pdf', 'exportPdf'], ['docx', 'exportWord']].forEach(([format, key]) => { const control = button(t(key), 'button button-quiet', () => exportTurn(control, format, turn), `export-${format}-${index + 1}`); control.prepend(icon('download')); control.disabled = !evidence; if (!evidence) control.title = t('exportDisabled'); actions.append(control); }); answer.append(actions);
           if (data.followups.length) { const block = node('section', 'followups'); block.append(node('h3', '', t('followups'))); data.followups.forEach((value, number) => { const control = button(value, 'followup-button', () => fillQuestion(value), `followup-${index}-${number}`); control.append(icon('arrow-up-right')); block.append(control); }); answer.append(block); }
@@ -189,7 +267,13 @@
     function renderReferences(data) {
       const target = $('#references-content'); target.replaceChildren(); $('#references-count').textContent = t('referencesCount', { count: data.sources.length });
       if (!data.sources.length) target.append(node('p', 'reference-note', t('noSourceDetails')));
-      data.sources.forEach((source, index) => { const reference = node('article', 'reference'); reference.setAttribute('data-od-id', `reference-${index + 1}`); reference.append(node('span', 'reference-number', `[${String(index + 1).padStart(2, '0')}]`), node('h3', '', source.title || t('documentUntitled')), node('p', '', pageLabel(source)), originalButton(source, 'button button-quiet', 'openPdf', source.page_start)); target.append(reference); });
+      data.sources.forEach((source, index) => {
+        const reference = node('article', 'reference'); reference.setAttribute('data-od-id', `reference-${index + 1}`);
+        reference.append(node('span', 'reference-number', `[${String(index + 1).padStart(2, '0')}]`), node('h3', '', source.title));
+        if (source.kind === 'official_html') reference.append(node('p', '', `${officialPosition(source)} · ${revisionLabel(source)}`), officialLinks(source));
+        else reference.append(node('p', '', pageLabel(source)), originalButton({ ...source, visibility: 'public' }, 'button button-quiet', 'openPdf', source.page_start));
+        target.append(reference);
+      });
       if (data.sources.length) target.append(node('p', 'reference-note', t('evidenceNote')));
     }
     async function sendQuestion(value, retryIndex = -1) {
@@ -203,7 +287,7 @@
     }
     async function exportTurn(control, format, turn) {
       control.disabled = true; control.textContent = t('exporting');
-      try { const blob = await API.exportAnswer(format, { title: t('exportTitle'), content: turn.response.answer, sources: turn.response.sources.filter(validEvidence), question: turn.question }); downloadBlob(blob, `HS-RULE.${format}`); showToast('exported'); }
+      try { const blob = await API.exportAnswer(format, { title: t('exportTitle'), content: turn.response.answer, sources: turn.response.sources, question: turn.question }); downloadBlob(blob, `HS-RULE.${format}`); showToast('exported'); }
       catch (error) { showToast('', {}, error, 'export'); } finally { control.disabled = false; control.replaceChildren(icon('download'), document.createTextNode(t(format === 'pdf' ? 'exportPdf' : 'exportWord'))); }
     }
     function renderLibrary() {
@@ -211,12 +295,18 @@
       if (libraryState === 'pending') { count.textContent = t('loadingList'); const block = node('div', 'table-state'); block.append(stateBlock(t('loadingList'), '', { pending: true })); target.append(block); return; }
       if (libraryState === 'error') { count.textContent = t('notLoaded'); const block = node('div', 'table-state'); block.append(errorBlock(libraryError, 'library', loadLibrary)); target.append(block); return; }
       if (libraryState !== 'loaded') { count.textContent = t('notLoaded'); return; }
-      const term = $('#library-search').value.trim().toLocaleLowerCase(); const filtered = documents.filter(item => (selectedChapter === 'all' || item.chapterId === selectedChapter) && `${item.title} ${item.filename}`.toLocaleLowerCase().includes(term)); count.textContent = t('countShowing', { shown: filtered.length, total: documents.length });
+      if (officialListing) {
+        const snapshot = officialListing.snapshot;
+        const status = !officialListing.available ? 'officialListUnavailable' : !snapshot ? 'snapshotUnknown' : snapshot.complete ? 'snapshotComplete' : 'snapshotPartial';
+        target.append(node('p', 'library-note', t(status, { date: text(snapshot?.today) })));
+      }
+      if (uploadListing?.available === false) target.append(node('p', 'library-note', t('uploadsListUnavailable')));
+      const term = $('#library-search').value.trim().toLocaleLowerCase(); const filtered = documents.filter(item => (selectedChapter === 'all' || item.chapterId === selectedChapter) && [item.title, item.filename, item.code, item.dept].join(' ').toLocaleLowerCase().includes(term)); count.textContent = t('countShowing', { shown: filtered.length, total: documents.length });
       if (filtered.length) target.append(documentTable(filtered)); else { const block = node('div', 'table-state'); block.append(stateBlock(t(documents.length ? 'noMatches' : 'libraryEmpty'), t(documents.length ? 'noMatchesBody' : 'libraryEmptyBody'))); target.append(block); }
     }
     async function loadLibrary() {
       if (libraryState === 'pending') return; libraryState = 'pending'; $('#refresh-library').disabled = true; renderLibrary();
-      try { const data = await API.rules(); if (!data || !Array.isArray(data.chapters)) throw new API.ServiceError('invalid_response', 502); chapters = []; documents = []; data.chapters.forEach((chapter, index) => { if (!chapter || !Array.isArray(chapter.rules)) return; const id = String(index), name = text(chapter.chapter); chapters.push({ id, name }); chapter.rules.filter(item => item && typeof item === 'object').forEach(item => { const doc = normalizeDocument(item, name); if (doc.title || doc.filename) documents.push({ ...doc, chapterId: id }); }); }); if (!chapters.some(chapter => chapter.id === selectedChapter)) selectedChapter = 'all'; libraryState = 'loaded'; }
+      try { const data = await API.rules(); if (!data || !Array.isArray(data.chapters)) throw new API.ServiceError('invalid_response', 502); officialListing = data.official; uploadListing = data.uploads; chapters = []; documents = []; data.chapters.forEach((chapter, index) => { if (!chapter || !Array.isArray(chapter.rules)) return; const id = String(index), name = text(chapter.chapter); chapters.push({ id, name }); chapter.rules.filter(item => item && typeof item === 'object').forEach(item => { const doc = normalizeDocument(item, name); if (doc.title || doc.filename) documents.push({ ...doc, chapterId: id }); }); }); if (!chapters.some(chapter => chapter.id === selectedChapter)) selectedChapter = 'all'; libraryState = 'loaded'; }
       catch (error) { libraryError = error; libraryState = 'error'; }
       finally { $('#refresh-library').disabled = false; renderLibrary(); }
     }
