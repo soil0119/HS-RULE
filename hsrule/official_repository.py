@@ -314,6 +314,28 @@ class OfficialRepository:
             """, [*params, list(article_ids), max(0, min(limit, 100))])
             return [dict(row, score=None, score_kind="exact") for row in cursor.fetchall()]
 
+    def addendum_candidates(self, regulation_id: str, revision_id: str, date: str, *, limit=4,
+                            include_private=False) -> list[dict]:
+        """같은 개정에서 공포일이 date(예: 2016.2.3)인 부칙의 청크(#77). 라벨의 점·공백·'공포' 표기 차이는 무시한다."""
+        import re
+
+        where, params = self._scope(include_private, [regulation_id], [revision_id], False)
+        with self._search_cursor() as cursor:
+            cursor.execute(f"""
+                SELECT {self._CANDIDATE}, c.ordinal
+                FROM hs_reg_chunks c JOIN hs_reg_revisions r USING (revision_id)
+                WHERE {where} AND c.article_id LIKE '부칙(%%'
+                ORDER BY c.ordinal LIMIT 500
+            """, params)
+            rows = cursor.fetchall()
+        wanted = tuple(int(part) for part in date.split("."))
+        found = []
+        for row in rows:
+            match = re.match(r"부칙\((\d{4})\.(\d{1,2})\.(\d{1,2})", row["article_id"])
+            if match and tuple(int(part) for part in match.groups()) == wanted:
+                found.append(dict(row, score=None, score_kind="exact"))
+        return found[:max(0, min(limit, 20))]
+
     def chunks_of(self, revision_id: str) -> list[dict]:
         with self.cursor() as cursor:
             cursor.execute("SELECT id, ordinal, article_id, kind, source_start, source_end, content, "

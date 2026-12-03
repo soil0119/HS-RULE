@@ -12,6 +12,7 @@
 - 분할(#77): 설정을 조정하며 볼 때는 `--split tune`만 쓰고, 최종 판정은 `--split holdout`으로 한 번 확인한다. 결과의 `retrieval.by_split`, `answers.by_split`로 두 묶음을 나눠 보고, `retrieval.by_type`과 `retrieval.misses`(정답이 5위 안에 없던 사례와 대신 나온 상위 조항)로 실패를 분류한다.
 - `required_articles`가 있는 사례의 검색 순위는 필요한 조항이 모두 나온 순위다. 예: 2014학번 졸업학점 질문은 본칙 제34조만 찾으면 실패이고 부칙 경과조치까지 찾아야 성공이다.
 - 조건 되묻기·수치 근거(#78): `expected_clarification`이 true인 사례에서 되물은 비율(`answers.summary.clarification.asked_when_needed`), false인 사례에서 불필요하게 되물은 비율(`unnecessary_rate`), 근거를 찾은 답변 중 수치 검사 통과 비율과 고쳐 쓰기 수(`grounding`)를 기록한다. 답변 결과에 해당 필드가 없는 버전이면 측정하지 않음(None)으로 남는다.
+- 후속 질문 사례의 `search_query`는 올바른 재작성이 낼 기준 검색 질의다. 검색 단독 지표(`scripts/tune_retrieval.py`)만 쓰고, 답변 평가는 실제 재작성을 거친다.
 - `expected_articles`는 인용으로 허용하는 조항 목록이고, 선택 항목 `required_articles`는 반드시 함께 인용해야 하는 조항이다. 허용 목록 밖 조항을 인용하면 인용 일치가 아니다. 사례 하나의 모델 오류·시간 초과는 그 사례의 `error`와 `seconds`로 남고 나머지 사례는 계속 평가한다. 요약의 `denominators`와 `errors`로 집계 분모를 확인한다.
 - 수치는 실행기가 계산한 값만 결과 파일에 적고, 이 문서에는 옮기지 않는다. 측정하지 못한 항목은 결과의 `not_measured`에 사유와 함께 남는다.
 
