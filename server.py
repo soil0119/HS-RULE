@@ -473,10 +473,19 @@ def document_not_found():
     return APIError(404, "document_not_found", "해당 문서를 찾을 수 없습니다.")
 
 
-app = create_app()
+def __getattr__(name: str):
+    """`server:app`(개발 실행·README)은 처음 접근할 때 만든다(#20).
+
+    import만으로 앱을 만들면 운영 실행(`uvicorn server:create_app --factory`)에서 앱·RAG 어댑터·DB 객체가
+    한 벌 더 생기고 설정 경고도 두 번 남는다.
+    """
+    if name == "app":
+        application = globals()["app"] = create_app()
+        return application
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 if __name__ == "__main__":
     import uvicorn
 
-    uvicorn.run(app, host="0.0.0.0", port=8080, proxy_headers=False)
+    uvicorn.run(create_app(), host="0.0.0.0", port=8080, proxy_headers=False)

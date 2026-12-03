@@ -67,6 +67,25 @@ class EnvWiringTests(unittest.TestCase):
                 self.assertLogs("hsrule.web", logging.WARNING):
             self.assertIsNone(env_app(RAG_ENV).state.rag_backend)
 
+    def test_factory_entry_builds_the_app_once(self):
+        """운영 실행(--factory)은 import 때 앱을 만들지 않는다. server:app은 처음 접근할 때 한 번 만든다."""
+        import subprocess
+
+        code = """
+import logging, sys
+logging.basicConfig(level=logging.WARNING, stream=sys.stdout, format="%(message)s")
+import server
+assert "app" not in vars(server)
+server.create_app()
+from server import app
+assert vars(server)["app"] is app and server.app is app
+"""
+        env = {key: value for key, value in os.environ.items() if key not in RAG_KEYS}
+        result = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True,
+                                cwd=os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.count("DATABASE_URL이 없어"), 2)  # create_app() 한 번 + server:app 한 번
+
     def test_explicit_settings_never_build_an_adapter_from_the_environment(self):
         from hsrule_web.settings import Settings
         from server import create_app
