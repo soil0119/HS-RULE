@@ -341,6 +341,63 @@ class EndToEndTests(unittest.TestCase):
         self.assertEqual(record["result"]["sources"][0]["article_id"], "제34조")
         self.assertEqual((record["provider"], record["model"]), ("gemini", "gemini-3.5-flash"))
 
+    def test_demo_script_runs_through_the_adapter_and_records_the_setup(self):
+        """시연 대본 전체를 웹 API와 같은 RegulationAdapter 경로로 묻고, 기록에 경로·설정·데이터 개정을 남긴다(#76)."""
+        import re as regex
+        from pathlib import Path
+
+        from langchain_core.outputs import ChatGeneration, ChatResult
+
+        from hsrule.chains import CONDENSE_SYSTEM
+        from hsrule.official_repository import OfficialRepository
+        from tests.fakes import FakeEmbeddings
+
+        class FirstLabelModel(GenericFakeChatModel):
+            """재작성은 질문 그대로, 답변은 [근거]의 첫 라벨을 인용한다."""
+
+            def _generate(self, messages, *args, **kwargs):
+                if str(messages[0].content).startswith(CONDENSE_SYSTEM):
+                    text = str(messages[-1].content)
+                else:
+                    label = regex.search(r"^\[(S\d+)\]", str(messages[0].content), regex.M)
+                    text = reply("근거 조항에 따릅니다.", [label.group(1)] if label else [], found=bool(label))
+                return ChatResult(generations=[ChatGeneration(message=AIMessage(text))])
+
+        corpus = (Path(ask_rag.ROOT) / "tests/fixtures/hansung_rules_excerpt.txt").read_text(encoding="utf-8")
+        repository = OfficialRepository(URL)
+        repository.initialize()
+        repository.rebuild()
+        script = Path(ask_rag.ROOT) / "eval/demo_script.txt"
+        questions = [q for q in ask_rag.read_script(script) if not q.startswith("/")]
+        env = {"DATABASE_URL": URL, "LLM_PROVIDER": "gemini", "GEMINI_API_KEY": "secret-test-key-7f3a",
+               "GEMINI_MODEL": "gemini-3.5-flash"}
+        with tempfile.TemporaryDirectory() as directory, mock.patch.dict(os.environ, env), \
+                mock.patch("hsrule.embeddings.LocalEmbeddings", lambda: FakeEmbeddings(corpus)), \
+                mock.patch("hsrule.official_indexer.validate_embeddings", lambda e: {"model": "fake"}), \
+                mock.patch("hsrule.rag_config.create_llm", lambda settings: FirstLabelModel(messages=iter([]))), \
+                mock.patch("sys.stdout", new=io.StringIO()) as out:
+            log = os.path.join(directory, "demo.jsonl")
+            self.assertEqual(ask_rag.main(["--index", "--no-ping", "--env-file", "/nonexistent",
+                                           "--script", str(script), "--log", log]), 0)
+            raw = open(log, encoding="utf-8").read()
+            records = [json.loads(line) for line in raw.splitlines()]
+        self.assertNotIn("secret-test-key-7f3a", raw + out.getvalue())  # 키는 기록·화면에 남지 않는다
+        self.assertNotIn("postgres:postgres@", raw)  # DB 비밀번호도 남지 않는다
+        self.assertEqual([r["question"] for r in records], questions)
+        self.assertIn("경로 RegulationAdapter", out.getvalue())
+        self.assertIn("질문> 졸업에 필요한 학점은 몇 학점인가요?", out.getvalue())
+        first = records[0]
+        self.assertEqual((first["path"], first["revisions"], first["preflight"]), ("RegulationAdapter", ["20:1623"],
+                                                                                    {"model": "fake"}))
+        self.assertEqual(set(first["config"]) >= {"k", "history_limit", "retriever", "weights", "max_context_tokens"},
+                         True)
+        # 대화 이력: 첫 질문 0턴에서 늘어나고, /new 뒤에는 다시 0턴이다. 영어 질문은 en으로 기록된다.
+        turns = [r["history_turns"] for r in records]
+        self.assertEqual(turns[:4], [0, 1, 2, 3])
+        self.assertEqual(turns[-2:], [0, 1])
+        self.assertEqual(next(r["language"] for r in records if r["question"].startswith("What")), "en")
+        self.assertTrue(all("clarification" in r["result"] for r in records if "result" in r))  # 전체 결과를 남긴다
+
 
 if __name__ == "__main__":
     unittest.main()

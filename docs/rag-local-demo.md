@@ -2,6 +2,8 @@
 
 웹 API(#20·#66)가 연결되기 전에도 우리 RAG·LangChain 코드를 실제 임베딩·실제 모델로 시험하는 방법이다. 질문을 입력하면 실제 DB 검색 → 모델 답변 → 근거 조항·공식 URL, 추가 질문, 수치 근거 검사, 모델 호출 수·토큰·지연을 한 번에 보여 준다. 웹 화면 시험은 #80의 Playground가 #20·#66 이후 맡는다.
 
+**경로.** 질문은 웹 API가 주입받는 것과 같은 `RegulationAdapter`(`create_regulation_adapter`)를 거친다(#49·#76). 화면에 `경로 RegulationAdapter`로 표시된다. 웹 응답 계약에는 `answer·sources·found·followups`만 있으므로, 도구는 같은 경로의 전체 결과(`answer_details`: 추가 질문·수치 검사·호출 수 포함)를 보여 준다.
+
 ## 준비 (Windows Git Bash 기준)
 
 ```sh
@@ -31,6 +33,7 @@ python scripts/ask_rag.py --ping                                    # 키·모�
 python scripts/ask_rag.py --index --log eval/results/demo.jsonl     # 색인 + 대화형 질문
 python scripts/ask_rag.py -q "졸업하려면 몇 학점 필요해요?"          # 한 번만
 python scripts/ask_rag.py --language en -q "What does Article 34 say?"
+python scripts/ask_rag.py --index --script eval/demo_script.txt --log eval/results/demo.jsonl   # 시연 대본 전체
 ```
 
 - 첫 실행은 임베딩 모델(`paraphrase-multilingual-MiniLM-L12-v2`)을 내려받는다. `--index`나 `--check-embeddings`를 주면 입력 길이·384차원·한국어 구분 사전검증 결과를 먼저 출력하고, 통과하지 못하면 멈춘다.
@@ -45,9 +48,24 @@ python scripts/ask_rag.py --language en -q "What does Article 34 say?"
 
 ## 시연 순서 (#76 완료 기준)
 
-1. 첫 질문: `졸업하려면 몇 학점 필요해요?` → 조건별 규정(130/140학점)과 입학년도 추가 질문
-2. 후속 질문: `저는 2014학번이에요` → 부칙 경과조치(140학점) 근거
-3. 근거 없음: `통학버스 시간표는 어떻게 되나요?` → 거절
-4. 영어: `/en` 후 `I was admitted in 2014. How many credits do I need to graduate?`
+`eval/demo_script.txt`가 아래 장면을 한 번에 실행한다(`--script`). 대본 질문은 화면에 `질문> …`으로 먼저 나온다.
 
-`--log` 파일에 질문·답변·근거·호출 수·토큰·지연·모델 ID·임베딩 모델·데이터·커밋이 한 줄씩 남는다. 이 파일을 #76에 첨부하면 실제 연결 기록이 된다. 무료 한도는 질문 수가 아니라 호출 수 기준이다. 질문 하나에 보통 1회, 후속 질문은 재작성 1회 추가, 형식·수치 고쳐 쓰기나 429·5xx 재시도가 있으면 더 늘어난다.
+1. 첫 질문 → 후속 질문 2회: 졸업학점 → `2015학년도에 입학했으면요?`(부칙 경과조치) → 학기당 최대 학점
+2. 한영 전환: `/en` 조기졸업 요건 → `/ko` 학석사연계과정생
+3. 근거 없음: 기숙사 식당 메뉴 가격 → 거절
+4. 조건 부족 → 추가 질문 → 조건 반영: `/new` 졸업학점 → `저는 2014학번이에요`
+
+`--log` 파일에 질문마다 한 줄씩 남는다.
+
+| 필드 | 내용 |
+|---|---|
+| `question`·`language`·`history_turns` | 질문, 답변 언어, 그때까지의 대화 턴 수 |
+| `result` | 답변·출처(개정·조문·원문 범위·공식 URL)·추가 질문·수치 검사·호출 수/토큰 |
+| `seconds` / `error` | 지연, 실패 시 원인(timeout·rate_limit·provider·json) |
+| `path`·`provider`·`model`·`temperature` | `RegulationAdapter`와 모델 설정 |
+| `embedding_model`·`preflight` | 임베딩 모델과 사전검증 결과(입력 길이·한국어 유사/무관 코사인) |
+| `corpus`·`revisions`·`revision_count` | 표본/스냅샷 구분과 색인된 현재 개정 ID |
+| `config` | k·이력 수·검색 후보/가중치/최소 코사인·문맥/시간 상한 |
+| `commit` | 실행한 커밋 |
+
+키·DB 비밀번호는 기록에 남지 않는다(`tests/test_ask_rag.py`가 확인). 이 파일을 #76에 첨부하면 실제 연결 기록이 된다. 무료 한도는 질문 수가 아니라 호출 수 기준이다. 질문 하나에 보통 1회, 후속 질문은 재작성 1회 추가, 형식·수치 고쳐 쓰기나 429·5xx 재시도가 있으면 더 늘어난다.
