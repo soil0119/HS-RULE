@@ -133,6 +133,7 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.65; stroke-linecap: roun
 .reference h3 { font-size: 14px; line-height: 1.65; font-weight: 600; }
 .reference p { font-size: 13px; margin-top: 6px; color: var(--muted); }
 .reference .text-link { font-size: 13px; }
+.source-links { display: flex; flex-wrap: wrap; gap: 0 14px; }
 .reference-number { font-size: 11px; color: var(--muted); display: block; margin-bottom: 5px; }
 .reference-note { font-size: 12px; color: var(--muted); line-height: 1.7; margin-top: 13px; }
 .inline-state { display: flex; align-items: flex-start; gap: 10px; padding: 14px 0; }
@@ -175,6 +176,7 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.65; stroke-linecap: roun
 .table-state { padding: 19px 13px; border-top: 1px solid var(--fg); border-bottom: 1px solid var(--border); background: var(--surface); }
 .table-state .inline-state { padding: 0; }
 .library-note { font-size: 12px; color: var(--muted); line-height: 1.7; margin-top: 13px; }
+#rules-list > .library-note { margin: 0 0 10px; }
 fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
 .admin-bar { padding: 12px 15px; background: var(--surface); border: 1px solid var(--border); display: flex; align-items: center; gap: 15px; margin-bottom: 24px; }
 .admin-bar > .icon { flex-shrink: 0; }
@@ -223,6 +225,13 @@ fieldset:disabled .file-picker { opacity: .5; }
 .conflict-item h3 { display: flex; gap: 9px; align-items: center; flex-wrap: wrap; font-size: 14px; }
 .conflict-item p { font-size: 14px; margin-top: 7px; white-space: pre-wrap; }
 .conflict-results ul { padding-left: 20px; font-size: 14px; }
+.conflict-scope { margin: 14px 0; padding: 12px 14px; background: var(--surface); border: 1px solid var(--border); font-size: 14px; }
+.conflict-scope ul { margin: 7px 0 0; }
+.conflict-evidence { padding: 7px 0 0; }
+.conflict-item .evidence-label { font-size: 12px; color: var(--muted); }
+.source-excerpt { margin: 7px 0; padding-left: 12px; border-left: 2px solid var(--border); white-space: pre-wrap; font-size: 14px; }
+.conflict-results .conflict-recommendations { margin-top: 0; }
+.source-dialog { width: 640px; }
 .documents-heading { display: flex; justify-content: space-between; gap: 15px; align-items: center; margin-bottom: 14px; }
 .documents-heading > div { display: flex; align-items: baseline; gap: 10px; }
 .documents-heading span { font-size: 12px; color: var(--muted); }

@@ -2,7 +2,7 @@
 
 ## 현재 공개 UI — 2026-11-23
 
-공개 주소는 [hs.officeworkkit.com](https://hs.officeworkkit.com/)입니다. 규정 자료의 기준은 **공식 규정 사이트 크롤링**이며 공개 안내·예시도 원문·개정일·조항 기준으로 수정했습니다. 아래 PDF 문서/페이지 API는 현재 보조자료 어댑터의 계약입니다. 공식 수집 결과와 HTML 조문 출처 계약의 실제 연결은 [#15](https://github.com/soil0119/HS-RULE/issues/15)/[#19](https://github.com/soil0119/HS-RULE/issues/19)에 남아 있습니다. 이번 정적 배포에는 백엔드·크롤러·RAG가 포함되지 않습니다.
+공개 주소는 [hs.officeworkkit.com](https://hs.officeworkkit.com/)입니다. 규정 자료의 기준은 **공식 규정 사이트 크롤링**입니다. 질문과 규정 목록은 공식 조문·개정 정보 및 업로드 PDF를 각각 표시합니다. 운영 배포 이력은 [관리자 배포 안내](../../docs/admin-deployment.md)에 기록합니다.
 
 언어는 상단과 모바일 메뉴의 단일 스위치로 전환합니다. 빈 질문창의 예시는 현재 언어·학생/교직원 설정에 맞춰 쓰기·지우기를 반복합니다. 포커스·실제 입력·숨겨진 페이지에서는 중지하며, `prefers-reduced-motion: reduce`이면 정적 예시를 제공합니다. 사용자 입력값을 애니메이션으로 바꾸지 않습니다.
 
@@ -49,18 +49,20 @@ SUIT Variable은 [공식 저장소](https://github.com/sun-typeface/SUIT)의 공
 | 기능 | 요청·처리 |
 | --- | --- |
 | 질문 | `POST /query` JSON `{question,messages,language}`. 질문은 공백 제거 후 최대 2,000자. 실제 이전 대화의 `user`/`assistant`만 최대 12개 전달하며 현재 질문은 이력에 중복 삽입하지 않습니다. |
-| 공개 PDF 목록 | `GET /rules` → `{chapters:[{chapter,rules:[metadata]}],total}`. 개수는 실제 수신한 표시 가능한 문서에서 계산합니다. `total`만으로 전체 수록이나 준비 완료를 주장하지 않습니다. 장별 필터는 데이터가 2개 분류 이상일 때만 표시합니다. |
+| 공개 규정 목록 | `GET /rules`의 장별 항목을 `kind: official`과 `kind: pdf`로 구분합니다. 공식 규정의 코드·부서·개정·시행일과 원문을 표시합니다. 제목·파일명·코드·부서 검색 및 장별 필터를 함께 적용합니다. 수집 기준과 저장소의 가용 상태는 `official`과 `uploads`를 따릅니다. |
 | 로그인 | `POST /login` JSON `{username,password}` → `{success:true,token}`. 성공 후 허용된 내부 목적지로만 이동합니다. |
 | 관리자 목록 | `GET /uploaded-rules` → `{rules:[metadata]}`. 첫 실제 성공 응답으로 세션을 확인하고 문서 관리 기능을 활성화합니다. |
 | PDF 등록 | `POST /upload-regulation`, multipart `file`, `title`(선택), `visibility`(`private` 기본값 또는 `public`). 여러 파일을 순차 처리합니다. 여러 파일일 때 별도 제목은 생략합니다. |
 | 삭제 | `DELETE /uploaded-rules/{id}`. 32자 문서 ID만 사용합니다. 파일명을 확인하는 대화상자에서 승인한 뒤 요청합니다. JSON 성공 또는 HTTP 204를 처리합니다. 파일명 기반 삭제 요청은 없습니다. |
-| 원본 | `GET /documents/{id}/file`. 공개 문서는 인증 없이 요청합니다. 비공개 문서는 Bearer로 fetch한 뒤 Blob URL로 열며 토큰을 URL에 넣지 않습니다. 출처에 공개 범위가 없을 때는 로그인 중인 세션으로 요청합니다. |
-| 충돌 검토 | `POST /conflict/`, multipart `file`, `language`. 관리자 요청이며 외부 분석에 위임합니다. 저장 기능과 독립된 대기·실패·미연결·결과 상태를 표시합니다. |
-| 내보내기 | `POST /export/pdf`, `/export/docx` JSON `{title,content,sources,question}`. 실제 답변과 유효한 PDF 페이지 근거가 있을 때만 활성화합니다. 바이너리의 기본 서명도 확인한 뒤 다운로드합니다. |
+| 원본 | PDF는 `GET /documents/{id}/file`을 사용합니다. 공개 원본에는 Bearer를 보내지 않습니다. 비공개 문서는 Bearer로 가져온 뒤 Blob URL로 엽니다. 공식 조문과 개정은 해당 `/official/regulations/…` 조회 경로 및 학교 규정관리시스템에서 엽니다. |
+| 충돌 검토 | `POST /conflict/`, multipart `file`, `language`. 관리자 PDF 검토이며 `scope`로 처리한 문단, 시간·분량 한계, 비교 후보 없음, 제외된 지적·권고를 표시합니다. 개별 지적·권고는 서버가 검증한 규정 발췌와 조문·개정 링크를 제공합니다. |
+| 내보내기 | `POST /export/pdf`, `/export/docx` JSON `{title,content,sources,question}`. 실제 답변과 유효한 공식 조문·개정 또는 PDF 페이지 근거가 있을 때 활성화합니다. API 경로를 포함한 출처 객체를 보존하고 바이너리 서명을 확인한 뒤 다운로드합니다. |
 
 문서 metadata: `{id,name,title,filename,page_count,visibility,warnings,status,index_status,url}`. `status:'stored'`는 **원본 저장됨**, `index_status:'not_connected'`는 **답변 검색 연결 전**으로 표시합니다. 누락되거나 알 수 없는 상태를 준비 완료로 추정하지 않습니다.
 
-질문 출처: `{document_id,page_start,page_end,title,url,chunk_id?,score?}`. 실제 PDF 페이지 또는 범위를 인용합니다. `page_end`가 없으면 시작 페이지 한 쪽으로 표시합니다. 유효한 페이지나 원본 경로가 없으면 확인된 근거로 취급하지 않습니다. 점수는 표시하지 않으며 실제 출처 메타데이터에만 보존합니다. 조문 번호를 만들어 넣지 않습니다.
+공식 출처는 조문 라벨·개정·시행일을 표시하고 `api_url`로 원문을 엽니다. `revision_api_url`이 있으면 인용한 문자 범위가 개정 본문의 기준이므로 문맥 링크를 함께 표시합니다. PDF는 저장 문서 ID와 실제 페이지 범위를 사용합니다. 이력에 남은 기존 PDF 출처는 서버가 요구하는 상대 주소와 페이지 조각으로 변환합니다. 출처 유형과 필드의 전체 정의는 [API 계약](../../docs/api-contract.md#질의-분석-및-내보내기)에 있습니다.
+
+관리자 충돌 결과의 내부 원문 조회에는 동일 출처 관리자 인증을 사용합니다. 시간 한도에 도달한 부분 결과는 검토 범위와 지적을 함께 표시하며, 오류 응답에는 기존 파일의 재시도 기능을 제공합니다. 브라우저의 분석 요청 제한은 120초입니다.
 
 ## PDF 등록·원본 열람
 
@@ -106,4 +108,4 @@ HTML 구조·로컬 의존성·중복 ID·JavaScript 문법·번역 키를 검�
 
 로컬 폰트 바이너리의 가변 축(100–900), 한글·영문 글리프, 라이선스와 해시를 확인했습니다. 실제 FastAPI 서버의 CORS 없는 동일 출처 제공, 정적 파일 경로·권한 정책·최종 PDF 검증·다운로드 응답은 연동 환경에서 확인할 항목입니다.
 
-선택적 회귀 검증은 저장소 루트에서 `node design/hs-rule-ui/qa/verify.cjs`로 실행합니다(Node 20+ 및 Python 3, 제품 런타임에는 불필요). 모의 API/DOM·번역 키 검증 589개 항목이 통과했습니다. 언어 스위치의 상태·선택 유지, 타이핑·삭제·입력 보호·동작 줄이기를 포함합니다. 과거 별도 검토 페이지 `qa/viewport-review.html`은 저장소에 포함하지 않습니다. 실제 공개 도메인에서 확인한 데스크톱·모바일 UI와 HTTPS 검사 결과는 [배포 기록](../../docs/deployment.md)을 확인하세요. 실제 API 및 실기기 입력 검증은 후속 연결 범위입니다.
+저장소 루트에서 `node design/hs-rule-ui/qa/verify.cjs`로 실행합니다(Node 20+ 및 Python 3). 공식 인용·목록·내보내기만 점검하려면 `--official-only`를, 충돌 범위·근거만 점검하려면 `--conflict-evidence-only`를 붙입니다. 이 QA는 API 계약 fixture와 DOM 대역을 사용합니다. 공개 도메인의 배포 확인 결과는 [배포 기록](../../docs/deployment.md)에 있습니다.
