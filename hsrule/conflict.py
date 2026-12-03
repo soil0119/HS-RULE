@@ -13,6 +13,7 @@ from pydantic import BaseModel, Field, ValidationError
 from hsrule.answering import RagError, extract_json
 from hsrule.chains import (MIN_CALL_SECONDS, DeadlineReached, invoke_within, is_generation_failure, is_rate_limited,
                            is_timeout_error)
+from hsrule.pdf_index import is_pdf_regulation
 
 MAX_TEXT_CHARS = 100_000   # 웹 API의 추출 텍스트 한도와 같다
 PASSAGE_CHARS = 600        # 문단 하나의 길이 상한
@@ -188,7 +189,11 @@ class ConflictAnalyzer:
         options = {}
         if remaining is not None and accepts(self.searcher.search, "timeout_ms"):
             options["timeout_ms"] = max(1, int(remaining * 1000))
-        return self.searcher.search(passage[:500], include_private=include_private, k=self.per_passage, **options)
+        if accepts(self.searcher.search, "official_only"):
+            options["official_only"] = True
+        hits = self.searcher.search(passage[:500], include_private=include_private, k=self.per_passage, **options)
+        return [hit for hit in hits if hit.get("source_kind", "official_html") == "official_html"
+                and not is_pdf_regulation(hit.get("regulation_id", ""))]
 
     def _ask(self, messages, started) -> BatchResult:
         """모델 호출과 형식 재시도가 같은 마감을 공유한다. 마감으로 끝나면 _DeadlineExceeded로 부분 결과를 남긴다."""

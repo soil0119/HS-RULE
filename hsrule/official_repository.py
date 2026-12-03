@@ -277,7 +277,7 @@ class OfficialRepository:
     SEARCH_TIMEOUT_MS = 5_000
     EF_SEARCH = 200
 
-    def _scope(self, include_private, regulation_ids, revision_ids, include_deleted):
+    def _scope(self, include_private, regulation_ids, revision_ids, include_deleted, *, official_only=False):
         clauses, params = [], []
         if revision_ids:
             revision_ids = list(dict.fromkeys(revision_ids))
@@ -292,7 +292,9 @@ class OfficialRepository:
             clauses.append("c.visibility = 'public'")
         if not include_deleted:
             clauses.append("NOT c.deleted")
-        if self.require_stored_pdfs:
+        if official_only:
+            clauses.append("c.source_kind = 'official_html'")
+        elif self.require_stored_pdfs:
             clauses.append(self._STORED_PDF)
             params.append(include_private)
         return " AND ".join(clauses), params
@@ -324,10 +326,11 @@ class OfficialRepository:
         return sorted(rows, key=lambda row: (-float(row["score"]), row["id"]))
 
     def vector_candidates(self, embedding, *, limit=20, include_private=False, regulation_ids=None,
-                          revision_ids=None, include_deleted=False, timeout_ms=None) -> list[dict]:
+                          revision_ids=None, include_deleted=False, timeout_ms=None, official_only=False) -> list[dict]:
         """코사인 유사도 상위 후보. score는 1 - 코사인 거리이며 score_kind는 cosine이다."""
         self._guard_revisions(revision_ids)
-        where, params = self._scope(include_private, regulation_ids, revision_ids, include_deleted)
+        where, params = self._scope(include_private, regulation_ids, revision_ids, include_deleted,
+                                    official_only=official_only)
         literal = vector_literal(embedding)
         with self._search_cursor(timeout_ms) as cursor:
             cursor.execute("SET LOCAL hnsw.ef_search = %s", (self.EF_SEARCH,))
@@ -340,13 +343,14 @@ class OfficialRepository:
         return self._ordered(rows)
 
     def keyword_candidates(self, terms: list[str], *, limit=20, include_private=False, regulation_ids=None,
-                           revision_ids=None, include_deleted=False, timeout_ms=None) -> list[dict]:
+                           revision_ids=None, include_deleted=False, timeout_ms=None, official_only=False) -> list[dict]:
         """용어 포함 수 기반 후보. score는 유사도가 아니라 어휘 일치 점수이며 score_kind는 lexical이다."""
         terms = [normalize_search_text(t) for t in dict.fromkeys(terms) if t][:12]
         if not terms:
             return []
         self._guard_revisions(revision_ids)
-        where, params = self._scope(include_private, regulation_ids, revision_ids, include_deleted)
+        where, params = self._scope(include_private, regulation_ids, revision_ids, include_deleted,
+                                    official_only=official_only)
         with self._search_cursor(timeout_ms) as cursor:
             cursor.execute(f"""
                 SELECT {self._CANDIDATE}, lexical.matched::float + lexical.hits::float / 1000 AS score
@@ -365,12 +369,13 @@ class OfficialRepository:
 
     def article_candidates(self, article_ids: list[str], *, limit=20, include_private=False,
                            regulation_ids=None, revision_ids=None, include_deleted=False,
-                           timeout_ms=None) -> list[dict]:
+                           timeout_ms=None, official_only=False) -> list[dict]:
         """조항 ID 완전 일치 후보. 유사도가 아니므로 score는 없고 score_kind는 exact다."""
         if not article_ids:
             return []
         self._guard_revisions(revision_ids)
-        where, params = self._scope(include_private, regulation_ids, revision_ids, include_deleted)
+        where, params = self._scope(include_private, regulation_ids, revision_ids, include_deleted,
+                                    official_only=official_only)
         with self._search_cursor(timeout_ms) as cursor:
             cursor.execute(f"""
                 SELECT {self._CANDIDATE}
@@ -381,11 +386,12 @@ class OfficialRepository:
             return [dict(row, score=None, score_kind="exact") for row in cursor.fetchall()]
 
     def addendum_candidates(self, regulation_id: str, revision_id: str, date: str, *, limit=4,
-                            include_private=False, timeout_ms=None) -> list[dict]:
+                            include_private=False, timeout_ms=None, official_only=False) -> list[dict]:
         """같은 개정에서 공포일이 date(예: 2016.2.3)인 부칙의 청크(#77). 라벨의 점·공백·'공포' 표기 차이는 무시한다."""
         import re
 
-        where, params = self._scope(include_private, [regulation_id], [revision_id], False)
+        where, params = self._scope(include_private, [regulation_id], [revision_id], False,
+                                    official_only=official_only)
         with self._search_cursor(timeout_ms) as cursor:
             cursor.execute(f"""
                 SELECT {self._CANDIDATE}, c.ordinal

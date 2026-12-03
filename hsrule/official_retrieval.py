@@ -101,10 +101,12 @@ class HybridRetriever:
         return hit["cosine"] is not None and hit["cosine"] >= self.min_cosine
 
     def search(self, query: str, *, include_private: bool = False, regulation_ids=None, revision_ids=None,
-               k: int | None = None, timeout_ms: int | None = None) -> list[dict]:
+               k: int | None = None, timeout_ms: int | None = None, official_only: bool = False) -> list[dict]:
         """timeout_ms: 요청 마감까지 남은 시간(#51). DB 질의 상한은 이 값과 SEARCH_TIMEOUT_MS 중 작은 쪽이다."""
-        scope = {"include_private": include_private, "regulation_ids": regulation_ids, "revision_ids": revision_ids,
-                 "timeout_ms": timeout_ms}
+        expansion_scope = {"include_private": include_private, "timeout_ms": timeout_ms}
+        if official_only:
+            expansion_scope["official_only"] = True
+        scope = {**expansion_scope, "regulation_ids": regulation_ids, "revision_ids": revision_ids}
         query = query.strip()[:MAX_QUERY_CHARS]
         if not query:
             return []
@@ -120,9 +122,9 @@ class HybridRetriever:
             self.embeddings.embed_query(query), limit=self.candidates, **scope)))
         hits = [hit for hit in fuse(rankings) if self._supported(hit)][:limit]
         if self.expand_references:
-            hits += self._referenced(hits, scope, limit)
+            hits += self._referenced(hits, expansion_scope, limit)
         if self.expand_addenda:
-            hits += self._amending_addenda(hits, scope, limit)
+            hits += self._amending_addenda(hits, expansion_scope, limit)
         return hits
 
     def _amending_addenda(self, hits: list[dict], scope: dict, k: int) -> list[dict]:
@@ -138,8 +140,7 @@ class HybridRetriever:
                 continue
             for date in amendment_dates(hit["content"]):
                 rows = self.repository.addendum_candidates(
-                    hit["regulation_id"], hit["revision_id"], date, limit=budget,
-                    include_private=scope["include_private"], timeout_ms=scope["timeout_ms"])
+                    hit["regulation_id"], hit["revision_id"], date, limit=budget, **scope)
                 for row in rows:
                     if row["id"] not in have and len(extra) < budget:
                         have.add(row["id"])
@@ -156,9 +157,8 @@ class HybridRetriever:
             if not wanted:
                 continue
             for row in self.repository.article_candidates(
-                    wanted, limit=2 * len(wanted), include_private=scope["include_private"],
-                    regulation_ids=[hit["regulation_id"]], revision_ids=[hit["revision_id"]],
-                    timeout_ms=scope["timeout_ms"]):
+                    wanted, limit=2 * len(wanted), regulation_ids=[hit["regulation_id"]],
+                    revision_ids=[hit["revision_id"]], **scope):
                 if row["id"] not in have and len(extra) < max(2, k // 2):
                     have.add(row["id"])
                     extra.append(dict(row, fused_score=0.0, found_by=["reference"], cosine=None,

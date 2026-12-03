@@ -300,6 +300,33 @@ class UploadToQueryTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200, response.text)
         self.assertEqual(response.json()["rules"][0]["index_status"], "not_connected")
 
+    def test_conflict_search_keeps_official_candidate_when_pdf_wins_mixed_top_k(self):
+        from hsrule.conflict import ConflictAnalyzer
+        from hsrule.official_indexer import index_regulation
+        from hsrule.official_retrieval import HybridRetriever
+        from hsrule.pdf_index import sync_documents
+        from tests.test_official_chunking import regulation
+
+        query = "academic waiver"
+        official = regulation("제 7 조 (등록) Regulations allow an academic waiver after review.")
+        self.upload("academic waiver academic waiver academic waiver")
+
+        class RankedEmbeddings(FakeEmbeddings):
+            @staticmethod
+            def _vector(text):
+                official = "한성대학교" in text
+                return [float(not official), float(official)] + [0.0] * 382
+
+        embeddings = RankedEmbeddings(query + official["text"])
+        index_regulation(official, self.repository, embeddings)
+        sync_documents(self.store, self.repository, embeddings)
+        searcher = HybridRetriever(self.repository, embeddings, k=1, candidates=1)
+        self.assertEqual([hit["source_kind"] for hit in searcher.search(query)], ["pdf"])
+
+        analyzer = ConflictAnalyzer(object(), searcher, per_passage=1)
+        hits = analyzer._search(query, include_private=True)
+        self.assertEqual([hit["regulation_id"] for hit in hits], [official["regulation_id"]])
+
     def test_database_rejects_pdf_chunks_without_pages(self):
         import psycopg2
 
