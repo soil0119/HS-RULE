@@ -1,0 +1,72 @@
+{
+  "filename": "지침.txt",
+  "summary": "문단 1개 중 1개를 검토했고 충돌 가능성 1건을 찾았습니다. 한성대학교 학칙 제1조: 5학기 조기졸업은 규정과 다르다.",
+  "conflicts": [
+    {
+      "regulation": "한성대학교 학칙",
+      "article": "제1조",
+      "issue": "5학기 조기졸업은 규정과 다르다.",
+      "severity": "높음",
+      "evidence": {
+        "regulation_id": "20",
+        "revision_id": "20:1647",
+        "history": 1647,
+        "title": "한성대학교 학칙",
+        "article": "제1조",
+        "url": "https://rule.hansung.ac.kr/lmxsrv/law/lawFullView.do?SEQ=20&SEQ_HISTORY=1647",
+        "api_url": "/official/regulations/20/revisions/1647/articles/%EC%A0%9C1%EC%A1%B0",
+        "revision_api_url": "/official/regulations/20/revisions/1647",
+        "start": 9,
+        "end": 127,
+        "chunk_id": "20:1647:1",
+        "regulation_excerpt": "제 1 장 총 칙 제 1 조 (목적) 본 대학교는 대한민국의 교육이념에 입각하여 국가와 인류 사회발전에 기여하는 심오한 이론과 광범하고 치밀한 응용방법을 교수 연구하여 지도적 인격을 도야하는 것을 목적으로 한다.",
+        "document_passage": "P1",
+        "document_excerpt": "본 지침은 5학기에 조기졸업을 허용한다."
+      }
+    }
+  ],
+  "recommendations": "- 7학기로 고친다 (근거: 한성대학교 학칙 제1조)",
+  "recommendation_details": [
+    {
+      "text": "7학기로 고친다",
+      "regulation": "한성대학교 학칙",
+      "article": "제1조",
+      "evidence": {
+        "regulation_id": "20",
+        "revision_id": "20:1647",
+        "history": 1647,
+        "title": "한성대학교 학칙",
+        "article": "제1조",
+        "url": "https://rule.hansung.ac.kr/lmxsrv/law/lawFullView.do?SEQ=20&SEQ_HISTORY=1647",
+        "api_url": "/official/regulations/20/revisions/1647/articles/%EC%A0%9C1%EC%A1%B0",
+        "revision_api_url": "/official/regulations/20/revisions/1647",
+        "start": 9,
+        "end": 127,
+        "chunk_id": "20:1647:1",
+        "regulation_excerpt": "제 1 장 총 칙 제 1 조 (목적) 본 대학교는 대한민국의 교육이념에 입각하여 국가와 인류 사회발전에 기여하는 심오한 이론과 광범하고 치밀한 응용방법을 교수 연구하여 지도적 인격을 도야하는 것을 목적으로 한다."
+      }
+    }
+  ],
+  "scope": {
+    "characters_total": 22,
+    "characters_analyzed": 22,
+    "passages_total": 1,
+    "passages_analyzed": 1,
+    "passages_without_candidates": 0,
+    "batches_total": 1,
+    "batches_analyzed": 1,
+    "truncated": false,
+    "stopped_for_time": false,
+    "dropped_findings": 0,
+    "dropped_recommendations": 0,
+    "limits": {
+      "max_text_chars": 100000,
+      "passage_chars": 600,
+      "batch_chars": 5000,
+      "max_batches": 8,
+      "candidates_per_passage": 3,
+      "max_total_seconds": 300.0
+    },
+    "complete": true
+  }
+}

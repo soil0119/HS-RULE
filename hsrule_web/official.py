@@ -6,6 +6,7 @@ SELECT 권한만 준다. 모든 URL은 서버가 만든다. 공식 원문 링크
 """
 import re
 from contextlib import closing, contextmanager
+from typing import TYPE_CHECKING
 from urllib.parse import quote
 
 import psycopg2
@@ -14,6 +15,9 @@ from psycopg2.extras import RealDictCursor
 
 from hsrule_crawler.collect import official_url
 from hsrule_web.errors import APIError
+
+if TYPE_CHECKING:
+    from hsrule_web.contracts import OfficialExcerptReference
 
 REGULATION_ID_PATTERN = r"^[1-9][0-9]{0,9}$"
 REVISION_ID_PATTERN = r"^[1-9][0-9]{0,9}:[1-9][0-9]{0,9}$"
@@ -48,6 +52,12 @@ def not_found(kind: str) -> APIError:
 
 def unavailable() -> APIError:
     return APIError(503, "official_unavailable", "공식 규정 저장소를 사용할 수 없습니다.")
+
+
+def require_official(source: "OfficialSource | None") -> "OfficialSource":
+    if source is None:
+        raise APIError(503, "official_not_configured", "공식 규정 저장소가 설정되지 않았습니다.")
+    return source
 
 
 def session_dsn(database_url: str) -> str:
@@ -146,7 +156,7 @@ class OfficialSource:
                            (revision["revision_id"],))
             return snapshot, regulation, revision, articles, cursor.fetchall()
 
-    def cited_revisions(self, ranges: list[tuple[str, int, int]]) -> dict[str, dict]:
+    def cited_revisions(self, ranges: list[tuple[str, int, int]], *, include_excerpts: bool = False) -> dict[str, dict]:
         """개정과 조문 메타데이터, 인용한 범위의 해시를 같은 시점의 데이터로 조회한다."""
         ranges = sorted(set(ranges))
         if not ranges:
@@ -160,18 +170,23 @@ class OfficialSource:
                 SELECT r.revision_id, r.regulation_id, r.history, r.status AS revision_status, r.effective_date,
                        char_length(r.text) AS text_length, g.title, g.visibility, g.status,
                        e.start_offset, e.end_offset,
-                       CASE WHEN e.end_offset <= char_length(r.text) THEN
-                           encode(sha256(convert_to(substr(r.text, e.start_offset + 1, e.end_offset - e.start_offset),
-                                                    'UTF8')), 'hex')
-                       END AS excerpt_sha256
+                       encode(sha256(convert_to(span.body, 'UTF8')), 'hex') AS excerpt_sha256,
+                       CASE WHEN %s THEN span.body END AS excerpt
                 FROM excerpts e
                 JOIN src_revisions r ON r.revision_id = e.revision_id
                 JOIN src_regulations g ON g.regulation_id = r.regulation_id
-            """, (list(revision_ids), list(starts), list(ends)))
+                CROSS JOIN LATERAL (
+                    SELECT CASE WHEN e.end_offset <= char_length(r.text)
+                                THEN substr(r.text, e.start_offset + 1, e.end_offset - e.start_offset) END AS body
+                ) span
+            """, (list(revision_ids), list(starts), list(ends), include_excerpts))
             found: dict[str, dict] = {}
             for row in cursor.fetchall():
-                revision = found.setdefault(row["revision_id"], dict(row, articles=[], excerpt_hashes={}))
-                revision["excerpt_hashes"][row["start_offset"], row["end_offset"]] = row["excerpt_sha256"]
+                revision = found.setdefault(row["revision_id"], dict(row, articles=[], excerpt_hashes={}, excerpts={}))
+                offsets = row["start_offset"], row["end_offset"]
+                revision["excerpt_hashes"][offsets] = row["excerpt_sha256"]
+                if include_excerpts:
+                    revision["excerpts"][offsets] = row["excerpt"]
             cursor.execute("""
                 SELECT revision_id, label, kind, start_offset, end_offset FROM src_articles
                 WHERE revision_id = ANY(%s) ORDER BY revision_id, ordinal
@@ -266,7 +281,8 @@ def _cited_article(label: str, articles: list[dict]) -> int | None:
     return None
 
 
-def verify_citation(reference, revision: dict | None, *, include_private: bool) -> dict | None:
+def verify_citation(reference: "OfficialExcerptReference", revision: dict | None, *,
+                    article_id: str, include_private: bool) -> dict | None:
     """원천 DB 기준으로 공식 출처 하나를 확인하고 응답 항목을 만든다. 허용되지 않으면 None.
 
     - 개정이 원천 DB에 있고 그 규정의 현재 시행 개정이며 본문이 있어야 한다(다른·이전·예정 개정 거부).
@@ -287,7 +303,7 @@ def verify_citation(reference, revision: dict | None, *, include_private: bool) 
     if revision["excerpt_hashes"].get((start, end)) != reference.source_sha256:
         return None
     articles = revision["articles"]
-    label = _compact(reference.article_id)
+    label = _compact(article_id)
     index = _cited_article(label, articles) if label else None
     if index is None:
         if ARTICLE_LIKE.match(label) or any(a["start_offset"] < end and start < a["end_offset"] for a in articles):
@@ -307,4 +323,4 @@ def verify_citation(reference, revision: dict | None, *, include_private: bool) 
             "effective_date": revision["effective_date"], "url": official_url(int(rid), history),
             "api_url": article_path(rid, history, article) if article else revision_path(rid, history),
             "revision_api_url": revision_path(rid, history) if spans_context else None,
-            "chunk_id": reference.chunk_id, "score": reference.score}
+            "chunk_id": reference.chunk_id}

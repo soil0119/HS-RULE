@@ -64,21 +64,15 @@ class SourceReference(BaseModel):
         return self
 
 
-class OfficialSourceReference(BaseModel):
-    """어댑터가 내는 공식 규정 출처(#66, docs/rag-contract.md). 페이지가 없고 개정 본문의 문자 범위를 가리킨다.
+class OfficialExcerptReference(BaseModel):
+    """질의와 충돌 분석이 공통으로 검증하는 공식 규정의 발췌 위치와 해시."""
 
-    제목·URL은 받지 않는다(서버가 원천 DB에서 만든다). 조문 라벨(`article_id`)은 원천 DB 라벨과 같은 값이고,
-    머리말·별표처럼 조문 밖 구간이면 빈 문자열이나 '별표/서식'이다.
-    """
-    source_kind: Literal["official_html"]
     regulation_id: Annotated[str, Field(pattern=REGULATION_ID_PATTERN)]
     revision_id: Annotated[str, Field(pattern=REVISION_ID_PATTERN)]
-    article_id: Text = Field(default="", max_length=200)
     source_start: int = Field(strict=True, ge=0, le=MAX_SOURCE_OFFSET)
     source_end: int = Field(strict=True, ge=1, le=MAX_SOURCE_OFFSET)
     source_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     chunk_id: Text | None = Field(default=None, min_length=1, max_length=256)
-    score: FiniteFloat | None = Field(default=None, strict=True)
 
     @model_validator(mode="after")
     def check_range(self) -> Self:
@@ -87,6 +81,14 @@ class OfficialSourceReference(BaseModel):
         if self.revision_id.split(":")[0] != self.regulation_id:
             raise ValueError("Revision does not belong to the regulation")
         return self
+
+
+class OfficialSourceReference(OfficialExcerptReference):
+    """질의용 공식 인용. 제목·URL은 서버가 만들고, 머리말·별표는 조문 밖 라벨을 사용한다."""
+
+    source_kind: Literal["official_html"]
+    article_id: Text = Field(default="", max_length=200)
+    score: FiniteFloat | None = Field(default=None, strict=True)
 
 
 def source_kind(value) -> str:
@@ -345,21 +347,132 @@ class HealthResponse(BaseModel):
     ok: Literal[True] = True
 
 
-class ConflictItem(BaseModel):
-    regulation: Text = Field(max_length=200)
-    article: Text = Field(max_length=200)
-    issue: Text = Field(max_length=4000)
-    severity: Literal["높음", "보통", "낮음", "high", "medium", "low"]
+# --- 충돌 분석 (#67). 어댑터 출력(…Reference)은 형식을 검사하고, 응답은 서버가 원천 DB로 확인해 만든다. ----------
+
+Severity = Literal["높음", "보통", "낮음", "high", "medium", "low"]
+Count = Annotated[int, Field(strict=True, ge=0)]
+Excerpt = Annotated[Text, Field(min_length=1, max_length=400)]
+PassageLabel = Annotated[str, Field(pattern=r"^P[1-9][0-9]{0,5}$")]
+
+
+class ConflictLimits(BaseModel):
+    max_text_chars: Count
+    passage_chars: Count
+    batch_chars: Count
+    max_batches: Count
+    candidates_per_passage: Count
+    max_total_seconds: FiniteFloat = Field(ge=0)
+
+
+class ConflictScope(BaseModel):
+    """처리 범위와 검증에서 제외된 지적을 기록한다."""
+    characters_total: Count
+    characters_analyzed: Count
+    passages_total: Count
+    passages_analyzed: Count
+    passages_without_candidates: Count
+    batches_total: Count
+    batches_analyzed: Count
+    truncated: bool = Field(strict=True)
+    stopped_for_time: bool = Field(strict=True)
+    dropped_findings: Count
+    dropped_recommendations: Count
+    limits: ConflictLimits
+
+    @model_validator(mode="after")
+    def check_counts(self) -> Self:
+        if not (self.characters_analyzed <= self.characters_total and self.passages_analyzed <= self.passages_total
+                and self.passages_without_candidates <= self.passages_analyzed
+                and self.batches_analyzed <= self.batches_total):
+            raise ValueError("Inconsistent analysis scope")
+        if self.stopped_for_time and not self.truncated:
+            raise ValueError("Stopped analysis must be marked truncated")
+        return self
+
+    def is_complete(self) -> bool:
+        return (not self.truncated and not self.stopped_for_time and self.passages_analyzed == self.passages_total
+                and self.passages_without_candidates == 0 and self.dropped_findings == 0)
+
+
+class EvidenceReference(OfficialExcerptReference):
+    """어댑터의 충돌 근거. 서버는 원천 DB에서 발췌·제목·URL을 구성한다."""
+
+    regulation_excerpt: Excerpt
+
+
+class FindingEvidenceReference(EvidenceReference):
+    document_passage: PassageLabel
+    document_excerpt: Excerpt
+
+
+class ConflictItemReference(BaseModel):
+    article: Text = Field(default="", max_length=200)
+    issue: Annotated[Text, Field(min_length=1, max_length=4000), AfterValidator(non_blank)]
+    severity: Severity
+    evidence: FindingEvidenceReference
+
+
+class RecommendationReference(BaseModel):
+    text: Annotated[Text, Field(min_length=1, max_length=1000), AfterValidator(non_blank)]
+    article: Text = Field(default="", max_length=200)
+    evidence: EvidenceReference
 
 
 class ConflictResult(BaseModel):
-    summary: Text = Field(max_length=10_000)
-    conflicts: list[ConflictItem] = Field(max_length=50)
-    recommendations: Text = Field(max_length=10_000)
+    """어댑터 출력. scope와 근거는 필수다(근거 없는 지적·권고, 처리 범위 없는 결과는 받지 않는다)."""
+    summary: Annotated[Text, Field(min_length=1, max_length=10_000)]
+    conflicts: list[ConflictItemReference] = Field(max_length=50)
+    recommendation_details: list[RecommendationReference] = Field(max_length=10)
+    scope: ConflictScope
 
 
-class ConflictResponse(ConflictResult):
+class Evidence(BaseModel):
+    """서버가 확인한 규정 근거. 제목·URL은 원천 DB 기준이고, 조문 밖 구간(머리말·별표)이면 article이 없다."""
+    regulation_id: str
+    revision_id: str
+    history: int
+    title: str
+    article: str | None
+    url: str  # 공식 사이트 원문
+    api_url: str  # 조문(없으면 개정 본문) 조회 경로
+    revision_api_url: str | None = None  # 인용에 조문 밖 문맥이 포함된 경우
+    start: int
+    end: int
+    chunk_id: str | None = None
+    regulation_excerpt: str
+
+
+class FindingEvidence(Evidence):
+    document_passage: str
+    document_excerpt: str
+
+
+class ConflictItem(BaseModel):
+    regulation: str  # 원천 DB 규정 제목
+    article: str  # 원천 DB 조문 라벨(조문 밖이면 빈 문자열)
+    issue: str
+    severity: Severity
+    evidence: FindingEvidence
+
+
+class RecommendationDetail(BaseModel):
+    text: str
+    regulation: str
+    article: str
+    evidence: Evidence
+
+
+class ConflictScopeResponse(ConflictScope):
+    complete: bool  # 모든 문단을 후보와 비교했는지. false면 충돌이 없어도 '충돌 없음'이라고 표시하지 않는다
+
+
+class ConflictResponse(BaseModel):
     filename: str
+    summary: str
+    conflicts: list[ConflictItem]
+    recommendations: str  # 기존 화면용 문자열. recommendation_details로 서버가 만든다
+    recommendation_details: list[RecommendationDetail]
+    scope: ConflictScopeResponse
 
 
 class ExportRequest(InputModel):

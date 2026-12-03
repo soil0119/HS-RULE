@@ -113,7 +113,16 @@ PDF 한 파일당 최대 20 MiB·1,000페이지이며, 같은 SHA-256의 파일�
   - 허용되지 않는 출처가 하나라도 있거나, 근거를 찾았다고 반환했지만 출처가 비어 있으면 전체 응답을 502 `rag_invalid_response`로 거부합니다.
   - 출처 확인에 필요한 저장소만 씁니다. 공식 출처가 있는데 원천 DB가 설정되지 않았으면 503 `official_not_configured`, 연결할 수 없으면 503 `official_unavailable`입니다. PDF 출처만 있는 답변은 원천 DB 없이도 동작합니다.
   - 색인은 원천 DB에 저장한 것과 같은 스냅샷으로 만듭니다. 원천 저장 직후 색인을 갱신합니다. 갱신 전 답변에서 이전 개정을 인용하거나, 같은 개정의 검색 발췌가 현재 원문 범위와 달라졌으면 502를 반환합니다.
-- `POST /conflict/`는 관리자 전용 multipart `file` 및 선택 `language`를 받습니다. PDF·DOCX·TXT·JSON, 최대 20 MiB, 추출 텍스트 최대 100,000자입니다. `language`는 질의와 같고, 결과는 `{filename,summary,conflicts,recommendations}`입니다. 충돌 항목은 `{regulation,article,issue,severity}`이며 심각도는 `높음`·`보통`·`낮음` 또는 `high`·`medium`·`low`입니다. 어댑터가 없으면 파일 텍스트 추출 전에 503입니다.
+- `POST /conflict/`는 관리자 전용 multipart `file` 및 선택 `language`를 받습니다. PDF·DOCX·TXT·JSON, 최대 20 MiB, 추출 텍스트 최대 100,000자입니다. `language`는 질의와 같습니다. 어댑터가 없으면 파일 텍스트 추출 전에 503입니다. 원천 DB가 없으면 모델을 부르기 전에 503 `official_not_configured`입니다. 응답 예시: `tests/fixtures/contracts/conflict_response.json`.
+  - 결과: `{filename,summary,conflicts,recommendations,recommendation_details,scope}`(#67).
+  - 충돌 항목: `{regulation,article,issue,severity,evidence}`. 심각도는 `높음`·`보통`·`낮음` 또는 `high`·`medium`·`low`입니다.
+  - 근거 `evidence`: `{regulation_id,revision_id,history,title,article,url,api_url,revision_api_url,start,end,chunk_id?,regulation_excerpt}`. 충돌 항목에는 `document_passage`(`P1`…)와 `document_excerpt`도 있습니다. 조문 밖 문맥까지 사용하면 `revision_api_url`로 개정 본문을 열어 `[start,end)`를 읽을 수 있습니다. 해당 경로가 필요 없는 경우는 `null`입니다.
+  - 근거는 질의와 같은 규칙으로 현재 시행 개정, 조문 라벨, 문자 범위와 발췌의 SHA-256을 원천 DB와 대조합니다. 관리자 분석은 비공개 규정도 허용합니다. 오래된 발췌 등 검증 실패가 하나라도 있으면 `502 rag_invalid_response`를 반환합니다. 서버가 공식 원문 링크와 최대 300자의 규정 발췌(잘리면 `…` 추가)를 원천 DB로 만듭니다.
+  - 권고: `recommendation_details`는 `{text,regulation,article,evidence}` 최대 10개입니다. `recommendations`는 기존 화면용 문자열로, 서버가 details로 `- 권고 (근거: 규정 조문)`(영어는 `basis`) 줄을 만듭니다.
+  - `summary`도 서버가 처리 범위와 확인한 지적(원천 DB 제목)으로 만듭니다. 문구는 어댑터 요약(`hsrule/conflict.py`)과 같고, 다르면 `tests/test_official_api.py`의 `ConflictSummaryTests`가 실패합니다.
+  - 처리 범위 `scope`: `{characters_total,characters_analyzed,passages_total,passages_analyzed,passages_without_candidates,batches_total,batches_analyzed,truncated,stopped_for_time,dropped_findings,dropped_recommendations,limits,complete}`. 수가 서로 모순되면(분석 > 전체 등) 502입니다.
+  - 분량·시간 한도로 잘렸거나 미검토 문단, 규정 후보가 없는 문단, 검증에서 제외된 지적이 있으면 `scope.complete=false`입니다. 충돌 0건이라도 미완료 상태를 표시합니다. `dropped_findings`와 `dropped_recommendations`에는 제외된 지적과 권고의 수가 각각 들어갑니다.
+  - 어댑터 출력에 `scope`·근거가 없거나 형식이 맞지 않으면 502입니다.
 - `POST /export/pdf`, `POST /export/docx`는 `{content,title?,question?,sources?}`를 받아 파일을 반환합니다. `sources`에는 질의 응답의 출처 객체를 그대로 보냅니다(`kind`가 없으면 PDF 형식으로 봅니다). 공식 규정 출처는 `제목 조문 (공식 규정, 시행 날짜) 공식 원문 주소`로 적고, `url`·`api_url`·선택 필드 `revision_api_url`이 서버가 만드는 값과 다르면 422입니다. PDF는 환경에서 나눔고딕·맑은 고딕·AppleGothic을 찾으면 해당 폰트를 포함합니다. 폰트가 없으면 PDF 뷰어의 한국어 CID 폰트 지원이 필요합니다. PDF 이모지와 특수 문자는 폰트 범위에 따르며 DOCX 글꼴 표시는 클라이언트 환경에 따릅니다.
 
 ## RAG 연결 계약
@@ -145,7 +154,9 @@ def analyze_conflict(
 ) -> dict: ...
 ```
 
-`answer`는 `answer`, `sources`, `found`, `followups` 및 선택 `dept`, `dept_phone`을 반환합니다. PDF 출처는 `document_id`, `page_start`, `page_end`를 사용합니다. 공식 출처는 `source_kind:"official_html"`, `regulation_id`, `revision_id`, `article_id`, `source_start`, `source_end`, `source_sha256`을 사용합니다. `source_sha256`은 모델에 전달한 발췌의 UTF-8 SHA-256이며, 서버는 원천 DB의 같은 문자 범위와 대조합니다. 내보내기와 화면 응답에는 이 검증용 해시를 포함하지 않습니다. 두 출처 모두 선택 `chunk_id`, `score`를 지원합니다. `analyze_conflict`는 `summary`, `conflicts`, `recommendations`를 반환합니다. API가 원본의 표시 파일명을 따로 채웁니다. 색인 생성·상태 관리는 어댑터 소유 작업입니다.
+`answer`는 `answer`, `sources`, `found`, `followups` 및 선택 `dept`, `dept_phone`을 반환합니다. PDF 출처는 `document_id`, `page_start`, `page_end`를 사용합니다. 공식 출처는 `source_kind:"official_html"`, `regulation_id`, `revision_id`, `article_id`, `source_start`, `source_end`, `source_sha256`을 사용합니다. `source_sha256`은 모델에 전달한 발췌의 UTF-8 SHA-256이며, 서버는 원천 DB의 같은 문자 범위와 대조합니다. 두 출처 모두 선택 `chunk_id`, `score`를 지원합니다.
+
+`analyze_conflict`는 `summary`, `conflicts`, `recommendation_details`, `scope`를 반환합니다. 지적과 권고의 공식 근거에도 `source_start`, `source_end`, `source_sha256`이 필요합니다. 검증용 해시는 어댑터와 서버 사이에서 사용합니다. API가 원본의 표시 파일명을 채우며, 색인 생성·상태 관리는 어댑터가 담당합니다.
 
 | 저장소 메서드 | 계약 |
 |---|---|
