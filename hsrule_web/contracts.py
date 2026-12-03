@@ -11,6 +11,7 @@ from hsrule_web.official import (REGULATION_ID_PATTERN, REVISION_ID_PATTERN, art
                                  revision_path)
 
 Locale = Literal["ko", "en"]
+MAX_SOURCE_OFFSET = 2_147_483_647  # PostgreSQL substring accepts integer character offsets.
 MAX_JSON_BODY = 1024 * 1024
 MAX_MULTIPART_BODY = MAX_PDF_BYTES + 64 * 1024
 INVALID_TEXT = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]")
@@ -73,8 +74,9 @@ class OfficialSourceReference(BaseModel):
     regulation_id: Annotated[str, Field(pattern=REGULATION_ID_PATTERN)]
     revision_id: Annotated[str, Field(pattern=REVISION_ID_PATTERN)]
     article_id: Text = Field(default="", max_length=200)
-    source_start: int = Field(strict=True, ge=0)
-    source_end: int = Field(strict=True, ge=1)
+    source_start: int = Field(strict=True, ge=0, le=MAX_SOURCE_OFFSET)
+    source_end: int = Field(strict=True, ge=1, le=MAX_SOURCE_OFFSET)
+    source_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     chunk_id: Text | None = Field(default=None, min_length=1, max_length=256)
     score: FiniteFloat | None = Field(default=None, strict=True)
 
@@ -136,6 +138,7 @@ class OfficialQuerySource(BaseModel):
     effective_date: date | None = None
     url: str = Field(max_length=200)  # 공식 사이트 원문
     api_url: str = Field(max_length=300)  # 이 API의 조문(없으면 개정 본문) 조회 경로
+    revision_api_url: str | None = Field(default=None, max_length=100)  # 조문 경계 밖까지 인용한 경우
     chunk_id: Text | None = Field(default=None, min_length=1, max_length=256)
     score: FiniteFloat | None = Field(default=None, strict=True)
 
@@ -150,6 +153,8 @@ class OfficialQuerySource(BaseModel):
                     else revision_path(self.regulation_id, self.history))
         if self.api_url != expected:
             raise ValueError("Invalid source API URL")
+        if self.revision_api_url is not None and self.revision_api_url != revision_path(self.regulation_id, self.history):
+            raise ValueError("Invalid source revision API URL")
         return self
 
 

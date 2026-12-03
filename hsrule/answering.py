@@ -3,6 +3,7 @@
 모델은 검색된 후보 라벨(S1, S2...)로만 인용할 수 있다. 서버가 후보 메타데이터에서 출처를 만들고,
 후보에 없는 인용·근거 없는 답변은 거부한다. 페이지 번호는 만들지 않는다.
 """
+import hashlib
 import json
 import re
 
@@ -87,6 +88,7 @@ def source_of(doc) -> dict:
             "revision_id": meta["revision_id"], "title": meta["title"], "article_id": meta["article_id"],
             "url": meta["official_url"], "source_kind": "official_html",
             "source_start": meta["source_start"], "source_end": meta["source_end"],
+            "source_sha256": hashlib.sha256(doc.page_content.encode("utf-8")).hexdigest(),
             "score": meta.get("cosine")}
 
 
