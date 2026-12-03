@@ -26,8 +26,8 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from scripts.run_rag_eval import (DEFAULT_REGULATION, KS, case_rank, load_env_file,  # noqa: E402
-                                  percentile, retrieval_metrics)
+from scripts.run_rag_eval import (DEFAULT_REGULATION, KS, case_rank, case_targets, hit_key,  # noqa: E402
+                                  load_env_file, percentile, retrieval_metrics)
 
 BASELINE = {"k": 6, "candidates": 20, "weights": {"article": 3.0, "keyword": 1.0, "vector": 1.0},
             "min_cosine": 0.25, "expand_addenda": False, "expand_references": True}
@@ -104,12 +104,13 @@ def measure(retriever, repository, embeddings, cases, *, k_eval: int = max(KS)) 
         started = time.perf_counter()
         hits = retriever.search(query, k=k_eval)
         latencies.append(time.perf_counter() - started)
-        ids = [hit["article_id"] for hit in hits]
-        if case.get("expect_absent_articles") and set(ids) & set(case["expect_absent_articles"]):
+        targets = case_targets(case)
+        ids = [hit_key(targets, hit["regulation_id"], hit["article_id"]) for hit in hits]
+        if targets["absent"] and set(ids) & set(targets["absent"]):
             deleted.append(case["id"])
-        expected = case.get("expected_articles")
+        expected = targets["expected"] or None
         if expected:
-            rank = case_rank(ids, expected, case.get("required_articles"))
+            rank = case_rank(ids, expected, targets["required"])
             rows.append({"id": case["id"], "type": case["type"], "split": case.get("split"), "rank": rank})
             if not rank or rank > max(KS):
                 misses.append({"id": case["id"], "type": case["type"], "top": ids[:3]})

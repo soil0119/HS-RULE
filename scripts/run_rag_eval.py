@@ -38,6 +38,32 @@ def percentile(values, q):
     return ordered[min(len(ordered) - 1, math.ceil(q * len(ordered)) - 1)]
 
 
+def case_targets(case: dict) -> dict:
+    """한 문항의 정답을 비교용 키로 만든다. 규정 ID가 있으면 'ID:조문 라벨'로 규정까지 구분한다.
+
+    전체 스냅샷에는 제5조가 규정마다 있어 라벨만 비교하면 다른 규정의 같은 번호 조문도 정답으로 센다.
+    규정 ID가 없는 문항(근거 없음 등)은 라벨만 비교한다. `alternatives`로 다른 규정의 대체 정답을 허용한다:
+    [{"regulation_id": "104", "articles": ["제30조의2"]}].
+    """
+    regulation = case.get("expected_regulation_id")
+    alternatives = case.get("alternatives") or []
+    scoped = regulation is not None or bool(alternatives)
+
+    def keys(regulation_id, labels):
+        return [f"{regulation_id}:{label}" if scoped else label for label in labels or ()]
+
+    expected = keys(regulation, case.get("expected_articles"))
+    for alternative in alternatives:
+        expected += keys(alternative["regulation_id"], alternative["articles"])
+    return {"scoped": scoped, "expected": expected, "required": keys(regulation, case.get("required_articles")),
+            "absent": keys(regulation, case.get("expect_absent_articles")),
+            "regulations": {str(r) for r in [regulation, *(a["regulation_id"] for a in alternatives)] if r is not None}}
+
+
+def hit_key(targets: dict, regulation_id, article_id) -> str:
+    return f"{regulation_id}:{article_id}" if targets["scoped"] else article_id
+
+
 def first_rank(article_ids, expected):
     for rank, article in enumerate(article_ids, 1):
         if article in expected:
@@ -250,8 +276,9 @@ def evaluate_answers(cases, answerer, regulations, *, pause: float = 0.0, sleep=
             result, error = None, _case_error(exc)
         seconds = time.perf_counter() - started
         sources = (result or {}).get("sources", [])
-        cited = [s["article_id"] for s in sources]
-        expected = case.get("expected_articles")
+        targets = case_targets(case)
+        cited = [hit_key(targets, s.get("regulation_id"), s["article_id"]) for s in sources]
+        expected = targets["expected"] or None
         clarification = (result or {}).get("clarification") or {}
         grounding = (result or {}).get("grounding") or {}
         usage = (result or {}).get("usage") or {}
@@ -265,11 +292,11 @@ def evaluate_answers(cases, answerer, regulations, *, pause: float = 0.0, sleep=
                      "grounding_repaired": grounding.get("repaired") if result is not None else None,
                      "found": None if result is None else result["found"], "cited": cited,
                      "cited_chunks": [s["chunk_id"] for s in sources],
-                     "citation_match": citation_matches(cited, expected, case.get("required_articles")),
+                     "citation_match": citation_matches(cited, expected, targets["required"]),
                      "expected_found": case.get("expected_found", bool(expected)),
                      "url_ok": all(str(s.get("url", "")).startswith("http") for s in sources),
-                     "regulation_match": None if not sources or not case.get("expected_regulation_id") else all(
-                         str(s.get("regulation_id")) == str(case["expected_regulation_id"]) for s in sources
+                     "regulation_match": None if not sources or not targets["regulations"] else all(
+                         str(s.get("regulation_id")) in targets["regulations"] for s in sources
                          if s.get("source_kind", "official_html") == "official_html"),
                      "revision_match": all(
                          (s["revision_id"] == current[str(s["regulation_id"])][0]) if str(s.get("regulation_id"))
@@ -464,7 +491,8 @@ def main():
     rows = {"hybrid": [], "keyword_only": [], "vector_only": []}
     latencies, absent_failures, skipped = [], [], []
     for case in cases:
-        expected = case.get("expected_articles")
+        targets = case_targets(case)
+        expected = targets["expected"] or None
         if args.mode == "standin" and case.get("history"):
             skipped.append({"id": case["id"], "reason": "후속 질문은 질문 재작성에 LLM이 필요함"})
             continue
@@ -474,24 +502,26 @@ def main():
         started = time.perf_counter()
         hits = retriever.search(case["question"], k=max(KS))
         latencies.append(time.perf_counter() - started)
-        ids = [h["article_id"] for h in hits]
-        if case.get("expect_absent_articles") and set(ids) & set(case["expect_absent_articles"]):
+        ids = [hit_key(targets, h["regulation_id"], h["article_id"]) for h in hits]
+        if targets["absent"] and set(ids) & set(targets["absent"]):
             absent_failures.append(case["id"])
         if expected:
             # 정답 조항 근거의 공식 URL이 평가 말뭉치의 그 개정 URL과 정확히 같은지 본다(#11).
             official = {str(r.get("regulation_id")): r.get("official_url") for r in regulations}
-            wrong_url = [h["official_url"] for h in hits if h["article_id"] in expected
+            wrong_url = [h["official_url"] for h in hits
+                         if hit_key(targets, h["regulation_id"], h["article_id"]) in expected
                          and h["official_url"] != official.get(str(h["regulation_id"]), h["official_url"])]
             rows["hybrid"].append({"id": case["id"], "type": case["type"], "split": case.get("split"),
-                                   "rank": case_rank(ids, expected, case.get("required_articles")), "top": ids[:3],
+                                   "rank": case_rank(ids, expected, targets["required"]), "top": ids[:3],
                                    "revision": next((h["revision_id"] for h in hits
-                                                     if h["article_id"] in expected), None),
+                                                     if hit_key(targets, h["regulation_id"], h["article_id"])
+                                                     in expected), None),
                                    "url_ok": not wrong_url})
             keyword = repository.keyword_candidates(query_terms(case["question"]), limit=max(KS))
             vector = repository.vector_candidates(embeddings.embed_query(case["question"]), limit=max(KS))
-            required = case.get("required_articles")
-            rows["keyword_only"].append({"rank": case_rank([h["article_id"] for h in keyword], expected, required)})
-            rows["vector_only"].append({"rank": case_rank([h["article_id"] for h in vector], expected, required)})
+            required = targets["required"]
+            rows["keyword_only"].append({"rank": case_rank([hit_key(targets, h["regulation_id"], h["article_id"]) for h in keyword], expected, required)})
+            rows["vector_only"].append({"rank": case_rank([hit_key(targets, h["regulation_id"], h["article_id"]) for h in vector], expected, required)})
 
     regressions = run_regressions(repository, embeddings, retriever, regulations)
     stage_errors = []
