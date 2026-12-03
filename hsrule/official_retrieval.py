@@ -101,8 +101,10 @@ class HybridRetriever:
         return hit["cosine"] is not None and hit["cosine"] >= self.min_cosine
 
     def search(self, query: str, *, include_private: bool = False, regulation_ids=None, revision_ids=None,
-               k: int | None = None) -> list[dict]:
-        scope = {"include_private": include_private, "regulation_ids": regulation_ids, "revision_ids": revision_ids}
+               k: int | None = None, timeout_ms: int | None = None) -> list[dict]:
+        """timeout_ms: 요청 마감까지 남은 시간(#51). DB 질의 상한은 이 값과 SEARCH_TIMEOUT_MS 중 작은 쪽이다."""
+        scope = {"include_private": include_private, "regulation_ids": regulation_ids, "revision_ids": revision_ids,
+                 "timeout_ms": timeout_ms}
         query = query.strip()[:MAX_QUERY_CHARS]
         if not query:
             return []
@@ -137,7 +139,7 @@ class HybridRetriever:
             for date in amendment_dates(hit["content"]):
                 rows = self.repository.addendum_candidates(
                     hit["regulation_id"], hit["revision_id"], date, limit=budget,
-                    include_private=scope["include_private"])
+                    include_private=scope["include_private"], timeout_ms=scope["timeout_ms"])
                 for row in rows:
                     if row["id"] not in have and len(extra) < budget:
                         have.add(row["id"])
@@ -155,7 +157,8 @@ class HybridRetriever:
                 continue
             for row in self.repository.article_candidates(
                     wanted, limit=2 * len(wanted), include_private=scope["include_private"],
-                    regulation_ids=[hit["regulation_id"]], revision_ids=[hit["revision_id"]]):
+                    regulation_ids=[hit["regulation_id"]], revision_ids=[hit["revision_id"]],
+                    timeout_ms=scope["timeout_ms"]):
                 if row["id"] not in have and len(extra) < max(2, k // 2):
                     have.add(row["id"])
                     extra.append(dict(row, fused_score=0.0, found_by=["reference"], cosine=None,

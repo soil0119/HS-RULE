@@ -32,6 +32,7 @@ JSON_INSTRUCTION = (
     "조건별 규정을 [근거]로 설명했다면 needs_clarification이 true여도 found는 true이고 citations에 그 라벨을 넣는다.\n"
     "- missing_conditions: admission_year, program, student_status, department, effective_date 중 빠진 조건."
 )
+CONDITIONS_ALLOWANCE = "\n\n[사용자가 밝힌 조건] 입학년도: 2014, 과정: 학석사연계, 학적 상태: 휴학, 학과: AI·소프트웨어학과"
 REPAIR_INSTRUCTION = {
     "ko": "검증 결과: 답변의 수치·조항 {values}는 인용한 [근거]에서 확인되지 않는다. 인용한 근거에 적힌 수치·조항만 "
           "쓰거나(그 조항을 근거로 쓴다면 citations에 그 라벨을 넣는다) 확인되지 않는 내용을 빼고, 같은 JSON 형식으로 "
@@ -114,6 +115,8 @@ class CitedAnswerer:
     def __init__(self, llm, searcher, *, k: int = 6, history_limit: int = 12, max_parse_attempts: int = 2,
                  prompt_version: str | None = None):
         self.chain = RegulationChain(llm, searcher, k=k, history_limit=history_limit, prompt_version=prompt_version)
+        # 형식 지시와 조건 요약도 같은 요청 예산에 든다(#50). 조건 요약은 길어야 수십 토큰이라 여유로 둔다.
+        self.chain.extra_system = JSON_INSTRUCTION + CONDITIONS_ALLOWANCE
         self.llm, self.max_parse_attempts = llm, max_parse_attempts
 
     def answer(self, question: str, messages: list[dict] | None = None, *, include_private: bool = False,
