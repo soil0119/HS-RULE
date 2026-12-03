@@ -83,6 +83,12 @@ class EvalSetTests(unittest.TestCase):
                 self.assertIn(rid, regulations)
                 for article in case.get("expected_articles", []):
                     self.assertIn(article, labels[rid])
+        for case in CASES:
+            for alternative in case.get("alternatives", []):
+                with self.subTest(case=case["id"], alternative=alternative["regulation_id"]):
+                    self.assertIn(str(alternative["regulation_id"]), regulations)
+                    for article in alternative["articles"]:
+                        self.assertIn(article, labels[str(alternative["regulation_id"])])
 
 
 class SplitMetricTests(unittest.TestCase):

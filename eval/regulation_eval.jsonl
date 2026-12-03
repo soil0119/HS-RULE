@@ -3,7 +3,7 @@
 {"id": "keyword-early-grad", "type": "keyword", "language": "ko", "question": "조기졸업은 몇 학기 만에 할 수 있나요?", "expected_articles": ["제40조"], "split": "tune", "expected_regulation_id": "20"}
 {"id": "short-early-grad", "type": "short_query", "language": "ko", "question": "조기졸업", "expected_articles": ["제40조"], "split": "tune", "expected_regulation_id": "20"}
 {"id": "short-credit", "type": "short_query", "language": "ko", "question": "졸업학점", "expected_articles": ["제34조", "부칙(2016.2.3공포)제2조"], "split": "tune", "required_articles": ["제34조"], "expected_regulation_id": "20"}
-{"id": "wrong-name-early-grad", "type": "wrong_regulation_name", "language": "ko", "question": "한성대 학사운영규정에 조기졸업 요건이 어떻게 되어 있나요?", "expected_articles": ["제40조"], "split": "tune", "expected_regulation_id": "20"}
+{"id": "wrong-name-early-grad", "type": "wrong_regulation_name", "language": "ko", "question": "한성대 학사운영규정에 조기졸업 요건이 어떻게 되어 있나요?", "expected_articles": ["제40조"], "split": "tune", "expected_regulation_id": "20", "alternatives": [{"regulation_id": "104", "articles": ["제30조의2"]}]}
 {"id": "wrong-name-grade", "type": "wrong_regulation_name", "language": "ko", "question": "성적처리지침에서 A+ 기준이 뭔가요?", "expected_articles": ["제32조"], "split": "holdout", "expected_regulation_id": "20"}
 {"id": "synonym-grade-point", "type": "synonym", "language": "ko", "question": "과목 성적이 몇 점이면 평점이 3.5인가요?", "expected_articles": ["제32조"], "split": "tune", "expected_regulation_id": "20"}
 {"id": "table-a-plus", "type": "table", "language": "ko", "question": "A+ 학점은 몇 점 구간이고 평점은 얼마인가요?", "expected_articles": ["제32조"], "split": "holdout", "expected_regulation_id": "20"}
