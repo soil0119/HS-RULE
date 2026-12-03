@@ -2,6 +2,10 @@
 import re
 
 ARTICLE_QUERY = re.compile(r"제?\s*(\d+)\s*조(?:\s*의\s*(\d+))?")
+# 영어 질의의 조 번호(Article 34, Art. 3-2)도 조항 ID로 맞춘다(#77, 실제 평가 english-article-34 실패).
+ARTICLE_QUERY_EN = re.compile(r"\bArt(?:icle|\.)?\s*(\d+)(?:\s*-\s*(\d+))?\b", re.I)
+# 본칙 조문 끝의 개정 날짜 주석('(2016. 2. 3)', '(2015.12.10)')과 같은 날 공포된 부칙 라벨을 잇는다(#77).
+AMENDMENT_NOTE = re.compile(r"[(（]\s*(\d{4})\s*\.\s*(\d{1,2})\s*\.\s*(\d{1,2})\s*\.?\s*[)）]")
 # 성적 표의 A⁺·D⁺ 같은 등급 기호를 한 낱말로 잡는다. 정규화는 저장소가 NFKC로 처리한다.
 HANGUL_OR_WORD = re.compile(r"[가-힣A-Za-z0-9]+[+＋⁺]?")
 GRADE = re.compile(r"^[A-Za-z][+＋⁺]?$")
@@ -27,10 +31,17 @@ def query_terms(query: str) -> list[str]:
 
 
 def query_articles(query: str) -> list[str]:
-    """질의 속 조 번호(제32조, 32조, 제3조의2)를 조항 ID 형식으로 정규화한다."""
+    """질의 속 조 번호(제32조, 32조, 제3조의2, Article 34, Art. 3-2)를 조항 ID 형식으로 정규화한다."""
+    text = query[:1024]
+    matches = sorted(list(ARTICLE_QUERY.finditer(text)) + list(ARTICLE_QUERY_EN.finditer(text)), key=lambda m: m.start())
     return list(dict.fromkeys(
-        f"제{m.group(1)}조" + (f"의{m.group(2)}" if m.group(2) else "") for m in ARTICLE_QUERY.finditer(query[:1024])
+        f"제{m.group(1)}조" + (f"의{m.group(2)}" if m.group(2) else "") for m in matches
     ))[:5]
+
+
+def amendment_dates(content: str) -> list[str]:
+    """조문 본문의 개정 날짜 주석을 부칙 라벨 날짜 형식(2016.2.3)으로 돌려준다."""
+    return list(dict.fromkeys(f"{int(y)}.{int(m)}.{int(d)}" for y, m, d in AMENDMENT_NOTE.findall(content)))
 
 
 def fuse(rankings: list[tuple[str, float, list[dict]]], rrf_k: int = 60) -> list[dict]:
@@ -71,16 +82,18 @@ class HybridRetriever:
 
     def __init__(self, repository, embeddings, *, k: int = 6, candidates: int = 20,
                  weights: dict | None = None, expand_references: bool = True,
-                 min_cosine: float = MIN_COSINE):
+                 min_cosine: float = MIN_COSINE, expand_addenda: bool = False):
         self.repository, self.embeddings = repository, embeddings
         self.k, self.candidates = min(k, MAX_K), min(candidates, MAX_CANDIDATES)
         self.expand_references, self.min_cosine = expand_references, min_cosine
+        self.expand_addenda = expand_addenda
         self.weights = {"article": 3.0, "keyword": 1.0, "vector": 1.0, **(weights or {})}
 
     @property
     def limits(self) -> dict:
         return {"k": self.k, "candidates": self.candidates, "max_query_chars": MAX_QUERY_CHARS,
-                "min_cosine": self.min_cosine, "search_timeout_ms": self.repository.SEARCH_TIMEOUT_MS}
+                "min_cosine": self.min_cosine, "search_timeout_ms": self.repository.SEARCH_TIMEOUT_MS,
+                "expand_addenda": self.expand_addenda}
 
     def _supported(self, hit: dict) -> bool:
         if "article" in hit["found_by"] or "keyword" in hit["found_by"]:
@@ -106,7 +119,31 @@ class HybridRetriever:
         hits = [hit for hit in fuse(rankings) if self._supported(hit)][:limit]
         if self.expand_references:
             hits += self._referenced(hits, scope, limit)
+        if self.expand_addenda:
+            hits += self._amending_addenda(hits, scope, limit)
         return hits
+
+    def _amending_addenda(self, hits: list[dict], scope: dict, k: int) -> list[dict]:
+        """상위 본칙 조문을 개정한 부칙(시행일·경과조치)을 같은 개정 안에서 덧붙인다(#77 실험, 기본 꺼짐).
+
+        본칙 조문 끝의 '(2016. 2. 3)' 같은 개정 날짜 주석과 '부칙(2016.2.3공포)' 라벨의 날짜가 같으면 그 부칙의
+        조를 잇는다. '졸업학점 130학점은 언제부터 시행됐나?'처럼 본칙만 찾고 시행일 부칙을 놓치는 경우를 겨냥한다.
+        """
+        have, extra = {hit["id"] for hit in hits}, []
+        budget = max(2, k // 2)
+        for hit in hits[:3]:
+            if hit.get("kind", "article") != "article" or hit["article_id"].startswith("부칙"):
+                continue
+            for date in amendment_dates(hit["content"]):
+                rows = self.repository.addendum_candidates(
+                    hit["regulation_id"], hit["revision_id"], date, limit=budget,
+                    include_private=scope["include_private"])
+                for row in rows:
+                    if row["id"] not in have and len(extra) < budget:
+                        have.add(row["id"])
+                        extra.append(dict(row, fused_score=0.0, found_by=["addendum"], cosine=None,
+                                          scores={"addendum": {"kind": "exact", "value": None}}))
+        return extra
 
     def _referenced(self, hits: list[dict], scope: dict, k: int) -> list[dict]:
         """상위 근거가 인용한 다른 조를 같은 개정 안에서 덧붙인다(교차 참조). 이미 있는 청크는 제외한다."""
