@@ -47,6 +47,7 @@
     officialListUnavailable: ['공식 규정 목록을 불러올 수 없습니다.', 'The official regulations list is unavailable.'],
     uploadsListUnavailable: ['업로드 PDF 목록을 불러올 수 없습니다.', 'The uploaded PDF list is unavailable.'],
     private: ['비공개', 'Private'], public: ['공개', 'Public'], unknownVisibility: ['확인 필요', 'Not provided'], unknown: ['미제공', 'Not provided'],
+    searchIndexed: ['답변 검색에 색인됨', 'Indexed for answer search'], searchPending: ['답변 검색에 미색인', 'Not indexed for answer search'],
     stored: ['원본 저장됨', 'Original stored'], searchNotConnected: ['답변 검색 연결 전', 'Answer search not connected'], unknownStatus: ['상태 확인 필요', 'Status not provided'], unknownSearchStatus: ['답변 검색 상태 미제공', 'Answer search status not provided'], manageColumn: ['관리', 'Actions'],
     openPdf: ['PDF 열기', 'Open PDF'], downloadPdf: ['PDF 다운로드', 'Download PDF'], originalUnavailable: ['원본 정보 없음', 'Original unavailable'], privateLogin: ['로그인 후 열람', 'Sign in to open'],
     pageCount: ['{count}쪽', '{count} pages'], pageOne: ['{start}쪽', 'p. {start}'], pageRange: ['{start}–{end}쪽', 'pp. {start}–{end}'], pageMissing: ['페이지 미제공', 'Page not provided'],

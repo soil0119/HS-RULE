@@ -184,6 +184,10 @@
     actions.append(controls);
     return [name, type, revision, status, actions];
   }
+  const documentSearchStatus = new Map([
+    ['indexed', 'searchIndexed'], ['pending', 'searchPending'], ['not_connected', 'searchNotConnected']
+  ]);
+
   function documentTable(documents, admin = false, onDelete) {
     const table = node('table', `document-table${admin ? ' admin-table' : ''}`); table.append(node('caption', 'sr-only', t(admin ? 'storedDocuments' : 'pdfDocuments')));
     const head = node('thead'), heading = node('tr'); const columns = ['titleColumn', admin ? 'visibility' : 'materialColumn', admin ? 'pagesColumn' : 'detailsColumn', 'statusColumn', admin ? 'manageColumn' : 'actionsColumn'];
@@ -197,7 +201,7 @@
       item.warnings.forEach(warning => name.append(node('p', 'document-warnings', ['rag_not_connected', 'index_not_connected', 'not_connected'].includes(warning) ? t('searchNotConnected') : warning)));
       const visibility = node('td', '', admin ? t(item.visibility || 'unknownVisibility') : 'PDF'); visibility.setAttribute('data-label', t(admin ? 'visibility' : 'materialColumn'));
       const pages = node('td', 'page-count', item.page_count ? admin ? item.page_count.toLocaleString(I.language) : t('pageCount', { count: item.page_count.toLocaleString(I.language) }) : t('unknown')); pages.setAttribute('data-label', t(admin ? 'pagesColumn' : 'detailsColumn'));
-      const status = node('td'); const statusText = node('div', 'document-status', t(item.status === 'stored' ? 'stored' : 'unknownStatus')); statusText.append(node('span', '', t(item.index_status === 'not_connected' ? 'searchNotConnected' : 'unknownSearchStatus'))); status.append(statusText);
+      const status = node('td'); const statusText = node('div', 'document-status', t(item.status === 'stored' ? 'stored' : 'unknownStatus')); statusText.append(node('span', '', t(documentSearchStatus.get(item.index_status) || 'unknownSearchStatus'))); status.append(statusText);
       const actions = node('td'), controls = node('div', 'row-actions'); controls.append(originalButton(item));
       if (admin) { const remove = button('', 'icon-button', () => onDelete(item), `delete-${item.id || index}`); remove.setAttribute('aria-label', t('deleteNamed', { filename: item.filename || item.title })); remove.append(icon('trash')); remove.disabled = !item.id || !item.filename; if (remove.disabled) remove.title = t('errorDocumentId'); controls.append(remove); }
       actions.append(controls); row.append(name, visibility, pages, status, actions); body.append(row);
