@@ -28,6 +28,7 @@ if str(ROOT) not in sys.path:
 
 from scripts.run_rag_eval import (DEFAULT_REGULATION, KS, case_rank, case_targets, hit_key,  # noqa: E402
                                   load_env_file, percentile, retrieval_metrics)
+from hsrule.official_indexer import IndexingError, validate_embeddings  # noqa: E402
 
 BASELINE = {"k": 6, "candidates": 20, "weights": {"article": 3.0, "keyword": 1.0, "vector": 1.0},
             "min_cosine": 0.25, "expand_addenda": False, "expand_references": True}
@@ -130,14 +131,17 @@ def measure(retriever, cases) -> dict:
 
 
 def build_index(repository, regulations, embeddings, chunking) -> dict:
+    from hsrule.official_chunking import title_catalog
     from hsrule.official_indexer import index_regulation
 
     repository.initialize()
     repository.rebuild()
     started, failed = time.perf_counter(), []
+    catalog = title_catalog(regulations)
     for regulation in regulations:
         try:
-            index_regulation(regulation, repository, embeddings, max_tokens=chunking[0], overlap_tokens=chunking[1])
+            index_regulation(regulation, repository, embeddings, max_tokens=chunking[0],
+                             overlap_tokens=chunking[1], catalog=catalog)
         except Exception as exc:  # 한 규정의 실패가 실험 전체를 막지 않는다. 실패 수는 결과에 남는다.
             failed.append({"regulation_id": regulation.get("regulation_id"), "error": type(exc).__name__})
     with repository.cursor() as cursor:
@@ -164,8 +168,12 @@ def run(args) -> dict:
     experiments = []
     for model_name in models:
         embeddings = make_embeddings(args.embeddings, model_name, corpus_text)
+        if args.embeddings == "real":
+            validate_embeddings(embeddings, max(size for size, _ in chunkings))
         for chunking in chunkings:
             index = build_index(repository, regulations, embeddings, chunking)
+            if index["failed"]:
+                raise IndexingError(f"{embeddings.model_name} {chunking}: {len(index['failed'])}개 규정의 색인에 실패했습니다.")
             group = f"{embeddings.model_name}·{chunking[0]}/{chunking[1]}"
             for name in names if (model_name, chunking) == (models[0], chunkings[0]) else ["baseline"]:
                 config = {**BASELINE, **VARIANTS[name]}
@@ -265,7 +273,11 @@ def main(argv=None) -> int:
     if not args.database_url:
         print("DATABASE_URL(일회용 PostgreSQL)이 필요합니다. 실험은 색인을 비우고 다시 만듭니다.", file=sys.stderr)
         return 2
-    result = run(args)
+    try:
+        result = run(args)
+    except IndexingError as error:
+        print(f"검색 실험을 중단했습니다. {error}", file=sys.stderr)
+        return 2
     Path(args.out).mkdir(parents=True, exist_ok=True)
     stem = Path(args.out) / f"{datetime.now(timezone.utc):%Y%m%d-%H%M%S}-tune-{args.split}"
     stem.with_suffix(".json").write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
