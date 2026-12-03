@@ -1,0 +1,10 @@
+-r requirements-web.txt
+
+# Snapshot harvest tests exercise the crawler's filesystem lock.
+filelock==4.3.0
+
+# Tokenizer and provider contract tests use local fixtures and fake model responses.
+langchain-core==1.8.4
+langchain-groq==1.2.1
+langchain-google-genai==4.5.3
+transformers==5.25.1

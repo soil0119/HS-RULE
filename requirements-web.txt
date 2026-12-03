@@ -11,5 +11,9 @@ pdfminer.six==20260107
 python-docx==1.2.0
 reportlab==5.1.0
 
+# Official-source API imports shared crawler URL helpers.
+requests==2.34.2
+beautifulsoup4==4.15.0
+
 # Starlette TestClient for the web tests.
 httpx2==2.16.2
