@@ -287,9 +287,13 @@ def main(argv=None) -> int:
         repository.rebuild()
         print("RAG 색인을 비웠습니다(hs_reg_*). 다시 색인합니다.")
     if args.index or args.rebuild:
-        for regulation in load_regulations(args.snapshot):
+        from hsrule.official_chunking import title_catalog
+
+        regulations = load_regulations(args.snapshot)
+        catalog = title_catalog(regulations)  # 다른 규정을 가리키는 참조의 대상 ID(#57)
+        for regulation in regulations:
             try:
-                result = index_regulation(regulation, repository, embeddings)
+                result = index_regulation(regulation, repository, embeddings, catalog=catalog)
             except IndexConsistencyError as exc:
                 print(f"색인 설정 불일치: {exc}\n이 DB에 다른 모델·설정으로 만든 색인이 있습니다. "
                       "일회용 DB라면 --rebuild로 다시 만드세요.", file=sys.stderr)
