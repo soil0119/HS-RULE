@@ -106,6 +106,56 @@ async function checkOfficialSources() {
     ok(!view.all('#rules-list tbody tr').length, 'library search combines with a chapter filter');
   }
 }
+async function checkConflictEvidence() {
+  for (const [width, language] of [[1440, 'ko'], [390, 'en']]) {
+    const korean = language === 'ko';
+    const view = environment('upload.html', width, { hsu_language: language, hsu_token: 'test-only-session' });
+    view.responses.push(json({ rules: [] })); view.boot(); await flush();
+    view.$('#conflict-file').files = [pdf('검토.pdf')]; await view.$('#conflict-file').emit('change');
+    const result = fixture('conflict_response');
+    result.conflicts[0].evidence.document_excerpt = '<img src=x>원문 기록';
+    view.responses.push(json(result)); await view.$('#start-conflict').click();
+    const panel = view.$('#conflict-results'), item = view.$('[data-od-id="conflict-result-1"]');
+    const scope = view.$('#conflict-scope');
+    ok(scope?.textContent.includes(korean ? '문단 1개 중 1개' : '1 of 1 passages') && scope.textContent.includes(korean ? '검토 완료' : 'Review complete'), 'conflict scope shows completed passage counts');
+    ok(item.textContent.includes('제1조') && item.textContent.includes('20:1647') && item.textContent.includes('P1') && item.textContent.includes('<img src=x>원문 기록') && !item.querySelector('img'), 'finding preserves original evidence and text-only excerpts');
+    ok(panel.textContent.includes('7학기로 고친다') && !panel.textContent.includes(result.recommendations), 'structured recommendation replaces legacy copy containing duplicated evidence');
+    const address = result.conflicts[0].evidence.api_url;
+    const links = panel.querySelectorAll('a');
+    ok(links.filter(link => link.href === address).length === 2 && links.filter(link => link.href === result.conflicts[0].evidence.url).length === 2, 'both findings and recommendations link their exact article and official original');
+    const link = links.find(link => link.href === address);
+    const original = '원천 DB의 조문 원문';
+    view.responses.push(json({ text: original })); await link.click();
+    ok(view.$('#conflict-source-dialog').open && view.$('#conflict-source-text').textContent.includes(original), 'protected official source can be read in the administrator screen');
+    const request = view.fetchCalls.at(-1);
+    ok(request.path === address && request.headers.Authorization === 'Bearer test-only-session', 'administrator source fetch uses only the verified same-origin URL');
+    for (const invalid of ['//example.test/official/regulations/20/revisions/1647', `${address}/..`, `${address}?redirect=1`]) {
+      await assert.rejects(view.context.HSRuleAPI.conflictSource(invalid), err => err.code === 'invalid_response'); checks++;
+    }
+    await view.$('#close-conflict-source').click();
+
+    const partial = { ...result, conflicts: [], recommendation_details: [], recommendations: '', scope: {
+      ...result.scope, passages_total: 5, passages_analyzed: 2, passages_without_candidates: 1, truncated: true, stopped_for_time: true,
+      dropped_findings: 2, dropped_recommendations: 3, complete: false
+    } };
+    view.responses.push(json(partial)); await view.$('#start-conflict').click();
+    const partialScope = view.$('#conflict-scope').textContent;
+    const messages = korean ? ['문단 5개 중 2개', '부분 검토', '미검토 문단 3개', '시간 한도', '비교 후보가 없는 문단 1개', '제외된 지적 2건', '제외된 권고 3건'] :
+      ['2 of 5 passages', 'Partial review', '3 unreviewed passages', 'time limit', '1 passage(s) without candidates', '2 excluded findings', '3 excluded recommendations'];
+    ok(messages.every(message => partialScope.includes(message)), 'partial review shows each relevant boundary and dropped result count');
+    ok(panel.textContent.includes(korean ? '보장하는 결과는 아닙니다' : 'does not confirm'), 'partial empty review provides no assurance');
+    view.responses.push(json({ ...partial, scope: { ...partial.scope, stopped_for_time: false } })); await view.$('#start-conflict').click();
+    ok(view.$('#conflict-scope').textContent.includes(korean ? '분량 한도' : 'size limit'), 'size limit is shown separately from a time limit');
+
+    view.responses.push(json({ code: 'rag_timeout', request_id: 'time-limit-req' }, 504)); await view.$('#start-conflict').click();
+    ok(panel.textContent.includes(korean ? '요청 시간이 초과되었습니다' : 'request timed out') && panel.textContent.includes('time-limit-req'), 'server timeout has localized error and request ID');
+    view.responses.push(json({ code: 'rag_rate_limited' }, 503)); await panel.querySelector('button').click();
+    ok(panel.textContent.includes(korean ? '호출 한도' : 'rate limit'), 'retry uses the same file and rate-limit failures are distinguishable');
+    view.responses.push(json(result)); await view.$('#start-conflict').click();
+    view.responses.push(json({ code: 'session_expired' }, 401)); await view.$('#refresh-uploaded').click();
+    ok(panel.hidden && !panel.textContent && view.$('#conflict-controls').disabled, 'expired session clears protected conflict results');
+  }
+}
 async function checkLanguageSwitch() {
   const view=environment();view.boot();
   const control=view.$('[data-language-toggle]');
@@ -181,13 +231,14 @@ async function checkRagSettings() {
 }
 (async()=>{
   if(process.argv.includes('--official-only')){await checkOfficialSources();console.log(`Official sources: ${checks} assertions passed.`);return;}
+  if(process.argv.includes('--conflict-evidence-only')){await checkConflictEvidence();console.log(`Conflict evidence: ${checks} assertions passed.`);return;}
   if(process.argv.includes('--rag-settings-only')){await checkRagSettings();console.log(`RAG settings: ${checks} assertions passed.`);return;}
   if(process.argv.includes('--navigation-only')){await checkFooterNavigation();console.log('Footer navigation: PASS');return;}
   await checkFooterNavigation();
   if(process.argv.includes('--animation-only')){await checkAnimatedExamples();console.log('Animated examples: PASS');return;}
   await checkLanguageSwitch();await checkAnimatedExamples();
   if(process.argv.includes('--feedback-only')){console.log('Language switch and animated examples: PASS');return;}
-  await checkRagSettings();await checkOfficialSources();
+  await checkRagSettings();await checkOfficialSources();await checkConflictEvidence();
   const e=environment(),api=e.context.HSRuleAPI;
   e.responses.push(json(answer()));const history=Array.from({length:16},(_,i)=>({role:i%2?'assistant':'user',content:'prior '+i}));history.push({role:'system',content:'must be excluded'});await api.query('  질문  ',history,'en');let call=e.fetchCalls.at(-1),body=JSON.parse(call.body);ok(body.question==='질문'&&body.language==='en'&&body.messages.length===12,'query language and max 12 prior messages');ok(body.messages.every(m=>['user','assistant'].includes(m.role))&&!call.headers.Authorization,'history roles and public query');
   await assert.rejects(api.query('a'.repeat(2001)),err=>err.code==='question_too_long');checks++;await assert.rejects(api.query(' '),err=>err.code==='question_required');checks++;

@@ -22,9 +22,11 @@
       rag_not_connected: scope === 'conflict' ? 'errorAnalysisNotConnected' : 'errorRag', analysis_not_connected: 'errorAnalysisNotConnected', conflict_not_connected: 'errorAnalysisNotConnected',
       admin_not_configured: 'errorAdminUnconfigured', admin_unconfigured: 'errorAdminUnconfigured', admin_auth_not_configured: 'errorAdminUnconfigured',
       invalid_credentials: 'errorCredentials', session_expired: 'errorSession', token_expired: 'errorSession', invalid_token: 'errorSession', unauthorized: 'errorSession', authentication_required: 'errorSession', forbidden: 'errorForbidden',
-      duplicate_pdf: 'errorDuplicate', duplicate_document: 'errorDuplicate', document_exists: 'errorDuplicate', file_too_large: 'errorOversize', payload_too_large: 'errorOversize',
+      duplicate_pdf: 'errorDuplicate', duplicate_document: 'errorDuplicate', document_exists: 'errorDuplicate', file_too_large: 'errorOversize', payload_too_large: 'errorOversize', request_too_large: 'errorOversize', text_too_large: 'errorTextOversize',
       invalid_pdf: 'errorInvalidPdf', invalid_file: 'errorInvalidPdf', unsupported_file_type: 'errorInvalidPdf', invalid_file_type: 'errorInvalidPdf', invalid_document_id: 'errorDocumentId',
-      request_timeout: 'errorTimeout', connection_error: 'errorConnection', invalid_response: 'errorResponse', question_required: 'queryRequired', question_too_long: 'questionTooLong'
+      invalid_document: 'errorAnalysisDocument', request_timeout: 'errorTimeout', rag_timeout: 'errorTimeout', rag_rate_limited: 'errorRagRateLimit',
+      rag_invalid_response: 'errorResponse', rag_backend_error: 'errorRagBackend', official_not_configured: 'errorOfficialUnavailable', official_unavailable: 'errorOfficialUnavailable',
+      connection_error: 'errorConnection', invalid_response: 'errorResponse', question_required: 'queryRequired', question_too_long: 'questionTooLong'
     };
     if (keys[code]) return keys[code];
     if (error?.status === 401) return scope === 'login' ? 'errorCredentials' : 'errorSession';
@@ -33,7 +35,8 @@
     if (error?.status === 413) return 'errorOversize';
     if ([415, 422].includes(error?.status) && ['upload', 'conflict'].includes(scope)) return 'errorInvalidPdf';
     if (error?.status === 404 && scope === 'original') return 'errorFileMissing';
-    return { query: 'errorQueryUnavailable', upload: 'errorUpload', delete: 'errorDelete', conflict: 'errorConflict', export: 'errorExport', login: 'errorLogin', original: 'errorOriginal' }[scope] || 'errorConnection';
+    if ([504, 524].includes(error?.status)) return 'errorTimeout';
+    return { query: 'errorQueryUnavailable', upload: 'errorUpload', delete: 'errorDelete', conflict: 'errorConflict', export: 'errorExport', login: 'errorLogin', original: 'errorOriginal', official: 'errorOfficialSource' }[scope] || 'errorConnection';
   }
   function errorText(error, scope) { return `${t(errorKey(error, scope))}${error?.requestId ? ` ${t('requestId', { id: error.requestId })}` : ''}`; }
   function showToast(key, values = {}, error = null, scope = '') { toastState = { key, values, error, scope }; const target = $('#toast'); target.textContent = error ? errorText(error, scope) : t(key, values); target.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => { target.hidden = true; toastState = null; }, 6000); }
@@ -73,12 +76,41 @@
   }
   const officialPosition = source => source.article || t('revisionText');
   const revisionLabel = source => [t('revisionNumber', { id: source.revision_id }), source.effective_date && t('effectiveDate', { date: source.effective_date })].filter(Boolean).join(' · ');
-  function officialLinks(source) {
+  function officialLinks(source, onOpen) {
     const links = node('div', 'source-links');
-    links.append(externalLink(source.api_url, t(source.article ? 'articleText' : 'revisionText')));
-    if (source.revision_api_url && source.revision_api_url !== source.api_url) links.append(externalLink(source.revision_api_url, t('revisionContext')));
+    const addSourceLink = (path, key) => {
+      const link = externalLink(path, t(key));
+      if (onOpen) link.addEventListener('click', event => {
+        if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+        event.preventDefault(); return onOpen(path);
+      });
+      links.append(link);
+    };
+    addSourceLink(source.api_url, source.article ? 'articleText' : 'revisionText');
+    if (source.revision_api_url && source.revision_api_url !== source.api_url) addSourceLink(source.revision_api_url, 'revisionContext');
     links.append(externalLink(source.url, t('officialOriginal')));
     return links;
+  }
+  function conflictScope(scope) {
+    const section = node('section', 'conflict-scope');
+    section.setAttribute('id', 'conflict-scope');
+    const { passages_analyzed: analyzed, passages_total: total, passages_without_candidates: withoutCandidates,
+      dropped_findings: findings, dropped_recommendations: recommendations } = scope ?? {};
+    if (![analyzed, total, withoutCandidates, findings, recommendations].every(count => Number.isSafeInteger(count) && count >= 0) || analyzed > total || withoutCandidates > analyzed) {
+      section.append(node('p', '', t('conflictScopeUnknown'))); return section;
+    }
+    const partial = scope.complete !== true || analyzed < total || withoutCandidates || findings || scope.truncated || scope.stopped_for_time;
+    section.append(node('h3', '', t(partial ? 'conflictScopePartial' : 'conflictScopeComplete')),
+      node('p', '', t('conflictPassages', { analyzed: analyzed.toLocaleString(I.language), total: total.toLocaleString(I.language) })));
+    const notes = node('ul');
+    if (analyzed < total) notes.append(node('li', '', t('conflictUnreviewed', { count: (total - analyzed).toLocaleString(I.language) })));
+    if (scope.stopped_for_time) notes.append(node('li', '', t('conflictStoppedForTime')));
+    else if (scope.truncated) notes.append(node('li', '', t('conflictTruncated')));
+    for (const [count, key] of [[withoutCandidates, 'conflictWithoutCandidates'], [findings, 'conflictDroppedFindings'], [recommendations, 'conflictDroppedRecommendations']]) {
+      if (count) notes.append(node('li', '', t(key, { count: count.toLocaleString(I.language) })));
+    }
+    if (notes.children.length) section.append(notes);
+    return section;
   }
   function normalizeSource(source) {
     const result = {};
@@ -332,7 +364,7 @@
     }); refreshPage = render; render();
   }
   function initManagement() {
-    const fileInput = $('#upload-files'), startUpload = $('#start-upload'), deleteDialog = $('#delete-dialog');
+    const fileInput = $('#upload-files'), startUpload = $('#start-upload'), deleteDialog = $('#delete-dialog'), sourceDialog = $('#conflict-source-dialog');
     let verified = false, documentState = API.authenticated() ? 'idle' : 'locked', documentError = null, documents = [], queue = [], selecting = false, uploading = false, uploadError = null, uploadErrorFilename = '', conflictFile = null, conflictBusy = false, conflictState = 'idle', conflictError = null, conflictData = null, deleting = false, deleteItem = null, deleteError = null;
     const busy = () => uploading || selecting || conflictBusy || deleting;
     // RAG 설정 UI: 인증된 관리자에게만 표시한다. 저장 API가 준비되기 전까지는 화면 값만 조정할 수 있다.
@@ -440,7 +472,19 @@
       $('#upload-title').disabled = queue.length > 1 || !verified || uploading || selecting; $('#upload-title-hint').textContent = t(queue.length > 1 ? 'multipleTitleHint' : 'visibilityHint');
       $('span', startUpload).textContent = t(uploading ? 'storing' : 'storePdfs'); $('#conflict-file-name').textContent = conflictFile ? conflictFile.name : t('noFileSelected'); renderRagSettings(); updateAccount();
     }
-    function handleAuthError(error) { if (![401, 403].includes(error?.status)) return false; API.clearToken(); verified = false; documentError = error; documentState = 'locked'; documents = []; renderAuth(); renderDocuments(); return true; }
+    function clearSession(error = null) {
+      API.clearToken(); verified = false; documentError = error; documentState = 'locked'; documents = []; queue = [];
+      conflictFile = null; conflictState = 'idle'; conflictData = null; conflictError = null; uploadError = null; deleteItem = null;
+      fileInput.value = ''; $('#upload-title').value = ''; $('#upload-visibility').value = 'private'; $('#conflict-file').value = '';
+      $('#delete-filename').textContent = ''; deleteError = null;
+      if (deleteDialog.open) deleteDialog.close();
+      if (sourceDialog.open) sourceDialog.close();
+      renderAll();
+    }
+    function handleAuthError(error) {
+      if (![401, 403].includes(error?.status)) return false;
+      clearSession(error); return true;
+    }
     function renderDocuments() {
       const target = $('#uploaded-list'); target.replaceChildren(); const count = $('#uploaded-count');
       if (documentState === 'locked') { count.textContent = '—'; const block = node('div', 'table-state'); block.append(stateBlock(t('documentsLocked'))); target.append(block); return; }
@@ -452,7 +496,7 @@
     }
     async function loadDocuments() {
       if (!API.authenticated() || documentState === 'pending') return; documentState = 'pending'; documentError = null; renderAuth(); renderDocuments();
-      try { const data = await API.uploaded(); if (!data || !Array.isArray(data.rules)) throw new API.ServiceError('invalid_response', 502); documents = data.rules.filter(item => item && typeof item === 'object').map(item => normalizeDocument(item)).filter(item => item.title || item.filename); verified = true; documentState = 'loaded'; }
+      try { const data = await API.uploaded(); if (!API.authenticated()) return; if (!data || !Array.isArray(data.rules)) throw new API.ServiceError('invalid_response', 502); documents = data.rules.filter(item => item && typeof item === 'object').map(item => normalizeDocument(item)).filter(item => item.title || item.filename); verified = true; documentState = 'loaded'; }
       catch (error) { if (!handleAuthError(error)) { documentError = error; documentState = 'error'; } }
       finally { renderAuth(); renderDocuments(); }
     }
@@ -483,17 +527,80 @@
     $('#confirm-delete').addEventListener('click', async () => { if (deleting || !deleteItem) return; deleting = true; deleteError = null; renderDelete(); try { await API.removeUploaded(deleteItem.id); deleteDialog.close(); showToast('deleted'); await loadDocuments(); } catch (error) { if (handleAuthError(error)) deleteDialog.close(); else deleteError = error; } finally { deleting = false; renderDelete(); } });
     $('#choose-conflict-file').addEventListener('click', () => $('#conflict-file').click());
     $('#conflict-file').addEventListener('change', async event => { const file = event.target.files[0]; if (!file || !verified || conflictBusy) return; try { await API.validatePDF(file); if (!verified) return; conflictFile = file; conflictState = 'idle'; conflictData = null; conflictError = null; } catch (error) { showToast('', {}, error, 'conflict'); event.target.value = ''; } renderAuth(); renderConflict(); });
+    const sourceText = $('#conflict-source-text'), sourceTitle = $('#conflict-source-title');
+    let sourceRequest;
+    sourceDialog.addEventListener('close', () => { sourceRequest = null; sourceTitle.textContent = ''; sourceText.replaceChildren(); });
+    async function readConflictSource(evidence, path) {
+      if (!verified) return;
+      const request = {}; sourceRequest = request;
+      sourceTitle.textContent = `${evidence.title} · ${officialPosition(evidence)}`;
+      sourceText.replaceChildren(stateBlock(t('loadingSource'), '', { pending: true }));
+      if (!sourceDialog.open) sourceDialog.showModal();
+      try {
+        const data = await API.conflictSource(path);
+        if (!verified || sourceRequest !== request) return;
+        if (typeof data?.text !== 'string' || !data.text.trim()) throw new API.ServiceError('invalid_response', 502);
+        const revision = !evidence.article || path === evidence.revision_api_url;
+        const excerpt = revision ? Array.from(data.text).slice(evidence.start, evidence.end).join('') : data.text;
+        if (!excerpt.trim()) throw new API.ServiceError('invalid_response', 502);
+        sourceText.replaceChildren(node('p', 'source-excerpt', excerpt));
+      } catch (error) {
+        if (handleAuthError(error) || sourceRequest !== request) return;
+        sourceText.replaceChildren(errorBlock(error, 'official', () => readConflictSource(evidence, path)));
+      }
+    }
+    function renderConflictEvidence(evidence) {
+      const block = node('div', 'conflict-evidence');
+      if (!evidence || !validOfficialCitation(evidence)) {
+        block.append(node('p', 'reference-note', t('conflictEvidenceUnavailable'))); return block;
+      }
+      block.append(node('p', '', `${evidence.title} · ${officialPosition(evidence)} · ${revisionLabel(evidence)}`));
+      if (evidence.regulation_excerpt) block.append(node('p', 'evidence-label', t('regulationExcerpt')), node('blockquote', 'source-excerpt', evidence.regulation_excerpt));
+      if (evidence.document_excerpt) block.append(node('p', 'evidence-label', t('documentExcerpt', { passage: text(evidence.document_passage) })), node('blockquote', 'source-excerpt', evidence.document_excerpt));
+      block.append(officialLinks(evidence, path => readConflictSource(evidence, path)));
+      return block;
+    }
     function renderConflict() {
       const target = $('#conflict-results'); target.replaceChildren(); target.hidden = conflictState === 'idle'; target.setAttribute('aria-busy', String(conflictBusy)); if (conflictState === 'idle') return;
       if (conflictState === 'pending') { target.append(stateBlock(t('conflictPending'), t('conflictPendingBody'), { pending: true })); return; }
-      if (conflictState === 'error') { target.append(errorBlock(conflictError, 'conflict')); return; }
-      target.append(node('h2', '', t('conflictResult')), node('p', 'reference-note', `${conflictFile?.name || ''} · ${t('conflictReviewNote')}`), node('p', 'conflict-summary', conflictData.summary));
+      if (conflictState === 'error') { target.append(errorBlock(conflictError, 'conflict', verified ? runConflict : null)); return; }
+      target.append(node('h2', '', t('conflictResult')), node('p', 'reference-note', `${conflictFile.name} · ${t('conflictReviewNote')}`),
+        conflictScope(conflictData.scope), node('p', 'conflict-summary', conflictData.summary));
       if (!conflictData.conflicts.length) target.append(node('p', 'reference-note', t('noConflicts')));
-      conflictData.conflicts.filter(item => item && typeof item === 'object').forEach((item, index) => { const block = node('article', 'conflict-item'); block.setAttribute('data-od-id', `conflict-result-${index + 1}`); const heading = node('h3', '', [text(item.regulation), text(item.article)].filter(Boolean).join(' · ') || t('reviewItem')); const severity = text(item.severity).toLowerCase(), level = ['high', 'critical', '높음'].includes(severity) ? 'priorityHigh' : ['medium', '보통'].includes(severity) ? 'priorityMedium' : ['low', '낮음'].includes(severity) ? 'priorityLow' : 'priorityUnknown'; heading.append(node('span', `status-label${level === 'priorityHigh' ? ' error' : ' warning'}`, t('priority', { level: t(level) }))); block.append(heading, node('p', '', text(item.issue))); target.append(block); });
-      const recommendations = Array.isArray(conflictData.recommendations) ? conflictData.recommendations.filter(value => typeof value === 'string') : typeof conflictData.recommendations === 'string' ? [conflictData.recommendations] : []; if (recommendations.length) { target.append(node('h3', '', t('recommendations'))); const list = node('ul'); recommendations.forEach(value => list.append(node('li', '', value))); target.append(list); }
+      conflictData.conflicts.filter(item => item && typeof item === 'object').forEach((item, index) => {
+        const block = node('article', 'conflict-item'); block.setAttribute('data-od-id', `conflict-result-${index + 1}`);
+        const heading = node('h3', '', [text(item.regulation), text(item.article)].filter(Boolean).join(' · ') || t('reviewItem'));
+        const severity = text(item.severity).toLowerCase();
+        const level = { high: 'priorityHigh', critical: 'priorityHigh', 높음: 'priorityHigh', medium: 'priorityMedium', 보통: 'priorityMedium', low: 'priorityLow', 낮음: 'priorityLow' };
+        const priority = level[severity] || 'priorityUnknown';
+        heading.append(node('span', `status-label${priority === 'priorityHigh' ? ' error' : ' warning'}`, t('priority', { level: t(priority) })));
+        block.append(heading, node('p', '', text(item.issue)), renderConflictEvidence(item.evidence)); target.append(block);
+      });
+      const legacy = typeof conflictData.recommendations === 'string' ? conflictData.recommendations.split('\n') : conflictData.recommendations;
+      const recommendations = (conflictData.recommendation_details ?? (Array.isArray(legacy) ? legacy.map(value => ({ text: value })) : [])).filter(item => typeof item?.text === 'string' && item.text.trim());
+      if (recommendations.length) {
+        const list = node('ul', 'conflict-recommendations');
+        for (const item of recommendations) {
+          const row = node('li', 'conflict-item'); row.append(node('p', '', item.text), renderConflictEvidence(item.evidence)); list.append(row);
+        }
+        target.append(node('h3', '', t('recommendations')), list);
+      }
     }
-    $('#start-conflict').addEventListener('click', async () => { if (!verified || conflictBusy || !conflictFile) return; conflictBusy = true; conflictState = 'pending'; conflictError = null; renderAuth(); renderConflict(); try { const data = await API.conflict(conflictFile, I.language); if (!data || typeof data.summary !== 'string' || !Array.isArray(data.conflicts)) throw new API.ServiceError('invalid_response', 502); conflictData = data; conflictState = 'loaded'; } catch (error) { handleAuthError(error); conflictError = error; conflictState = 'error'; } finally { conflictBusy = false; renderAuth(); renderConflict(); } });
-    $$('[data-account]').forEach(link => link.addEventListener('click', event => { if (!API.authenticated()) return; event.preventDefault(); if (busy()) { showToast('finishTask'); return; } API.clearToken(); verified = false; documentState = 'locked'; documentError = null; documents = []; queue = []; conflictFile = null; conflictState = 'idle'; conflictData = null; uploadError = null; $('#upload-title').value = ''; $('#upload-visibility').value = 'private'; $('#conflict-file').value = ''; renderAll(); showToast('loggedOut'); }));
+    async function runConflict() {
+      if (!verified || conflictBusy || !conflictFile) return;
+      conflictBusy = true; conflictState = 'pending'; conflictError = null; renderAuth(); renderConflict();
+      try {
+        const data = await API.conflict(conflictFile, I.language);
+        if (!verified) return;
+        if (!data || typeof data.summary !== 'string' || !Array.isArray(data.conflicts) ||
+            (data.recommendation_details != null && !Array.isArray(data.recommendation_details))) throw new API.ServiceError('invalid_response', 502);
+        conflictData = data; conflictState = 'loaded';
+      } catch (error) {
+        if (!handleAuthError(error) && verified) { conflictError = error; conflictState = 'error'; }
+      } finally { conflictBusy = false; renderAuth(); renderConflict(); }
+    }
+    $('#start-conflict').addEventListener('click', runConflict);
+    $$('[data-account]').forEach(link => link.addEventListener('click', event => { if (!API.authenticated()) return; event.preventDefault(); if (busy()) { showToast('finishTask'); return; } clearSession(); showToast('loggedOut'); }));
     $('#document-search').addEventListener('input', renderDocuments); $('#visibility-filter').addEventListener('change', renderDocuments); $('#refresh-uploaded').addEventListener('click', loadDocuments); window.addEventListener('hsrule:auth-failure', event => handleAuthError(event.detail));
     function renderAll() { document.title = `${t('documentsTitle')} · HS-RULE`; renderAuth(); renderDocuments(); renderQueue(); renderConflict(); renderDelete(); }
     refreshPage = renderAll; renderAll(); if (API.authenticated()) loadDocuments();

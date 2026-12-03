@@ -55,12 +55,14 @@ SUIT Variable은 [공식 저장소](https://github.com/sun-typeface/SUIT)의 공
 | PDF 등록 | `POST /upload-regulation`, multipart `file`, `title`(선택), `visibility`(`private` 기본값 또는 `public`). 여러 파일을 순차 처리합니다. 여러 파일일 때 별도 제목은 생략합니다. |
 | 삭제 | `DELETE /uploaded-rules/{id}`. 32자 문서 ID만 사용합니다. 파일명을 확인하는 대화상자에서 승인한 뒤 요청합니다. JSON 성공 또는 HTTP 204를 처리합니다. 파일명 기반 삭제 요청은 없습니다. |
 | 원본 | PDF는 `GET /documents/{id}/file`을 사용합니다. 공개 원본에는 Bearer를 보내지 않습니다. 비공개 문서는 Bearer로 가져온 뒤 Blob URL로 엽니다. 공식 조문과 개정은 해당 `/official/regulations/…` 조회 경로 및 학교 규정관리시스템에서 엽니다. |
-| 충돌 검토 | `POST /conflict/`, multipart `file`, `language`. 관리자 요청이며 외부 분석에 위임합니다. 저장 기능과 독립된 대기·실패·미연결·결과 상태를 표시합니다. |
+| 충돌 검토 | `POST /conflict/`, multipart `file`, `language`. 관리자 PDF 검토이며 `scope`로 처리한 문단, 시간·분량 한계, 비교 후보 없음, 제외된 지적·권고를 표시합니다. 개별 지적·권고는 서버가 검증한 규정 발췌와 조문·개정 링크를 제공합니다. |
 | 내보내기 | `POST /export/pdf`, `/export/docx` JSON `{title,content,sources,question}`. 실제 답변과 유효한 공식 조문·개정 또는 PDF 페이지 근거가 있을 때 활성화합니다. API 경로를 포함한 출처 객체를 보존하고 바이너리 서명을 확인한 뒤 다운로드합니다. |
 
 문서 metadata: `{id,name,title,filename,page_count,visibility,warnings,status,index_status,url}`. `status:'stored'`는 **원본 저장됨**, `index_status:'not_connected'`는 **답변 검색 연결 전**으로 표시합니다. 누락되거나 알 수 없는 상태를 준비 완료로 추정하지 않습니다.
 
 공식 출처는 조문 라벨·개정·시행일을 표시하고 `api_url`로 원문을 엽니다. `revision_api_url`이 있으면 인용한 문자 범위가 개정 본문의 기준이므로 문맥 링크를 함께 표시합니다. PDF는 저장 문서 ID와 실제 페이지 범위를 사용합니다. 이력에 남은 기존 PDF 출처는 서버가 요구하는 상대 주소와 페이지 조각으로 변환합니다. 출처 유형과 필드의 전체 정의는 [API 계약](../../docs/api-contract.md#질의-분석-및-내보내기)에 있습니다.
+
+관리자 충돌 결과의 내부 원문 조회에는 동일 출처 관리자 인증을 사용합니다. 시간 한도에 도달한 부분 결과는 검토 범위와 지적을 함께 표시하며, 오류 응답에는 기존 파일의 재시도 기능을 제공합니다. 브라우저의 분석 요청 제한은 120초입니다.
 
 ## PDF 등록·원본 열람
 
@@ -106,4 +108,4 @@ HTML 구조·로컬 의존성·중복 ID·JavaScript 문법·번역 키를 검�
 
 로컬 폰트 바이너리의 가변 축(100–900), 한글·영문 글리프, 라이선스와 해시를 확인했습니다. 실제 FastAPI 서버의 CORS 없는 동일 출처 제공, 정적 파일 경로·권한 정책·최종 PDF 검증·다운로드 응답은 연동 환경에서 확인할 항목입니다.
 
-저장소 루트에서 `node design/hs-rule-ui/qa/verify.cjs`로 실행합니다(Node 20+ 및 Python 3). 공식 인용·목록·내보내기만 점검하려면 `--official-only`를 붙입니다. 이 QA는 API 계약 fixture와 DOM 대역을 사용합니다. 공개 도메인의 배포 확인 결과는 [배포 기록](../../docs/deployment.md)에 있습니다.
+저장소 루트에서 `node design/hs-rule-ui/qa/verify.cjs`로 실행합니다(Node 20+ 및 Python 3). 공식 인용·목록·내보내기만 점검하려면 `--official-only`를, 충돌 범위·근거만 점검하려면 `--conflict-evidence-only`를 붙입니다. 이 QA는 API 계약 fixture와 DOM 대역을 사용합니다. 공개 도메인의 배포 확인 결과는 [배포 기록](../../docs/deployment.md)에 있습니다.
