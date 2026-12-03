@@ -19,6 +19,11 @@ MAX_HISTORY_CHARS = 4000   # 이력 한 건의 길이 상한 (웹 API 계약과 
 MAX_QUESTION_CHARS = 2000  # 질문 길이 상한 (웹 API 계약과 같다)
 MAX_CONTEXT_TOKENS = 2048  # 이력+근거가 함께 쓰는 문맥 토큰 상한 (추정)
 HISTORY_SHARE = 0.5        # 문맥 상한 중 이력이 쓸 수 있는 최대 비율. 나머지는 항상 근거 몫으로 남는다 (#50)
+# 요청 하나의 공유 예산(#50): 시스템 지시 + 질문 + 이력 + 근거 + 출력 여유 <= MAX_REQUEST_TOKENS.
+# Groq 무료 한도(gpt-oss-120b 분당 8K 토큰) 안에서 요청 하나가 한도를 혼자 넘지 않도록 잡은 추정값이다.
+# 토큰 수는 임베딩 토크나이저로 센 추정이며 답변 모델의 토크나이저와 다르다(여유를 둔 이유).
+MAX_REQUEST_TOKENS = 7000
+OUTPUT_RESERVE_TOKENS = 2048  # 모델 출력(추론 포함) 몫. Groq에는 max_tokens로 강제한다(rag_config.create_llm)
 MAX_TOTAL_SECONDS = 120    # 한 질의가 외부 모델 호출에 쓸 수 있는 전체 시간
 MIN_CALL_SECONDS = 1.0     # 남은 시간이 이보다 적으면 모델 호출(재시도 포함)을 새로 시작하지 않는다 (#51)
 MODEL_ATTEMPTS = 3         # 일시 오류(429·5xx·연결 실패)에 대한 재시도를 포함한 모델 호출 시도 수 (#51)
@@ -58,9 +63,14 @@ class RegulationRetriever(BaseRetriever):
     revision_ids: list[str] | None = None
     k: int | None = None
 
+    timeout_ms: int | None = None
+
     def _get_relevant_documents(self, query: str, *, run_manager=None) -> list[Document]:
+        options = {}
+        if self.timeout_ms is not None and accepts(self.searcher.search, "timeout_ms"):
+            options["timeout_ms"] = self.timeout_ms  # 요청 마감에 맞춘 DB 질의 시간 상한(#51)
         hits = self.searcher.search(query, include_private=self.include_private, k=self.k,
-                                    regulation_ids=self.regulation_ids, revision_ids=self.revision_ids)
+                                    regulation_ids=self.regulation_ids, revision_ids=self.revision_ids, **options)
         return [Document(page_content=hit["content"], metadata={
             "chunk_id": hit["id"], "regulation_id": hit["regulation_id"], "revision_id": hit["revision_id"],
             "title": hit["title"], "article_id": hit["article_id"], "official_url": hit["official_url"],
@@ -69,6 +79,17 @@ class RegulationRetriever(BaseRetriever):
             "found_by": hit.get("found_by", []), "fused_score": hit.get("fused_score", 0.0),
             "cosine": hit.get("cosine"),
         }) for hit in hits]
+
+
+def accepts(function, name: str) -> bool:
+    """검색기 대역·이전 구현이 새 인자를 모르면 넘기지 않는다."""
+    import inspect
+
+    try:
+        parameters = inspect.signature(function).parameters
+    except (TypeError, ValueError):
+        return False
+    return name in parameters or any(p.kind is inspect.Parameter.VAR_KEYWORD for p in parameters.values())
 
 
 def label_documents(docs: list[Document]) -> list[Document]:
@@ -339,8 +360,12 @@ class RegulationChain:
 
     def __init__(self, llm, searcher, *, k: int = 6, history_limit: int = 12,
                  max_context_tokens: int = MAX_CONTEXT_TOKENS, max_total_seconds: float = MAX_TOTAL_SECONDS,
-                 token_counter=None, clock=time.monotonic, sleep=time.sleep, prompt_version: str | None = None):
+                 token_counter=None, clock=time.monotonic, sleep=time.sleep, prompt_version: str | None = None,
+                 max_request_tokens: int = MAX_REQUEST_TOKENS, output_reserve: int = OUTPUT_RESERVE_TOKENS):
         self.llm, self.searcher, self.k, self.history_limit = llm, searcher, k, history_limit
+        self.max_request_tokens, self.output_reserve = max_request_tokens, output_reserve
+        # 답변 단계가 시스템 지시 뒤에 붙이는 고정 문구(형식 지시 등). CitedAnswerer가 채운다.
+        self.extra_system = ""
         self.prompts = prompts.get(prompt_version)
         self.max_context_tokens, self.max_total_seconds = max_context_tokens, max_total_seconds
         self.count_tokens = token_counter or make_token_counter(searcher)
@@ -366,8 +391,12 @@ class RegulationChain:
         return preserve_terms(inputs["question"], rewritten or inputs["question"])
 
     def _retrieve(self, inputs: dict) -> list[Document]:
+        # 재작성이 마감을 거의 다 썼으면 검색을 시작하지 않는다(#51). DB 질의 상한도 남은 시간에 맞춘다.
+        left = self.remaining_seconds(inputs)
+        if left < MIN_CALL_SECONDS:
+            raise DeadlineReached("질의에 허용된 시간을 넘겼습니다.")
         retriever = RegulationRetriever(searcher=self.searcher, include_private=inputs["include_private"],
-                                        k=self.k)
+                                        k=self.k, timeout_ms=max(1, int(left * 1000)))
         docs = label_documents(retriever.invoke(inputs["search_query"]))
         kept, dropped = fit_context(docs, inputs["language"], inputs["evidence_budget"], self.count_tokens)
         inputs["dropped_for_context"] = dropped
@@ -392,14 +421,28 @@ class RegulationChain:
             raise ValueError("language는 ko 또는 en이어야 합니다.")
         if not question.strip():
             raise ValueError("질문이 비어 있습니다.")
-        # 요청 예산(#50): 시스템 지시는 고정, 질문은 MAX_QUESTION_CHARS자 이하, 이력+근거는 max_context_tokens 이하.
-        # 이력은 그중 HISTORY_SHARE까지만 쓰므로 긴 대화가 근거를 모두 밀어내지 못한다.
+        question = question.strip()[:MAX_QUESTION_CHARS]
+        budget = self.request_budget(question, language)
+        # 이력은 문맥 몫의 HISTORY_SHARE까지만 쓰므로 긴 대화가 근거를 모두 밀어내지 못한다.
         history, history_cost = fit_history(to_messages(messages, self.history_limit),
-                                            int(self.max_context_tokens * HISTORY_SHARE), self.count_tokens)
-        return {"question": question.strip()[:MAX_QUESTION_CHARS], "history": history,
+                                            int(budget["context"] * HISTORY_SHARE), self.count_tokens)
+        budget.update(history=history_cost, evidence=max(0, budget["context"] - history_cost))
+        return {"question": question, "history": history,
                 "include_private": include_private, "language": language, "started_at": self.clock(),
-                "dropped_for_context": 0, "evidence_budget": max(0, self.max_context_tokens - history_cost),
+                "dropped_for_context": 0, "evidence_budget": budget["evidence"], "budget": budget,
                 "usage": new_usage()}
+
+    def request_budget(self, question: str, language: str) -> dict:
+        """요청 하나의 공유 예산(#50). 시스템 지시·질문·출력 여유를 먼저 빼고 남은 만큼만 이력+근거에 준다.
+
+        문맥(이력+근거)은 max_context_tokens를 넘지 않는다. 질문이 길어 남는 몫이 줄면 근거가 줄고,
+        0 이하이면 근거 없이 거절된다(무제한 요청을 만들지 않는다).
+        """
+        system = self.count_tokens(self.prompts["answer"][language] + self.extra_system)
+        asked = self.count_tokens(question)
+        available = self.max_request_tokens - self.output_reserve - system - asked
+        return {"request": self.max_request_tokens, "output_reserve": self.output_reserve, "system": system,
+                "question": asked, "context": max(0, min(self.max_context_tokens, available))}
 
     def prepare(self, question: str, messages: list[dict] | None = None, *, include_private: bool = False,
                 language: str = "ko") -> dict:

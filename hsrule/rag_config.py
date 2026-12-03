@@ -82,8 +82,11 @@ def create_llm(settings: RagSettings):
         return ChatGoogleGenerativeAI(**options)
     from langchain_groq import ChatGroq
 
-    return ChatGroq(model=settings.model, api_key=settings.api_key,
-                    temperature=settings.temperature, max_retries=0, timeout=60)
+    from hsrule.chains import OUTPUT_RESERVE_TOKENS
+
+    # 출력(추론 포함)을 요청 예산의 출력 몫으로 묶는다(#50). Gemini는 사고 토큰 계산 방식이 모델마다 달라 강제하지 않는다.
+    return ChatGroq(model=settings.model, api_key=settings.api_key, temperature=settings.temperature,
+                    max_retries=0, timeout=60, max_tokens=OUTPUT_RESERVE_TOKENS)
 
 
 def message_text(content) -> str:

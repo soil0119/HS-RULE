@@ -154,7 +154,7 @@ class ConflictAnalyzer:
         candidates, per_passage, without = {}, {}, 0
         for number, passage in batch:
             self._check_deadline(started)  # 배치 안의 검색마다 마감을 검사한다.
-            hits = self._search(passage, include_private)
+            hits = self._search(passage, include_private, self._remaining(started))
             per_passage[number] = [hit["id"] for hit in hits]
             if not hits:
                 without += 1
@@ -180,8 +180,14 @@ class ConflictAnalyzer:
                     "pairs": {(f"P{n}", cand_labels[i]) for n, ids in per_passage.items() for i in ids}}
         return parsed, evidence
 
-    def _search(self, passage, include_private):
-        return self.searcher.search(passage[:500], include_private=include_private, k=self.per_passage)
+    def _search(self, passage, include_private, remaining=None):
+        """검색 DB 질의도 문서 분석 마감 안에서 끝나게 남은 시간을 넘긴다(#51)."""
+        from hsrule.chains import accepts
+
+        options = {}
+        if remaining is not None and accepts(self.searcher.search, "timeout_ms"):
+            options["timeout_ms"] = max(1, int(remaining * 1000))
+        return self.searcher.search(passage[:500], include_private=include_private, k=self.per_passage, **options)
 
     def _ask(self, messages, started) -> BatchResult:
         """모델 호출과 형식 재시도가 같은 마감을 공유한다. 마감으로 끝나면 _DeadlineExceeded로 부분 결과를 남긴다."""

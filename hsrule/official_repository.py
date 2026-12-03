@@ -248,9 +248,11 @@ class OfficialRepository:
             raise ValueError(f"한 규정의 여러 개정을 함께 검색할 수 없습니다: {', '.join(mixed)}")
 
     @contextmanager
-    def _search_cursor(self):
+    def _search_cursor(self, timeout_ms: int | None = None):
+        """검색 질의 상한. 요청 마감까지 남은 시간(timeout_ms)이 더 짧으면 그 값을 쓴다(#51)."""
+        limit = self.SEARCH_TIMEOUT_MS if timeout_ms is None else max(1, min(int(timeout_ms), self.SEARCH_TIMEOUT_MS))
         with self.cursor() as cursor:
-            cursor.execute("SET LOCAL statement_timeout = %s", (self.SEARCH_TIMEOUT_MS,))
+            cursor.execute("SET LOCAL statement_timeout = %s", (limit,))
             yield cursor
 
     @staticmethod
@@ -259,12 +261,12 @@ class OfficialRepository:
         return sorted(rows, key=lambda row: (-float(row["score"]), row["id"]))
 
     def vector_candidates(self, embedding, *, limit=20, include_private=False, regulation_ids=None,
-                          revision_ids=None, include_deleted=False) -> list[dict]:
+                          revision_ids=None, include_deleted=False, timeout_ms=None) -> list[dict]:
         """코사인 유사도 상위 후보. score는 1 - 코사인 거리이며 score_kind는 cosine이다."""
         self._guard_revisions(revision_ids)
         where, params = self._scope(include_private, regulation_ids, revision_ids, include_deleted)
         literal = vector_literal(embedding)
-        with self._search_cursor() as cursor:
+        with self._search_cursor(timeout_ms) as cursor:
             cursor.execute("SET LOCAL hnsw.ef_search = %s", (self.EF_SEARCH,))
             cursor.execute(f"""
                 SELECT {self._CANDIDATE}, 1 - (c.embedding <=> %s::vector) AS score
@@ -275,14 +277,14 @@ class OfficialRepository:
         return self._ordered(rows)
 
     def keyword_candidates(self, terms: list[str], *, limit=20, include_private=False, regulation_ids=None,
-                           revision_ids=None, include_deleted=False) -> list[dict]:
+                           revision_ids=None, include_deleted=False, timeout_ms=None) -> list[dict]:
         """용어 포함 수 기반 후보. score는 유사도가 아니라 어휘 일치 점수이며 score_kind는 lexical이다."""
         terms = [normalize_search_text(t) for t in dict.fromkeys(terms) if t][:12]
         if not terms:
             return []
         self._guard_revisions(revision_ids)
         where, params = self._scope(include_private, regulation_ids, revision_ids, include_deleted)
-        with self._search_cursor() as cursor:
+        with self._search_cursor(timeout_ms) as cursor:
             cursor.execute(f"""
                 SELECT {self._CANDIDATE}, lexical.matched::float + lexical.hits::float / 1000 AS score
                 FROM hs_reg_chunks c JOIN hs_reg_revisions r USING (revision_id)
@@ -299,13 +301,14 @@ class OfficialRepository:
             return [dict(row, score_kind="lexical") for row in cursor.fetchall()]
 
     def article_candidates(self, article_ids: list[str], *, limit=20, include_private=False,
-                           regulation_ids=None, revision_ids=None, include_deleted=False) -> list[dict]:
+                           regulation_ids=None, revision_ids=None, include_deleted=False,
+                           timeout_ms=None) -> list[dict]:
         """조항 ID 완전 일치 후보. 유사도가 아니므로 score는 없고 score_kind는 exact다."""
         if not article_ids:
             return []
         self._guard_revisions(revision_ids)
         where, params = self._scope(include_private, regulation_ids, revision_ids, include_deleted)
-        with self._search_cursor() as cursor:
+        with self._search_cursor(timeout_ms) as cursor:
             cursor.execute(f"""
                 SELECT {self._CANDIDATE}
                 FROM hs_reg_chunks c JOIN hs_reg_revisions r USING (revision_id)
@@ -315,12 +318,12 @@ class OfficialRepository:
             return [dict(row, score=None, score_kind="exact") for row in cursor.fetchall()]
 
     def addendum_candidates(self, regulation_id: str, revision_id: str, date: str, *, limit=4,
-                            include_private=False) -> list[dict]:
+                            include_private=False, timeout_ms=None) -> list[dict]:
         """같은 개정에서 공포일이 date(예: 2016.2.3)인 부칙의 청크(#77). 라벨의 점·공백·'공포' 표기 차이는 무시한다."""
         import re
 
         where, params = self._scope(include_private, [regulation_id], [revision_id], False)
-        with self._search_cursor() as cursor:
+        with self._search_cursor(timeout_ms) as cursor:
             cursor.execute(f"""
                 SELECT {self._CANDIDATE}, c.ordinal
                 FROM hs_reg_chunks c JOIN hs_reg_revisions r USING (revision_id)
