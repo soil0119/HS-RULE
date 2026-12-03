@@ -7,6 +7,13 @@ WORKDIR /build
 COPY requirements-web.txt ./
 RUN python -m pip install --no-cache-dir --prefix=/install -r requirements-web.txt
 
+FROM ${PYTHON_IMAGE} AS rag-dependencies
+RUN python -m venv /opt/rag
+ENV PATH=/opt/rag/bin:$PATH
+RUN pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu 'torch==2.15.0+cpu'
+COPY requirements.txt requirements-web.txt ./
+RUN pip install --no-cache-dir -r requirements.txt -r requirements-web.txt && pip check
+
 FROM ${PYTHON_IMAGE} AS ui-build
 WORKDIR /build
 COPY scripts/build_ui_site.py ./scripts/build_ui_site.py
@@ -21,11 +28,28 @@ COPY server.py index.html login.html upload.html HSU_logo.png ./
 COPY routers ./routers
 COPY hsrule_web ./hsrule_web
 COPY hsrule/__init__.py hsrule/migrations.py ./hsrule/
+COPY hsrule_crawler/*.py ./hsrule_crawler/
 COPY deploy/bootstrap.py ./deploy/bootstrap.py
 RUN install -d -m 0700 -o 65532 -g 65532 /data/uploads
 USER 65532:65532
 EXPOSE 8000
 CMD ["uvicorn", "server:create_app", "--factory", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers", "--forwarded-allow-ips=172.30.82.10", "--no-access-log"]
+
+FROM api AS api-rag
+ARG EMBEDDING_MODEL_REVISION=e8f8c211226b894fcb81acc59f3b34ba3efd5f42
+ENV PATH=/opt/rag/bin:$PATH HF_HOME=/opt/huggingface HF_HUB_DISABLE_TELEMETRY=1 HF_HUB_DISABLE_XET=1 \
+    EMBEDDING_MODEL_REVISION=$EMBEDDING_MODEL_REVISION OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 \
+    OPENBLAS_NUM_THREADS=1 TOKENIZERS_PARALLELISM=false
+USER root
+COPY --from=rag-dependencies /opt/rag /opt/rag
+COPY hsrule/embeddings.py ./hsrule/
+RUN install -d -m 0755 -o 65532 -g 65532 "$HF_HOME"
+USER 65532:65532
+RUN python -c 'from hsrule.embeddings import LocalEmbeddings; LocalEmbeddings().embed_query("규정 임베딩 준비")'
+ENV HF_HUB_OFFLINE=1
+COPY hsrule ./hsrule
+COPY hsrule_crawler/migrations ./hsrule_crawler/migrations
+COPY deploy/rag_setup.py ./deploy/rag_setup.py
 
 FROM ${NGINX_IMAGE} AS web
 COPY deploy/nginx.conf /etc/nginx/nginx.conf

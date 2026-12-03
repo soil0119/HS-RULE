@@ -11,6 +11,8 @@ import sys
 import time
 import unittest
 from contextlib import closing
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import patch
 from uuid import uuid4
 
@@ -24,20 +26,38 @@ SECRET = "gsk-secret-test-key-5c1e"
 RAG_ENV = {"LLM_PROVIDER": "groq", "GROQ_API_KEY": SECRET, "GROQ_MODEL": "openai/gpt-oss-120b",
            "DATABASE_URL": "postgresql://u:p@127.0.0.1:1/none", "PUBLIC_ORIGIN": "http://testserver"}
 RAG_KEYS = ("LLM_PROVIDER", "GROQ_API_KEY", "GROQ_MODEL", "GEMINI_API_KEY", "GEMINI_MODEL", "DATABASE_URL",
-            "RAG_RETRIEVAL_K", "RAG_PROMPT_VERSION", "PUBLIC_ORIGIN")
+            "RAG_RETRIEVAL_K", "RAG_PROMPT_VERSION", "PUBLIC_ORIGIN", "HSRULE_RAG_ENV_FILE",
+            "HSRULE_PREWARM_EMBEDDINGS")
 
 
 def env_app(env):
     """기본 실행처럼 settings 없이 create_app()을 부른다. 개발자의 .env·셸 설정이 섞이지 않게 한다."""
+    from dotenv import dotenv_values
     from server import create_app
 
     clean = {key: value for key, value in os.environ.items() if key not in RAG_KEYS}
     with patch.dict(os.environ, {**clean, **env}, clear=True), \
-            patch("hsrule_web.settings.dotenv_values", return_value={}):
+            patch("hsrule_web.settings.dotenv_values",
+                  side_effect=lambda *args, **kwargs: dotenv_values(**kwargs) if "stream" in kwargs else {}):
         return create_app()
 
 
 class EnvWiringTests(unittest.TestCase):
+    def test_mounted_provider_settings_connect_the_adapter(self):
+        with TemporaryDirectory() as directory:
+            private_env = Path(directory) / "provider.env"
+            private_env.write_text(f"LLM_PROVIDER=groq\nGROQ_API_KEY={SECRET}\nGROQ_MODEL=openai/gpt-oss-120b\n",
+                                   encoding="utf-8")
+            app = env_app({"DATABASE_URL": RAG_ENV["DATABASE_URL"], "HSRULE_RAG_ENV_FILE": str(private_env)})
+        self.assertIsNotNone(app.state.rag_backend)
+
+    def test_prewarms_embedding_only_when_enabled(self):
+        with patch("hsrule.embeddings.LocalEmbeddings.embed_query") as embed:
+            self.assertIsNotNone(env_app(RAG_ENV).state.rag_backend)
+            embed.assert_not_called()
+            self.assertIsNotNone(env_app(dict(RAG_ENV, HSRULE_PREWARM_EMBEDDINGS="1")).state.rag_backend)
+        embed.assert_called_once()
+
     def test_default_entry_injects_the_real_adapter_with_db_time_limits(self):
         from hsrule.adapter import RegulationAdapter
 

@@ -7,6 +7,7 @@ import time
 
 from hsrule.official_chunking import ChunkingError, chunk_regulation, title_catalog, verify_chunks
 from hsrule.official_repository import EMBEDDING_DIM
+from hsrule.pdf_index import is_pdf_regulation
 
 # 색인 전 임베딩 모델을 확인할 한국어 표본. 가까운 문장 쌍과 관련 없는 문장을 비교한다.
 KOREAN_PROBES = ("조기졸업은 7학기에 할 수 있다.", "조기졸업은 일곱 학기 만에 가능하다.",
@@ -226,8 +227,9 @@ def sync_snapshot(regulations: list[dict], repository, embeddings, *, keep_previ
             report[result["status"]].append(result["revision_id"])
             if result["status"] != "abolished":
                 report["pruned"] += repository.prune_revisions(regulation["regulation_id"], keep_previous)
-        missing = [rid for rid in repository.regulation_ids() if rid not in seen] if regulations else []
-        allowance = max(MIN_REMOVAL_ALLOWANCE, int(len(repository.regulation_ids()) * max_removal_ratio))
+        official_ids = [rid for rid in repository.regulation_ids() if not is_pdf_regulation(rid)]
+        missing = [rid for rid in official_ids if rid not in seen] if regulations else []
+        allowance = max(MIN_REMOVAL_ALLOWANCE, int(len(official_ids) * max_removal_ratio))
         skip = ("partial_snapshot" if not complete else "index_failures" if report["failed"]
                 else "too_many_removals" if len(missing) > allowance else None)
         stage = "remove_missing"

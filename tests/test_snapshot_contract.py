@@ -8,6 +8,7 @@ from unittest import mock
 from hsrule import official_indexer
 from hsrule.official_indexer import SnapshotError, read_snapshot, sync_snapshot
 from hsrule.official_repository import OfficialRepository
+from hsrule.pdf_index import index_document
 from tests.fakes import FakeEmbeddings
 from tests.test_index_review_fixes import TEXT, reg
 
@@ -56,9 +57,12 @@ class RemovalGuardTests(unittest.TestCase):
         self.assertEqual(len(self.repo.regulation_ids()), 10)
 
     def test_complete_snapshot_removes_a_few_missing(self):
+        pdf = index_document({"document_id": "a" * 32, "title": "보조 문서", "content_hash": "b" * 64,
+                              "pages": [{"page_number": 1, "text": TEXT}]}, self.repo, self.emb)
         report = sync_snapshot([reg(str(n), f"{n}:1") for n in range(10, 18)], self.repo, self.emb, complete=True)
         self.assertEqual(sorted(report["removed"]), ["18", "19"])
         self.assertNotIn("removal_skipped", report)
+        self.assertIsNotNone(self.repo.get_revision(pdf["revision_id"]))
 
     def test_mass_removal_is_held_even_when_complete(self):
         report = sync_snapshot([reg("10", "10:1")], self.repo, self.emb, complete=True)
