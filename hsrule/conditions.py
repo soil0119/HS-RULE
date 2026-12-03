@@ -149,11 +149,40 @@ def numbers_in(text: str, *, answer: bool = False) -> set[str]:
     return {_normalize(n) for n in _NUMBER.findall(text)}
 
 
-def check_grounding(answer: str, evidence_texts, user_texts) -> dict:
-    """답변 수치를 인용 근거와 대조한다. 사용자가 밝힌 입학년도·적용 연도만 별도로 허용한다.
+_ARTICLE_KO = re.compile(r"제\s*(\d+)\s*조(?:\s*의\s*(\d+))?")
+_ARTICLE_EN = re.compile(r"\bArticle\s+(\d+)(?:\s*-\s*(\d+))?\b", re.I)
 
-    반환: {"checked": 검사한 수치 수, "unsupported": [근거에 없는 수치], "verified": bool}
+
+def articles_in(text: str) -> set[str]:
+    """글 속 조 번호를 '제N조'·'제N조의M'으로 모은다(영어 'Article 40'·'Article 3-2' 포함)."""
+    found = set()
+    for pattern in (_ARTICLE_KO, _ARTICLE_EN):
+        for match in pattern.finditer(text or ""):
+            found.add(f"제{int(match.group(1))}조" + (f"의{int(match.group(2))}" if match.group(2) else ""))
+    return found
+
+
+def check_articles(answer: str, cited_labels, evidence_texts, user_texts) -> list[str]:
+    """답변이 말한 조 번호가 인용한 조항·인용 근거 본문·사용자 질문 어디에도 없으면 근거 없는 조항이다(#78).
+
+    인용 라벨 '부칙(2016.2.3공포)제2조'는 '제2조'로도 인정한다. 근거 본문이 다른 조를 가리키면(예: '학칙
+    제41조의 요건') 그 조 번호를 말하는 것은 근거가 있다.
     """
+    allowed = set()
+    for label in cited_labels or ():
+        allowed |= articles_in(label)
+    for text in list(evidence_texts) + list(user_texts):
+        allowed |= articles_in(text or "")
+    return sorted(articles_in(answer) - allowed)
+
+
+def check_grounding(answer: str, evidence_texts, user_texts, cited_labels=None) -> dict:
+    """답변 수치·조 번호를 인용 근거와 대조한다. 사용자가 밝힌 입학년도·적용 연도만 별도로 허용한다.
+
+    반환: {"checked": 검사한 수치 수, "unsupported": [근거에 없는 수치·조 번호], "unsupported_articles": [...],
+    "verified": bool}. cited_labels가 없으면(이전 호출 방식) 조 번호는 검사하지 않는다.
+    """
+    evidence_texts, user_texts = list(evidence_texts), list(user_texts)
     claimed = numbers_in(answer, answer=True)
     allowed = set()
     for text in evidence_texts:
@@ -166,11 +195,13 @@ def check_grounding(answer: str, evidence_texts, user_texts) -> dict:
             if match.group(1):
                 allowed.add(match.group(1))
     unsupported = sorted(claimed - allowed, key=float)
-    return {"checked": len(claimed), "unsupported": unsupported, "verified": not unsupported}
+    wrong_articles = [] if cited_labels is None else check_articles(answer, cited_labels, evidence_texts, user_texts)
+    return {"checked": len(claimed), "unsupported": unsupported + wrong_articles,
+            "unsupported_articles": wrong_articles, "verified": not unsupported and not wrong_articles}
 
 
 GROUNDING_NOTICE = {
-    "ko": "※ 답변의 일부 수치({values})는 인용한 조항에서 확인되지 않았습니다. 정확한 내용은 담당 부서에 확인해 주세요.",
-    "en": "Note: some figures in this answer ({values}) could not be found in the cited articles. "
+    "ko": "※ 답변의 일부 수치·조항({values})은 인용한 조항에서 확인되지 않았습니다. 정확한 내용은 담당 부서에 확인해 주세요.",
+    "en": "Note: some figures or articles in this answer ({values}) could not be found in the cited articles. "
           "Please confirm with the relevant office.",
 }

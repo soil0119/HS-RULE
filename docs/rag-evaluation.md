@@ -14,6 +14,7 @@
 - 조건 되묻기·수치 근거(#78): `expected_clarification`이 true인 사례에서 되물은 비율(`answers.summary.clarification.asked_when_needed`), false인 사례에서 불필요하게 되물은 비율(`unnecessary_rate`), 근거를 찾은 답변 중 수치 검사 통과 비율과 고쳐 쓰기 수(`grounding`)를 기록한다. 답변 결과에 해당 필드가 없는 버전이면 측정하지 않음(None)으로 남는다.
 - 후속 질문 사례의 `search_query`는 올바른 재작성이 낼 기준 검색 질의다. 검색 단독 지표(`scripts/tune_retrieval.py`)만 쓰고, 답변 평가는 실제 재작성을 거친다.
 - `expected_articles`는 인용으로 허용하는 조항 목록이고, 선택 항목 `required_articles`는 반드시 함께 인용해야 하는 조항이다. 허용 목록 밖 조항을 인용하면 인용 일치가 아니다. 사례 하나의 모델 오류·시간 초과는 그 사례의 `error`와 `seconds`로 남고 나머지 사례는 계속 평가한다. 요약의 `denominators`와 `errors`로 집계 분모를 확인한다.
+- 프롬프트 버전(#78): `--prompt-version`으로 고르고 `versions.prompt_version`에 남는다. 답변은 웹 API와 같은 `RegulationAdapter` 경로(`answer_details`)로 평가한다. `--judge`를 주면 근거를 찾은 답변의 의미 충실도(주장 지지율·예외 누락)를 같은 모델로 심사하고(사례당 호출 1회 추가), 언어 일관성(`language_consistency_rate`)은 항상 기록한다. 두 결과의 전후 비교는 `scripts/compare_eval.py`(`docs/rag-prompts.md`).
 - 수치는 실행기가 계산한 값만 결과 파일에 적고, 이 문서에는 옮기지 않는다. 측정하지 못한 항목은 결과의 `not_measured`에 사유와 함께 남는다.
 
 ## 실제 검증과 대역 검증의 구분

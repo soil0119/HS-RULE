@@ -27,6 +27,7 @@ class RagSettings:
     retrieval_k: int = 6
     history_limit: int = 12
     temperature: float = 0.0
+    prompt_version: str | None = None
 
     @classmethod
     def from_env(cls, env=None) -> "RagSettings":
@@ -50,7 +51,13 @@ class RagSettings:
         raw_k = env.get("RAG_RETRIEVAL_K", "").strip() or "6"
         if not raw_k.isdigit() or not 1 <= int(raw_k) <= 12:
             raise RagConfigError("RAG_RETRIEVAL_K는 1~12 사이의 정수여야 합니다.")
-        return cls(provider, key, model, retrieval_k=int(raw_k))
+        version = env.get("RAG_PROMPT_VERSION", "").strip() or None
+        if version is not None:
+            from hsrule.prompts import VERSIONS
+
+            if version not in VERSIONS:
+                raise RagConfigError(f"RAG_PROMPT_VERSION은 {', '.join(VERSIONS)} 중 하나여야 합니다.")
+        return cls(provider, key, model, retrieval_k=int(raw_k), prompt_version=version)
 
 
 def _gemini_generation(model: str) -> int | None:
