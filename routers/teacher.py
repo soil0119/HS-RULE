@@ -24,7 +24,7 @@ from reportlab.platypus import HRFlowable, Paragraph, SimpleDocTemplate, Spacer
 from hsrule_web.auth import require_admin
 from hsrule_web.contracts import (
     MAX_JSON_BODY, MAX_MULTIPART_BODY, ConflictResponse, ConflictResult, ExportRequest,
-    Locale, QuerySource, call_rag, require_rag, validate_text,
+    Locale, OfficialQuerySource, QuerySource, call_rag, require_rag, validate_text,
 )
 from hsrule_web.documents import MAX_PDF_BYTES, display_filename, parse_pdf, read_upload
 from hsrule_web.errors import APIError
@@ -116,10 +116,15 @@ def _paragraph_text(text: str) -> str:
 
 
 def _source_label(source: QuerySource) -> str:
-    pages = str(source.page_start)
-    if source.page_end != source.page_start:
-        pages += f"–{source.page_end}"
-    label = f"• {source.title} (p. {pages})"
+    if isinstance(source, OfficialQuerySource):
+        # 공식 규정은 페이지가 없다(#66). 조문과 시행일, 공식 원문 주소를 적는다.
+        details = ["공식 규정"] + ([f"시행 {source.effective_date.isoformat()}"] if source.effective_date else [])
+        label = f"• {source.title} {source.article or ''}".rstrip() + f" ({', '.join(details)}) {source.url}"
+    else:
+        pages = str(source.page_start)
+        if source.page_end != source.page_start:
+            pages += f"–{source.page_end}"
+        label = f"• {source.title} (p. {pages})"
     if source.score is not None:
         score = f"{source.score:.0%}" if abs(source.score) <= 1 else f"{source.score:g}"
         label += f" · 유사도 {score}"

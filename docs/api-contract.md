@@ -100,14 +100,20 @@ PDF 한 파일당 최대 20 MiB·1,000페이지이며, 같은 SHA-256의 파일�
 | 위치 | 문자 범위 `start`·`end`(코드 포인트) | `page_start`·`page_end`(1부터) |
 | 원문 링크 | `official_url`(공식 사이트), `api_url`(이 API) | `/documents/{id}/file#page=N` |
 
-질의 응답(`POST /query`)의 출처를 이 두 형식으로 받는 작업은 #66입니다. 지금 `/query` 출처는 PDF 형식만 받습니다.
+질의 응답(`POST /query`)과 내보내기의 출처도 이 두 형식을 `kind`로 구분합니다(#66, 아래 "질의, 분석 및 내보내기").
 
 ## 질의, 분석 및 내보내기
 
 - `POST /query`는 `{question,messages?,language?}`를 받습니다. 질문은 최대 2,000자입니다. `messages`에는 이번 요청 이전의 `{role:"user"|"assistant",content}`를 시간순으로 최대 12개, 각각 최대 4,000자 보냅니다. `language`는 `ko` 또는 `en`이며 기본은 `ko`입니다.
-- 질의 성공 응답은 `{answer,sources,found,followups,dept?,dept_phone?}`입니다. 출처는 `{document_id,page_start,page_end,title,url,chunk_id?,score?}`입니다. 페이지는 1부터 시작합니다. 서버가 공개 저장 PDF와 페이지 범위를 확인하고 제목과 `/documents/{id}/file#page=N`을 생성합니다. 접근 불가·미등록·잘못된 페이지의 출처가 하나라도 있거나, 근거를 찾았다고 반환했지만 출처가 비어 있으면 전체 응답을 502로 거부합니다.
+- 질의 성공 응답은 `{answer,sources,found,followups,dept?,dept_phone?}`입니다. 출처는 `kind`로 두 형식을 구분하고, 어댑터가 낸 순서를 유지합니다. 응답 예시: `tests/fixtures/contracts/official_query.json`.
+  - **공식 규정** `kind:"official_html"`: `{regulation_id,revision_id,history,title,article?,start,end,effective_date,url,api_url,chunk_id?,score?}`. 페이지가 없습니다. `start`·`end`는 개정 본문의 문자(코드 포인트) 위치이고, `article`은 원천 DB 조문 라벨입니다. 머리말·별표처럼 조문 밖 구간이면 `article`이 없습니다. `url`은 공식 사이트 원문이고, `api_url`은 조문 조회 경로(조문 밖이면 개정 본문 경로)입니다. 제목과 두 URL은 서버가 원천 DB로 만듭니다.
+  - **업로드 PDF** `kind:"pdf"`: `{document_id,page_start,page_end,title,url,chunk_id?,score?}`. 페이지는 1부터 시작합니다. 서버가 공개 저장 PDF와 페이지 범위를 확인하고 제목과 `/documents/{id}/file#page=N`을 생성합니다.
+  - 공식 출처는 원천 DB 기준으로 확인합니다. 그 규정의 **현재 시행 개정**이어야 하고(이전·예정·없는 개정 거부), 폐지되지 않은 **공개** 규정이어야 합니다. 문자 범위는 본문 안이어야 하고, 조문 라벨이 있으면 그 조문 구간(앞뒤 조문 사이)을 벗어나면 안 됩니다. 원천 DB에 없는 조문 라벨이나, 조문과 겹치는데 조문 밖이라고 한 범위도 거부합니다. 색인 라벨 `<부칙 라벨>제N조`(부칙 안의 조)는 그 부칙으로 확인합니다.
+  - 허용되지 않는 출처가 하나라도 있거나, 근거를 찾았다고 반환했지만 출처가 비어 있으면 전체 응답을 502 `rag_invalid_response`로 거부합니다.
+  - 출처 확인에 필요한 저장소만 씁니다. 공식 출처가 있는데 원천 DB가 설정되지 않았으면 503 `official_not_configured`, 연결할 수 없으면 503 `official_unavailable`입니다. PDF 출처만 있는 답변은 원천 DB 없이도 동작합니다.
+  - 운영 순서: 색인은 원천 DB에 저장한 것과 같은 스냅샷으로 만듭니다. 새 개정을 `store save`한 뒤 색인을 갱신하기 전까지는, 그 규정의 이전 개정을 인용한 답변이 502가 됩니다. 저장 직후 색인을 갱신합니다.
 - `POST /conflict/`는 관리자 전용 multipart `file` 및 선택 `language`를 받습니다. PDF·DOCX·TXT·JSON, 최대 20 MiB, 추출 텍스트 최대 100,000자입니다. `language`는 질의와 같고, 결과는 `{filename,summary,conflicts,recommendations}`입니다. 충돌 항목은 `{regulation,article,issue,severity}`이며 심각도는 `높음`·`보통`·`낮음` 또는 `high`·`medium`·`low`입니다. 어댑터가 없으면 파일 텍스트 추출 전에 503입니다.
-- `POST /export/pdf`, `POST /export/docx`는 `{content,title?,question?,sources?}`를 받아 파일을 반환합니다. `sources`에는 질의 응답의 출처 객체를 그대로 보냅니다. PDF는 환경에서 나눔고딕·맑은 고딕·AppleGothic을 찾으면 해당 폰트를 포함합니다. 폰트가 없으면 PDF 뷰어의 한국어 CID 폰트 지원이 필요합니다. PDF 이모지와 특수 문자는 폰트 범위에 따르며 DOCX 글꼴 표시는 클라이언트 환경에 따릅니다.
+- `POST /export/pdf`, `POST /export/docx`는 `{content,title?,question?,sources?}`를 받아 파일을 반환합니다. `sources`에는 질의 응답의 출처 객체를 그대로 보냅니다(`kind`가 없으면 PDF 형식으로 봅니다). 공식 규정 출처는 페이지 대신 `제목 조문 (공식 규정, 시행 날짜) 공식 원문 주소`로 적고, `url`·`api_url`이 서버가 만드는 값과 다르면 422입니다. PDF는 환경에서 나눔고딕·맑은 고딕·AppleGothic을 찾으면 해당 폰트를 포함합니다. 폰트가 없으면 PDF 뷰어의 한국어 CID 폰트 지원이 필요합니다. PDF 이모지와 특수 문자는 폰트 범위에 따르며 DOCX 글꼴 표시는 클라이언트 환경에 따릅니다.
 
 ## RAG 연결 계약
 

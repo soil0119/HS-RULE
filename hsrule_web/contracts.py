@@ -2,10 +2,13 @@ import re
 from datetime import date, datetime
 from typing import Annotated, Any, Literal, Protocol, Self
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field, FiniteFloat, ValidationError, model_validator
+from pydantic import (AfterValidator, BaseModel, ConfigDict, Discriminator, Field, FiniteFloat, Tag, ValidationError,
+                      model_validator)
 
 from hsrule_web.documents import DOCUMENT_ID_PATTERN, DocumentMetadata, MAX_PDF_BYTES
 from hsrule_web.errors import APIError
+from hsrule_web.official import (REGULATION_ID_PATTERN, REVISION_ID_PATTERN, article_path, official_url,
+                                 revision_path)
 
 Locale = Literal["ko", "en"]
 MAX_JSON_BODY = 1024 * 1024
@@ -46,6 +49,7 @@ class QueryRequest(InputModel):
 
 
 class SourceReference(BaseModel):
+    """어댑터가 내는 업로드 PDF 출처. 출처 단위는 문서·페이지다."""
     document_id: DocumentId
     page_start: int = Field(strict=True, ge=1, le=1000)
     page_end: int = Field(strict=True, ge=1, le=1000)
@@ -59,14 +63,54 @@ class SourceReference(BaseModel):
         return self
 
 
+class OfficialSourceReference(BaseModel):
+    """어댑터가 내는 공식 규정 출처(#66, docs/rag-contract.md). 페이지가 없고 개정 본문의 문자 범위를 가리킨다.
+
+    제목·URL은 받지 않는다(서버가 원천 DB에서 만든다). 조문 라벨(`article_id`)은 원천 DB 라벨과 같은 값이고,
+    머리말·별표처럼 조문 밖 구간이면 빈 문자열이나 '별표/서식'이다.
+    """
+    source_kind: Literal["official_html"]
+    regulation_id: Annotated[str, Field(pattern=REGULATION_ID_PATTERN)]
+    revision_id: Annotated[str, Field(pattern=REVISION_ID_PATTERN)]
+    article_id: Text = Field(default="", max_length=200)
+    source_start: int = Field(strict=True, ge=0)
+    source_end: int = Field(strict=True, ge=1)
+    chunk_id: Text | None = Field(default=None, min_length=1, max_length=256)
+    score: FiniteFloat | None = Field(default=None, strict=True)
+
+    @model_validator(mode="after")
+    def check_range(self) -> Self:
+        if self.source_end <= self.source_start:
+            raise ValueError("Invalid text range")
+        if self.revision_id.split(":")[0] != self.regulation_id:
+            raise ValueError("Revision does not belong to the regulation")
+        return self
+
+
+def source_kind(value) -> str:
+    """출처 형식 구분. 어댑터는 `source_kind`, 응답·내보내기 요청은 `kind`를 쓴다. 표시가 없으면 기존 PDF 형식이다."""
+    if isinstance(value, dict):
+        kind = value.get("kind", value.get("source_kind"))
+    else:
+        kind = getattr(value, "kind", None) or getattr(value, "source_kind", None)
+    return "official_html" if kind == "official_html" else "pdf"
+
+
+AnySourceReference = Annotated[
+    Annotated[SourceReference, Tag("pdf")] | Annotated[OfficialSourceReference, Tag("official_html")],
+    Discriminator(source_kind),
+]
+
+
 def source_url(document_id: str, page: int | None = None) -> str:
     url = f"/documents/{document_id}/file"
     return f"{url}#page={page}" if page is not None else url
 
 
-class QuerySource(SourceReference):
+class PdfQuerySource(SourceReference):
     model_config = ConfigDict(extra="forbid")
 
+    kind: Literal["pdf"] = "pdf"
     title: Text = Field(min_length=1, max_length=200)
     url: str = Field(max_length=100)
 
@@ -75,6 +119,44 @@ class QuerySource(SourceReference):
         if self.url != source_url(self.document_id, self.page_start):
             raise ValueError("Invalid source URL")
         return self
+
+
+class OfficialQuerySource(BaseModel):
+    """질의 응답의 공식 규정 출처. 서버가 원천 DB(#18)로 규정·개정·조문·문자 범위·공개 범위를 확인해 만든다."""
+    model_config = ConfigDict(extra="forbid")
+
+    kind: Literal["official_html"] = "official_html"
+    regulation_id: Annotated[str, Field(pattern=REGULATION_ID_PATTERN)]
+    revision_id: Annotated[str, Field(pattern=REVISION_ID_PATTERN)]
+    history: int = Field(strict=True, ge=1)
+    title: Text = Field(min_length=1, max_length=200)
+    article: Text | None = Field(default=None, min_length=1, max_length=200)  # 원천 DB 조문 라벨. 조문 밖 구간이면 없음
+    start: int = Field(strict=True, ge=0)  # 개정 본문의 문자(코드 포인트) 위치
+    end: int = Field(strict=True, ge=1)
+    effective_date: date | None = None
+    url: str = Field(max_length=200)  # 공식 사이트 원문
+    api_url: str = Field(max_length=300)  # 이 API의 조문(없으면 개정 본문) 조회 경로
+    chunk_id: Text | None = Field(default=None, min_length=1, max_length=256)
+    score: FiniteFloat | None = Field(default=None, strict=True)
+
+    @model_validator(mode="after")
+    def check_links(self) -> Self:
+        regulation_id, history = self.revision_id.split(":")
+        if regulation_id != self.regulation_id or int(history) != self.history or self.end <= self.start:
+            raise ValueError("Invalid official source")
+        if self.url != official_url(int(self.regulation_id), self.history):
+            raise ValueError("Invalid source URL")
+        expected = (article_path(self.regulation_id, self.history, self.article) if self.article
+                    else revision_path(self.regulation_id, self.history))
+        if self.api_url != expected:
+            raise ValueError("Invalid source API URL")
+        return self
+
+
+QuerySource = Annotated[
+    Annotated[PdfQuerySource, Tag("pdf")] | Annotated[OfficialQuerySource, Tag("official_html")],
+    Discriminator(source_kind),
+]
 
 
 class AnswerFields(BaseModel):
@@ -86,7 +168,7 @@ class AnswerFields(BaseModel):
 
 
 class RagAnswer(AnswerFields):
-    sources: list[SourceReference] = Field(max_length=50)
+    sources: list[AnySourceReference] = Field(max_length=50)
 
 
 class QueryResponse(AnswerFields):

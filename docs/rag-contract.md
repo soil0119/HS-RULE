@@ -37,7 +37,7 @@
 
 - 답변: `{answer, found, sources, followups}`. 출처 항목은 `{label, chunk_id, regulation_id, revision_id, title, article_id, url, source_kind: "official_html", source_start, source_end, score}`이고 **페이지가 없다**. `score`는 벡터 코사인 유사도이며 없으면 null이다(RRF 점수를 유사도로 쓰지 않는다).
 - `chunk_id`(`개정:순번`)는 개정마다 새로 매기는 값이라 저장·링크 키로 쓰지 않는다. 개정이 바뀌어도 같은 조문을 잇는 키는 `(regulation_id, source_article_id)`이고 색인에는 저장한다(#60). 출처에 넣는 것은 아래 합의 항목이다.
-- 보조 PDF 문서의 출처는 기존 페이지 기반 형식을 유지하고 `source_kind`로 구분한다. 웹 API는 두 형식을 모두 받아야 한다(#66).
+- 보조 PDF 문서의 출처는 기존 페이지 기반 형식을 유지하고 `source_kind`로 구분한다. 웹 API는 두 형식을 모두 받고, 공식 출처는 원천 DB(#18)로 확인한다(#66, `docs/api-contract.md`).
 - 충돌 분석: `{summary, conflicts[].evidence, scope, recommendations(문자열), recommendation_details}`. `scope.truncated`, `stopped_for_time`, `passages_without_candidates`가 있거나 `passages_analyzed < passages_total`이면 "충돌 없음"으로 표시하지 않는다(#67·#70).
 - 오류: `RagError.code`(`rag_backend_error`, `rag_invalid_response`)는 502, `reason`(timeout·rate_limit·provider·json)은 로그·진단용 내부 값이다.
 
@@ -46,7 +46,7 @@
 1. 원천 DB의 조문 ID를 사이트 조문 ID 그대로 쓸지. 그대로 쓰면 색인의 `source_article_id`와 바로 이어진다.
 2. #17 발행 스냅샷에 `schema_version`·`complete`·`failures`를 넣을지. 넣지 않으면 색인기는 누락 규정을 지우지 않는다.
 3. 시행 예정 개정을 색인할지(지금은 하지 않음). 한다면 검색에서 현재/예정을 구분하는 필터가 필요하다.
-4. 출처에 `source_article_id`를 추가하고 웹 `SourceReference`를 공식 HTML·PDF 두 형식으로 바꾸는 것(#66).
+4. ~~출처에 `source_article_id`를 추가하고 웹 `SourceReference`를 공식 HTML·PDF 두 형식으로 바꾸는 것(#66).~~ 웹 쪽은 #66에서 반영했다. 서버는 지금 출처의 `revision_id`·`article_id`(라벨)·`source_start/end`로 원천 DB를 확인하므로 `source_article_id`가 없어도 된다.
 5. DOM 오프셋 단위(파이썬 문자 위치)를 프론트(#69)까지 그대로 쓸지. JavaScript 문자열은 UTF-16 단위라 이모지 등에서 어긋날 수 있다.
 
 ## 관리자 화면 설정 후보 (#75 인계)

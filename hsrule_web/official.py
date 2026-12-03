@@ -4,6 +4,7 @@
 SELECT 권한만 준다. 모든 URL은 서버가 만든다. 공식 원문 링크는 공식 호스트(`hsrule_crawler.collect.official_url`)로만,
 조회 API 경로는 검증된 ID로만 구성하고 DB에 저장된 문자열을 링크로 그대로 내보내지 않는다.
 """
+import re
 from contextlib import closing, contextmanager
 from urllib.parse import quote
 
@@ -15,6 +16,7 @@ from hsrule_crawler.collect import official_url
 from hsrule_web.errors import APIError
 
 REGULATION_ID_PATTERN = r"^[1-9][0-9]{0,9}$"
+REVISION_ID_PATTERN = r"^[1-9][0-9]{0,9}:[1-9][0-9]{0,9}$"
 MAX_HISTORY = 2_147_483_647
 LISTED_STATUSES = ("in_force", "abolition_scheduled")
 CONNECT_TIMEOUT = 3
@@ -144,6 +146,28 @@ class OfficialSource:
                            (revision["revision_id"],))
             return snapshot, regulation, revision, articles, cursor.fetchall()
 
+    def cited_revisions(self, revision_ids) -> dict[str, dict]:
+        """인용 검증용(#66). 개정마다 규정 상태·공개 범위, 개정 상태·본문 길이(코드 포인트), 조문 범위를 낸다.
+        본문은 가져오지 않는다. 없는 개정은 결과에서 빠진다."""
+        ids = sorted(set(revision_ids))
+        if not ids:
+            return {}
+        with self._cursor() as cursor:
+            cursor.execute("""
+                SELECT r.revision_id, r.regulation_id, r.history, r.status AS revision_status, r.effective_date,
+                       char_length(r.text) AS text_length, g.title, g.visibility, g.status
+                FROM src_revisions r JOIN src_regulations g ON g.regulation_id = r.regulation_id
+                WHERE r.revision_id = ANY(%s)
+            """, (ids,))
+            found = {row["revision_id"]: dict(row, articles=[]) for row in cursor.fetchall()}
+            cursor.execute("""
+                SELECT revision_id, label, kind, start_offset, end_offset FROM src_articles
+                WHERE revision_id = ANY(%s) ORDER BY revision_id, ordinal
+            """, (list(found),))
+            for row in cursor.fetchall():
+                found[row["revision_id"]]["articles"].append(row)
+            return found
+
     def health(self) -> bool:
         try:
             with self._cursor() as cursor:
@@ -206,3 +230,63 @@ def article_item(regulation_id: str, history: int, row: dict) -> dict:
     return {"label": row["label"], "kind": row["kind"], "heading": row["heading"], "chapter": row["chapter"],
             "site_article_id": row["site_article_id"], "start": row["start_offset"], "end": row["end_offset"],
             "deleted": row["deleted"], "api_url": article_path(regulation_id, history, row["label"])}
+
+
+# --- 질의 출처 검증 (#66) ------------------------------------------------------------------------------
+
+ARTICLE_LIKE = re.compile(r"^(?:제\d+조|부칙)")
+ADDENDUM_INNER = re.compile(r"^제\d+조(?:의\d+)?$")  # 부칙 안의 조(색인 라벨 '<부칙 라벨>제2조', #60)
+
+
+def _compact(value: str) -> str:
+    return re.sub(r"\s+", "", value)
+
+
+def _cited_article(label: str, articles: list[dict]) -> int | None:
+    """색인 라벨이 가리키는 원천 조문의 위치. 조문 밖 구간(머리말·장 제목·별표)이면 None."""
+    for index, article in enumerate(articles):
+        if label == _compact(article["label"]):
+            return index
+    for index, article in enumerate(articles):
+        own = _compact(article["label"])
+        if article["kind"] == "addendum" and label.startswith(own) and ADDENDUM_INNER.match(label[len(own):]):
+            return index
+    return None
+
+
+def verify_citation(reference, revision: dict | None, *, include_private: bool) -> dict | None:
+    """원천 DB 기준으로 공식 출처 하나를 확인하고 응답 항목을 만든다. 허용되지 않으면 None.
+
+    - 개정이 원천 DB에 있고 그 규정의 현재 시행 개정이며 본문이 있어야 한다(다른·이전·예정 개정 거부).
+    - 규정이 폐지되지 않았고, 공개 질의면 공개 규정이어야 한다.
+    - 문자 범위가 본문 안이어야 한다. 조문 라벨이 있으면 그 조문의 범위(앞뒤 조문 사이)를 벗어나지 않아야 한다.
+      조문 밖 구간(머리말·별표)이라고 하면 어떤 조문과도 겹치지 않아야 하고, 조문처럼 보이는 없는 라벨은 거부한다.
+    """
+    if revision is None or revision["regulation_id"] != reference.regulation_id:
+        return None
+    if (revision["revision_status"] != "current" or revision["text_length"] is None
+            or revision["status"] not in LISTED_STATUSES
+            or (revision["visibility"] != "public" and not include_private)):
+        return None
+    start, end, length = reference.source_start, reference.source_end, revision["text_length"]
+    if not 0 <= start < end <= length:
+        return None
+    articles = revision["articles"]
+    label = _compact(reference.article_id)
+    index = _cited_article(label, articles) if label else None
+    if index is None:
+        if ARTICLE_LIKE.match(label) or any(a["start_offset"] < end and start < a["end_offset"] for a in articles):
+            return None
+        article = None
+    else:
+        low = articles[index - 1]["end_offset"] if index > 0 else 0
+        high = articles[index + 1]["start_offset"] if index + 1 < len(articles) else length
+        if not low <= start < end <= high:
+            return None
+        article = articles[index]["label"]
+    rid, history = reference.regulation_id, revision["history"]
+    return {"kind": "official_html", "regulation_id": rid, "revision_id": reference.revision_id, "history": history,
+            "title": revision["title"], "article": article, "start": start, "end": end,
+            "effective_date": revision["effective_date"], "url": official_url(int(rid), history),
+            "api_url": article_path(rid, history, article) if article else revision_path(rid, history),
+            "chunk_id": reference.chunk_id, "score": reference.score}

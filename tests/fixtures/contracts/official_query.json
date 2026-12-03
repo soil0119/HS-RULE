@@ -1,0 +1,37 @@
+{
+  "answer": "근거 조항에 따라 가능합니다.",
+  "found": true,
+  "followups": [],
+  "sources": [
+    {
+      "kind": "official_html",
+      "regulation_id": "20",
+      "revision_id": "20:1647",
+      "history": 1647,
+      "title": "한성대학교 학칙",
+      "article": "제1조",
+      "start": 9,
+      "end": 127,
+      "effective_date": "2026-11-01",
+      "url": "https://rule.hansung.ac.kr/lmxsrv/law/lawFullView.do?SEQ=20&SEQ_HISTORY=1647",
+      "api_url": "/official/regulations/20/revisions/1647/articles/%EC%A0%9C1%EC%A1%B0",
+      "chunk_id": "20:1647:1",
+      "score": 0.8
+    },
+    {
+      "kind": "official_html",
+      "regulation_id": "20",
+      "revision_id": "20:1647",
+      "history": 1647,
+      "title": "한성대학교 학칙",
+      "article": "부칙#1",
+      "start": 525,
+      "end": 562,
+      "effective_date": "2026-11-01",
+      "url": "https://rule.hansung.ac.kr/lmxsrv/law/lawFullView.do?SEQ=20&SEQ_HISTORY=1647",
+      "api_url": "/official/regulations/20/revisions/1647/articles/%EB%B6%80%EC%B9%99%231",
+      "chunk_id": "20:1647:7",
+      "score": 0.8
+    }
+  ]
+}
