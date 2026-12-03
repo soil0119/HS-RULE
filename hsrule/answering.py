@@ -87,6 +87,15 @@ def source_of(doc) -> dict:
     `score`는 벡터 검색의 코사인 유사도만 담고, 없으면 None이다(RRF 값을 유사도로 쓰지 않는다).
     """
     meta = doc.metadata
+    if meta.get("source_kind") == "pdf":
+        # 업로드 PDF(#28): 서버 PDF 출처 계약 {document_id, page_start, page_end, chunk_id, score}.
+        # 실제 페이지를 쓰고 URL은 서버가 만든다(여기 url은 로컬 도구 표시용이며 서버가 다시 확인한다).
+        document_id = meta["regulation_id"].removeprefix("pdf-")
+        return {"label": meta["label"], "chunk_id": meta["chunk_id"], "source_kind": "pdf",
+                "document_id": document_id, "page_start": meta["page_start"], "page_end": meta["page_end"],
+                "regulation_id": meta["regulation_id"], "revision_id": meta["revision_id"], "title": meta["title"],
+                "article_id": meta["article_id"], "url": f"/documents/{document_id}/file#page={meta['page_start']}",
+                "score": meta.get("cosine")}
     return {"label": meta["label"], "chunk_id": meta["chunk_id"], "regulation_id": meta["regulation_id"],
             "revision_id": meta["revision_id"], "title": meta["title"], "article_id": meta["article_id"],
             "url": meta["official_url"], "source_kind": "official_html",
