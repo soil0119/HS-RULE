@@ -212,7 +212,7 @@ def _attachments(block: Tag) -> tuple[list[dict], list[str]]:
     return found, warnings
 
 
-def parse_content(html: str, expected_title: str) -> dict:
+def parse_content(html: str, expected_title: str, *, alternate_title: str = "") -> dict:
     """본문 HTML을 조항형 자료로 바꾼다. 요청한 규정이 아니거나 본문이 없으면 PageError."""
     soup = service_soup(html)
     root = soup.select_one("#lawcontent")
@@ -223,8 +223,13 @@ def parse_content(html: str, expected_title: str) -> dict:
     if not title:
         raise PageError("empty_content", "규정명이 없는 빈 본문")
     # 사이트는 SEQ가 틀려도 SEQ_HISTORY만 보고 다른 규정을 200으로 돌려준다. 제목으로 대조한다.
-    if not same_title(title, expected_title):
-        raise PageError("title_mismatch", f"요청 {expected_title!r}, 응답 {title!r}")
+    if not (same_title(title, expected_title) or same_title(title, alternate_title)):
+        # SEQ 333처럼 제목의 뒷부분이 바로 다음 빈 조항 틀에 있을 수 있다.
+        lead = name_tag.find_next_sibling("div")
+        heading = lead.select_one(".article td:nth-of-type(2)") if lead and "JO" in _classes(lead) else None
+        subtitle = lead.select_one(":scope > .none.level0") if heading is not None and not heading.get_text(strip=True) else None
+        if not subtitle or not same_title(f"{title} {subtitle.get_text(' ')}", expected_title):
+            raise PageError("title_mismatch", f"요청 {expected_title!r}, 응답 {title!r}")
 
     out = _Builder()
     out.add(title)

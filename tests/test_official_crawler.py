@@ -578,12 +578,96 @@ class StubClient:
 
     def content_html(self, seq, history):
         self.requested.append(("content", seq, history))
-        return self.content
+        return self.content[history] if isinstance(self.content, dict) else self.content
 
 
 class BuildRegulationTests(unittest.TestCase):
     ENTRY = CatalogEntry(20, "2-1-1", "한성대학교 학칙", 1717, ("제2편 학칙", "제1장 대학"))
     NOW = datetime(2026, 11, 25, 5, 0, tzinfo=timezone.utc)
+
+    @staticmethod
+    def revision_detail(entry, *revisions):
+        options = "".join(
+            f"""<option value="{history}"><script>showDate('{promulgated}', '2');</script>
+            개정<script>if(chekFutureDate('{effective}')){{document.write("[시행예정]");}}</script></option>"""
+            for history, promulgated, effective in revisions
+        )
+        return f'<div class="Stit">{entry.code} {entry.title}</div><select id="histroySeq">{options}</select>'
+
+    @staticmethod
+    def revision_body(seq, history, title, *, prelude="", addendum=""):
+        return f"""<div id="lawcontent"><div class="lawname">{title}</div>{prelude}
+        <div class="JO" id="1"><div class="article"><table><tr>
+        <td><a href="/lmxsrv/law/joHistory.do?SEQ={seq}&amp;SEQ_HISTORY={history}">연혁</a></td>
+        <td>제1조(목적)</td></tr></table></div><div class="none">조문 본문</div></div>
+        {addendum}</div>"""
+
+    def test_verified_title_variants_are_limited_to_the_matching_revision(self):
+        # 실제 공식 목록·상세와 본문의 이름 쌍을 합성 HTML에 재현한다.
+        cases = [
+            (253, 1045, "7-0-11", "산학협력단 부설 연구원 설립 및 운영에 관한 규정",
+             "산학협력단 부설 연구기관 설립 및 운영에 관한 규정"),
+            (288, 963, "7-0-23", "한성대학교 특화산업 기업협업센터 규정",
+             "한성대학교 특화산업 기업협업센터(ICC) 규정"),
+        ]
+        for seq, history, code, listed, shown in cases:
+            for revision in (history, 9999):
+                with self.subTest(seq=seq, revision=revision):
+                    entry = CatalogEntry(seq, code, listed, revision, ())
+                    detail = self.revision_detail(entry, (revision, "20221012", "20221012"))
+                    body = self.revision_body(seq, revision, shown)
+                    if revision == history:
+                        item = build_regulation(StubClient(detail, body), entry, self.NOW.date())
+                        self.assertEqual((item["title"], item["text"].splitlines()[0]), (listed, shown))
+                        wrong = self.revision_body(seq, history - 1, shown)
+                        with self.assertRaises(PageError) as caught:
+                            build_regulation(StubClient(detail, wrong), entry, self.NOW.date())
+                        self.assertEqual(caught.exception.reason, "revision_mismatch")
+                    else:
+                        with self.assertRaises(PageError) as caught:
+                            build_regulation(StubClient(detail, body), entry, self.NOW.date())
+                        self.assertEqual(caught.exception.reason, "title_mismatch")
+
+    def test_split_body_title_requires_the_adjacent_subtitle(self):
+        # SEQ 333 본문의 .lawname 바로 다음에 제목 뒷부분과 제정일이 나온다.
+        heading = "대학일자리플러스센터"
+        subtitle = "거점형 특화프로그램 운영 시행세칙"
+        entry = CatalogEntry(333, "3-3-73", f"{heading} {subtitle}", 1705, ())
+        detail = self.revision_detail(entry, (1705, "20261026", "20261026"))
+        prelude = (f'<div class="JO"><div class="article"><table><tr><td></td><td></td></tr></table></div>'
+                   f'<div class="none level0">{subtitle}</div><div class="none level0">(2025.8.26.제정)</div></div>')
+        body = self.revision_body(333, 1705, heading, prelude=prelude)
+        item = build_regulation(StubClient(detail, body), entry, self.NOW.date())
+        self.assertEqual(item["text"].splitlines()[:2], [heading, subtitle])
+        wrong = body.replace(subtitle, "다른 시행세칙")
+        with self.assertRaises(PageError) as caught:
+            build_regulation(StubClient(detail, wrong), entry, self.NOW.date())
+        self.assertEqual(caught.exception.reason, "title_mismatch")
+
+    def test_blank_effective_date_uses_the_same_revision_addendum(self):
+        entry = CatalogEntry(318, "3-3-68", "대학원 외국인유학생 전담학과 운영 규정", 1724, ())
+        detail = self.revision_detail(entry, (1724, "20261102", ""), (1693, "20261013", "20261001"))
+        clause = ('<div class="addenda">부 칙(2026.11.2.)</div>'
+                  '<div id="2"><div class="none">(시행일) 이 개정 규정은 2027년 3월 1일부터 시행한다.</div></div>')
+        current = self.revision_body(318, 1693, entry.title)
+        future = self.revision_body(318, 1724, entry.title, addendum=clause)
+        for today, revision in ((date(2026, 12, 4), 1693), (date(2027, 3, 1), 1724)):
+            with self.subTest(today=today):
+                stub = StubClient(detail, {1693: current, 1724: future})
+                item = build_regulation(stub, entry, today)
+                self.assertEqual(item["revision_id"], f"318:{revision}")
+                latest = (item["upcoming"] or [item["revision"]])[0]
+                self.assertEqual((latest["promulgation_date"], latest["effective_date"]), ("2026-11-02", "2027-03-01"))
+                self.assertEqual(stub.requested.count(("content", 318, 1724)), 1)
+
+        for body, reason in (
+            (current, "revision_mismatch"),
+            (future.replace("2026.11.2.", "2026.10.13."), "detail_invalid"),
+            (future.replace("3월 1일", "2월 31일"), "detail_invalid"),
+        ):
+            with self.subTest(reason=reason), self.assertRaises(PageError) as caught:
+                build_regulation(StubClient(detail, {1693: current, 1724: body}), entry, self.NOW.date())
+            self.assertEqual(caught.exception.reason, reason)
 
     def test_snapshot_item_matches_indexer_contract(self):
         stub = StubClient(fixture("detail_20.html"), fixture("content_20.html"))

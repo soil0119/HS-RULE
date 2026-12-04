@@ -26,6 +26,12 @@ def official_url(seq: int, history: int) -> str:
 # 같은 값을 이 링크에 넣으므로, 응답 본문이 어느 개정인지 알려 주는 유일한 표기다.
 _IDENTITY = re.compile(r"/lmxsrv/[\w/]+\.do\?SEQ=(\d+)&(?:amp;)?SEQ_HISTORY=(\d+)")
 _ADDENDUM_DATE = re.compile(r"(\d{4})\.(\d{1,2})\.(\d{1,2})")
+_EFFECTIVE_CLAUSE = re.compile(r"\(시행일\) 이 개정 규정은 (\d{4})년 (\d{1,2})월 (\d{1,2})일부터 시행한다\.")
+# 공식 목록·상세가 예전 이름이나 약칭을 유지하는 경우. 확인한 개정과 제목 쌍에만 적용한다.
+_BODY_TITLE_VARIANTS = {
+    (253, 1045): ("산학협력단 부설 연구원 설립 및 운영에 관한 규정", "산학협력단 부설 연구기관 설립 및 운영에 관한 규정"),
+    (288, 963): ("한성대학교 특화산업 기업협업센터 규정", "한성대학교 특화산업 기업협업센터(ICC) 규정"),
+}
 
 
 def response_revisions(html: str) -> set[tuple[int, int]]:
@@ -33,7 +39,17 @@ def response_revisions(html: str) -> set[tuple[int, int]]:
     return {(int(seq), int(history)) for seq, history in _IDENTITY.findall(html)}
 
 
-def check_revision_identity(html: str, articles: list[dict], seq: int, revision) -> None:
+def _addendum_date(item: dict) -> date | None:
+    match = _ADDENDUM_DATE.search(item["label"]) if item["kind"] == "addendum" else None
+    if match:
+        try:
+            return date(*map(int, match.groups()))
+        except ValueError:
+            pass
+    return None
+
+
+def check_revision_identity(html: str, articles: list[dict], seq: int, history: int, promulgated: date) -> None:
     """요청한 개정의 본문인지 확인한다. 식별 불가·불일치는 색인하지 않고 거부한다.
 
     1. 링크의 (SEQ, SEQ_HISTORY)가 모두 요청과 같아야 한다. 링크가 하나도 없으면 revision_unidentified.
@@ -43,22 +59,28 @@ def check_revision_identity(html: str, articles: list[dict], seq: int, revision)
     """
     found = response_revisions(html)
     if not found:
-        raise PageError("revision_unidentified", f"본문에서 개정 식별자를 찾지 못했습니다(요청 {seq}:{revision.history})")
-    if found != {(seq, revision.history)}:
+        raise PageError("revision_unidentified", f"본문에서 개정 식별자를 찾지 못했습니다(요청 {seq}:{history})")
+    if found != {(seq, history)}:
         shown = ", ".join(f"{s}:{h}" for s, h in sorted(found))
-        raise PageError("revision_mismatch", f"요청 {seq}:{revision.history}, 본문 링크 {shown}")
+        raise PageError("revision_mismatch", f"요청 {seq}:{history}, 본문 링크 {shown}")
     for item in articles:
-        match = _ADDENDUM_DATE.search(item["label"]) if item["kind"] == "addendum" else None
-        if match is None:
-            continue
-        try:
-            promulgated = date(*map(int, match.groups()))
-        except ValueError:
-            continue
-        limit = revision.promulgated or revision.effective
-        if promulgated > limit:
+        addendum_date = _addendum_date(item)
+        if addendum_date is not None and addendum_date > promulgated:
             raise PageError("revision_mismatch",
-                            f"{limit} 공포 개정 본문에 그 뒤 공포된 부칙이 있습니다: {item['heading']}")
+                            f"{promulgated} 공포 개정 본문에 그 뒤 공포된 부칙이 있습니다: {item['heading']}")
+
+
+def _effective_from_addendum(parsed: dict, promulgated: date, history: int) -> date:
+    addenda = [item for item in parsed["articles"] if _addendum_date(item) == promulgated]
+    if len(addenda) == 1:
+        item = addenda[0]
+        clause = parsed["text"][item["start"]:item["end"]].partition("\n")[2]
+        if match := _EFFECTIVE_CLAUSE.fullmatch(clause):
+            try:
+                return date(*map(int, match.groups()))
+            except ValueError:
+                pass
+    raise PageError("detail_invalid", f"개정 {history}의 공포일 {promulgated}에 대응하는 부칙에서 시행일을 확인할 수 없습니다")
 
 
 def _revision(revision) -> dict:
@@ -69,7 +91,23 @@ def _revision(revision) -> dict:
 
 def build_regulation(client: OfficialClient, entry: CatalogEntry, today: date, now=None) -> dict:
     """상세에서 시행 중 개정을 고르고, 그 개정의 본문을 받아 검증·해석한다."""
-    detail = parse_detail(client.detail_html(entry.seq))
+    checked = {}
+
+    def checked_content(history: int, promulgated: date) -> dict:
+        html = client.content_html(entry.seq, history)
+        listed, shown = _BODY_TITLE_VARIANTS.get((entry.seq, history), ("", ""))
+        alternate = shown if same_title(entry.title, listed) else ""
+        parsed = parse_content(html, entry.title, alternate_title=alternate)
+        check_revision_identity(html, parsed["articles"], entry.seq, history, promulgated)
+        return parsed
+
+    def resolve_effective(history: int, promulgated: date) -> date:
+        parsed = checked_content(history, promulgated)
+        effective = _effective_from_addendum(parsed, promulgated, history)
+        checked[history] = parsed
+        return effective
+
+    detail = parse_detail(client.detail_html(entry.seq), resolve_effective=resolve_effective)
     if not same_title(detail["title"], entry.title):
         raise PageError("title_mismatch", f"목록 {entry.title!r}, 상세 {detail['title']!r}")
     histories = {revision.history for revision in detail["revisions"]}
@@ -103,9 +141,7 @@ def build_regulation(client: OfficialClient, entry: CatalogEntry, today: date, n
             "revision": _revision(latest),
         }
     current, upcoming = select_revision(detail["revisions"], today)
-    html = client.content_html(entry.seq, current.history)
-    parsed = parse_content(html, entry.title)
-    check_revision_identity(html, parsed["articles"], entry.seq, current)
+    parsed = checked.get(current.history) or checked_content(current.history, current.promulgated or current.effective)
     text = parsed["text"]
     return meta | {
         "revision_id": f"{entry.seq}:{current.history}",
