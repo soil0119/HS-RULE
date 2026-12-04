@@ -141,6 +141,8 @@ def conflict_summary(scope: dict, conflicts: list[ConflictItem], language: str) 
         head = f"문단 {total}개 중 {done}개를 검토했고 충돌 가능성 {len(conflicts)}건을 찾았습니다."
         if scope["stopped_for_time"]:
             head += " 시간 한도로 분석을 중단해 일부 문단은 검토하지 못했습니다."
+        elif scope.get("stopped_for_rate_limit"):
+            head += " 모델 호출 한도로 분석을 중단해 일부 문단은 검토하지 못했습니다."
         elif scope["truncated"]:
             head += " 분량 한도로 일부 문단은 검토하지 못했습니다."
         if without:
@@ -151,6 +153,8 @@ def conflict_summary(scope: dict, conflicts: list[ConflictItem], language: str) 
         head = f"Reviewed {done} of {total} passages and found {len(conflicts)} possible conflict(s)."
         if scope["stopped_for_time"]:
             head += " Analysis stopped at the time limit, so some passages were not reviewed."
+        elif scope.get("stopped_for_rate_limit"):
+            head += " Analysis stopped at the model rate limit, so some passages were not reviewed."
         elif scope["truncated"]:
             head += " Some passages were not reviewed because of the size limit."
         if without:

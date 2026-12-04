@@ -129,7 +129,7 @@ class ConflictAnalyzer:
         scope = {"characters_total": len(text), "passages_total": len(passages), "passages_analyzed": 0,
                  "passages_without_candidates": 0, "batches_total": len(batches), "batches_analyzed": 0,
                  "truncated": len(batches) > self.max_batches, "dropped_findings": 0,
-                 "dropped_recommendations": 0, "stopped_for_time": False,
+                 "dropped_recommendations": 0, "stopped_for_time": False, "stopped_for_rate_limit": False,
                  "limits": self.limits | {"max_total_seconds": max(0.0, finish_by - started)}}
         conflicts, recommendations = [], []
         for batch in batches[:self.max_batches]:
@@ -137,6 +137,12 @@ class ConflictAnalyzer:
                 result = self._analyze_batch(batch, include_private, language, scope, finish_by)
             except _DeadlineExceeded:
                 scope["stopped_for_time"] = True
+                scope["truncated"] = True
+                break
+            except RagError as error:
+                if error.reason != "rate_limit" or scope["batches_analyzed"] == 0:
+                    raise
+                scope["stopped_for_rate_limit"] = True
                 scope["truncated"] = True
                 break
             if result is None:
@@ -277,6 +283,8 @@ class ConflictAnalyzer:
             head = f"문단 {total}개 중 {done}개를 검토했고 충돌 가능성 {len(conflicts)}건을 찾았습니다."
             if scope["stopped_for_time"]:
                 head += " 시간 한도로 분석을 중단해 일부 문단은 검토하지 못했습니다."
+            elif scope.get("stopped_for_rate_limit"):
+                head += " 모델 호출 한도로 분석을 중단해 일부 문단은 검토하지 못했습니다."
             elif scope["truncated"]:
                 head += " 분량 한도로 일부 문단은 검토하지 못했습니다."
             if scope["passages_without_candidates"]:
@@ -287,6 +295,8 @@ class ConflictAnalyzer:
             head = f"Reviewed {done} of {total} passages and found {len(conflicts)} possible conflict(s)."
             if scope["stopped_for_time"]:
                 head += " Analysis stopped at the time limit, so some passages were not reviewed."
+            elif scope.get("stopped_for_rate_limit"):
+                head += " Analysis stopped at the model rate limit, so some passages were not reviewed."
             elif scope["truncated"]:
                 head += " Some passages were not reviewed because of the size limit."
             if scope["passages_without_candidates"]:

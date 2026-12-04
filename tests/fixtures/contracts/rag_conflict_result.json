@@ -31,6 +31,7 @@
     "dropped_findings": 0,
     "dropped_recommendations": 0,
     "stopped_for_time": false,
+    "stopped_for_rate_limit": false,
     "limits": {
       "max_text_chars": 100000,
       "passage_chars": 600,

@@ -506,6 +506,54 @@ class OfficialApiTests(unittest.TestCase):
         english = self.analyze(self.conflict_client([hit], FINDING), language="en").json()
         self.assertTrue(english["recommendations"].startswith("- 7학기로 고친다 (basis: "))
 
+    def test_conflict_keeps_verified_results_when_a_later_batch_hits_model_quota(self):
+        from groq import RateLimitError
+        from httpx import Request, Response
+        from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
+        from langchain_core.messages import AIMessage
+
+        from hsrule.adapter import RegulationAdapter
+        from test_chains import StubSearcher
+
+        item = self.seed()[0]
+        hit = next(hit for hit in official_hits(item) if hit["article_id"].startswith("제"))
+        passages = "본 지침은 5학기에 조기졸업을 허용한다.\n\n이 문단은 아직 검토하지 않았다."
+        request = Request("POST", "https://provider.test/chat")
+        response = Response(429, request=request, headers={"Retry-After": "600"})
+
+        def recognize_batches(successful_batches):
+            pending = successful_batches
+
+            class LimitedModel(GenericFakeChatModel):
+                def _generate(self, *args, **kwargs):
+                    nonlocal pending
+                    if not pending:
+                        raise RateLimitError("model quota", response=response, body=None)
+                    pending -= 1
+                    return super()._generate(*args, **kwargs)
+
+            model = LimitedModel(messages=iter([AIMessage(json.dumps(FINDING))]))
+            adapter = RegulationAdapter(model, StubSearcher([hit]))
+            adapter._conflicts.batch_chars = 30
+            return self.analyze(self.client(rag_backend=adapter), passages)
+
+        initial_failure = recognize_batches(0)
+        self.assertEqual(initial_failure.status_code, 503)
+        self.assertEqual(initial_failure.json()["code"], "rag_rate_limited")
+        self.assertEqual(initial_failure.headers["Retry-After"], "30")
+
+        result = recognize_batches(1)
+        self.assertEqual(result.status_code, 200, result.text)
+        body = result.json()
+        scope = body["scope"]
+        self.assertEqual((scope["passages_analyzed"], scope["passages_total"]), (1, 2))
+        self.assertEqual((scope["stopped_for_rate_limit"], scope["stopped_for_time"], scope["complete"]),
+                         (True, False, False))
+        self.assertIn("모델 호출 한도", body["summary"])
+        self.assertEqual(body["conflicts"][0]["evidence"]["document_passage"], "P1")
+        self.assertEqual(body["conflicts"][0]["evidence"]["article"], hit["article_id"])
+        self.assertEqual(body["recommendation_details"][0]["evidence"]["article"], hit["article_id"])
+
     def test_conflict_reports_unreviewed_passages_as_incomplete(self):
         self.seed()
         # 후보 없는 문단: 모델을 부르지 않고 '판단하지 않음'으로 남긴다. 충돌 0건이어도 complete=false다.
@@ -716,7 +764,7 @@ class ConflictContractTests(unittest.TestCase):
                                     "truncated": True, "stopped_for_time": True, "dropped_findings": 2,
                                     "dropped_recommendations": 1}
         body = self.post(lambda p: p | {"scope": partial, "conflicts": [], "recommendation_details": []}).json()
-        self.assertEqual(body["scope"], partial | {"complete": False})
+        self.assertEqual(body["scope"], partial | {"complete": False, "stopped_for_rate_limit": False})
         self.assertEqual((body["conflicts"], body["recommendations"]), ([], ""))
         complete = self.post(lambda p: p).json()["scope"]
         self.assertTrue(complete["complete"])
@@ -777,7 +825,7 @@ class ConflictSummaryTests(unittest.TestCase):
                  for i, article in enumerate(["제1조", "", "제3조", "제4조"])]
         for language in ("ko", "en"):
             for change in ({}, {"truncated": True}, {"truncated": True, "stopped_for_time": True},
-                           {"passages_without_candidates": 1}, {"dropped_findings": 1}):
+                           {"truncated": True, "stopped_for_rate_limit": True}, {"passages_without_candidates": 1}, {"dropped_findings": 1}):
                 scope = CONFLICT_SCOPE | change
                 for conflicts in ([], items):
                     with self.subTest(language=language, change=change, n=len(conflicts)):

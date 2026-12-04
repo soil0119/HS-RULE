@@ -99,12 +99,13 @@
     if (![analyzed, total, withoutCandidates, findings, recommendations].every(count => Number.isSafeInteger(count) && count >= 0) || analyzed > total || withoutCandidates > analyzed) {
       section.append(node('p', '', t('conflictScopeUnknown'))); return section;
     }
-    const partial = scope.complete !== true || analyzed < total || withoutCandidates || findings || scope.truncated || scope.stopped_for_time;
+    const partial = scope.complete !== true || analyzed < total || withoutCandidates || findings || scope.truncated || scope.stopped_for_time || scope.stopped_for_rate_limit;
     section.append(node('h3', '', t(partial ? 'conflictScopePartial' : 'conflictScopeComplete')),
       node('p', '', t('conflictPassages', { analyzed: analyzed.toLocaleString(I.language), total: total.toLocaleString(I.language) })));
     const notes = node('ul');
     if (analyzed < total) notes.append(node('li', '', t('conflictUnreviewed', { count: (total - analyzed).toLocaleString(I.language) })));
     if (scope.stopped_for_time) notes.append(node('li', '', t('conflictStoppedForTime')));
+    else if (scope.stopped_for_rate_limit) notes.append(node('li', '', t('conflictStoppedForRateLimit')));
     else if (scope.truncated) notes.append(node('li', '', t('conflictTruncated')));
     for (const [count, key] of [[withoutCandidates, 'conflictWithoutCandidates'], [findings, 'conflictDroppedFindings'], [recommendations, 'conflictDroppedRecommendations']]) {
       if (count) notes.append(node('li', '', t(key, { count: count.toLocaleString(I.language) })));

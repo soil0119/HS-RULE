@@ -117,6 +117,7 @@
     conflictPassages: ['문단 {total}개 중 {analyzed}개 처리', 'Processed {analyzed} of {total} passages'],
     conflictUnreviewed: ['미검토 문단 {count}개', '{count} unreviewed passages'],
     conflictWithoutCandidates: ['비교 후보가 없는 문단 {count}개', '{count} passage(s) without candidates'],
+    conflictStoppedForRateLimit: ['모델 호출 한도로 검토가 중단되었습니다. 잠시 후 다시 시도해 주세요.', 'Review stopped at the model rate limit. Try again shortly.'],
     conflictStoppedForTime: ['시간 한도에 도달해 검토를 중단했습니다.', 'Review stopped at the time limit.'],
     conflictTruncated: ['분량 한도로 검토 범위가 줄었습니다.', 'The size limit reduced the review scope.'],
     conflictDroppedFindings: ['제외된 지적 {count}건', '{count} excluded findings'],

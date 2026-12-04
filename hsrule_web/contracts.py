@@ -378,6 +378,7 @@ class ConflictScope(BaseModel):
     batches_analyzed: Count
     truncated: bool = Field(strict=True)
     stopped_for_time: bool = Field(strict=True)
+    stopped_for_rate_limit: bool = Field(default=False, strict=True)
     dropped_findings: Count
     dropped_recommendations: Count
     limits: ConflictLimits
@@ -388,7 +389,7 @@ class ConflictScope(BaseModel):
                 and self.passages_without_candidates <= self.passages_analyzed
                 and self.batches_analyzed <= self.batches_total):
             raise ValueError("Inconsistent analysis scope")
-        if self.stopped_for_time and not self.truncated:
+        if (self.stopped_for_time or self.stopped_for_rate_limit) and not self.truncated:
             raise ValueError("Stopped analysis must be marked truncated")
         return self
 

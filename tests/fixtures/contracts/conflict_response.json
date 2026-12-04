@@ -57,6 +57,7 @@
     "batches_analyzed": 1,
     "truncated": false,
     "stopped_for_time": false,
+    "stopped_for_rate_limit": false,
     "dropped_findings": 0,
     "dropped_recommendations": 0,
     "limits": {
