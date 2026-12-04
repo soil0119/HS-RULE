@@ -76,7 +76,7 @@
 | 조항/키워드/벡터 가중치 | `HybridRetriever(weights)` | 0 이상 실수 | 3 / 1 / 1 | 코드 변경 | RRF 순위 결합 가중치. 유사도가 아니다 |
 | 벡터 단독 후보 최소 코사인 | `MIN_COSINE` | 0~1 | 0.25 | 코드 변경 | 키워드·조항 일치 후보에는 적용하지 않는다. "올리면 품질 향상"이 아니다 |
 | 문맥 상한 / 이력 비율 | `MAX_CONTEXT_TOKENS` / `HISTORY_SHARE` | 정수 / 0~1 | 2048 / 0.5 | 코드 변경 | 토큰 수는 임베딩 토크나이저 기준 추정 |
-| 질의 시간 / 충돌 분석 시간 | `MAX_TOTAL_SECONDS` | 초 | 120 / 300 | 코드 변경 | 재시도 포함 전체 시간 |
+| 로컬 질의 시간 / 충돌 분석 시간 | `MAX_TOTAL_SECONDS` | 초 | 120 / 300 | 코드 변경 | 재시도 포함. HTTP 시간 예산은 [API 계약](api-contract.md#질의-분석-및-내보내기) 참고 |
 | LLM 제공자·모델 | `LLM_PROVIDER`, `GEMINI_MODEL`·`GROQ_MODEL` | 지원 모델 ID | 없음(필수) | 서버 재시작 | 키는 화면·URL·로그에 노출하지 않는다 |
 | 청크 길이 / 겹침 | 색인 `max_tokens` / `overlap_tokens` | 토큰 | 128 / 16 | **재색인 필요** | 관리자 화면에서 바꾸지 않기를 권한다 |
 | 임베딩 모델 | `LocalEmbeddings` | 384차원 모델 | paraphrase-multilingual-MiniLM-L12-v2 | **새 색인 필요** | 다른 모델 벡터를 한 색인에 섞을 수 없다 |

@@ -129,6 +129,8 @@ PDF 한 파일당 최대 20 MiB·1,000페이지이며, 같은 SHA-256의 파일�
 ## 질의, 분석 및 내보내기
 
 - `POST /query`는 `{question,messages?,language?}`를 받습니다. 질문은 최대 2,000자입니다. `messages`에는 이번 요청 이전의 `{role:"user"|"assistant",content}`를 시간순으로 최대 12개, 각각 최대 4,000자 보냅니다. `language`는 `ko` 또는 `en`이며 기본은 `ko`입니다.
+  - API는 요청을 받은 뒤 **105초**를 본문 수신·질문 재작성·검색·모델 호출 및 재시도·출처 검증에 공유합니다. 마감에는 `504 rag_timeout`과 요청 ID를 반환합니다. 브라우저 대기는 **120초**, 운영 Nginx 읽기·쓰기 제한은 **125초**입니다. 질문 화면은 시간 초과를 한·영으로 표시하고 같은 질문을 다시 보낼 수 있습니다.
+  - 마감 또는 연결 종료가 감지되면 새 검색·모델 호출을 중단하고 현재 모델 HTTP 연결과 재시도 대기를 취소합니다. 진행 중인 동기 DB 질의나 임베딩은 해당 작업을 마친 뒤 처리 슬롯을 반환합니다. 로컬 질의 체인의 기본 상한은 120초입니다.
 - 질의 성공 응답은 `{answer,sources,found,followups,dept?,dept_phone?}`입니다. 출처는 `kind`로 두 형식을 구분하고, 어댑터가 낸 순서를 유지합니다. 응답 예시: `tests/fixtures/contracts/official_query.json`.
   - **공식 규정** `kind:"official_html"`: `{regulation_id,revision_id,history,title,article?,start,end,effective_date,url,api_url,revision_api_url?,chunk_id?,score?}`. `start`·`end`는 개정 본문의 문자(코드 포인트) 위치이고, `article`은 원천 DB 조문 라벨입니다. `url`은 공식 사이트 원문입니다. `api_url`은 조문 조회 경로입니다. 머리말·별표처럼 조문 라벨이 없는 인용에서는 `api_url`이 개정 본문을 가리킵니다.
   - 조문과 장 제목처럼 조문 경계 밖 문맥을 함께 인용하면 `revision_api_url`도 제공합니다. 전체 발췌가 필요하면 해당 개정 응답의 `text`에서 `[start,end)`를 읽습니다. 조문 응답의 `text`만 사용하면 앞뒤 문맥이 빠질 수 있습니다. 제목과 링크는 서버가 원천 DB로 만듭니다.
