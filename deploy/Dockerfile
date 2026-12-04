@@ -30,6 +30,7 @@ COPY hsrule_web ./hsrule_web
 COPY hsrule/__init__.py hsrule/migrations.py ./hsrule/
 COPY hsrule_crawler/*.py ./hsrule_crawler/
 COPY deploy/bootstrap.py ./deploy/bootstrap.py
+RUN python -c 'import server; from hsrule_web.documents import MIGRATIONS_DIR; assert (MIGRATIONS_DIR / "0003_rag_evaluations.sql").is_file()'
 RUN install -d -m 0700 -o 65532 -g 65532 /data/uploads /data/collection-jobs
 USER 65532:65532
 EXPOSE 8000
