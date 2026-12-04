@@ -1,7 +1,7 @@
 """LangChain Retriever·Runnable·대화 이력·한영 답변 체인 (#27)."""
 import re
 import time
-from typing import Any
+from typing import Any, Callable
 
 from langchain_core.documents import Document
 from langchain_core.messages import AIMessage, HumanMessage
@@ -11,6 +11,7 @@ from langchain_core.runnables import RunnableLambda, RunnablePassthrough
 
 from hsrule import prompts
 from hsrule.conditions import detect_conditions
+from hsrule.official_retrieval import MAX_LEXICAL_QUERY_CHARS, query_articles
 from hsrule.rag_config import message_text
 
 LANGUAGES = ("ko", "en")
@@ -64,11 +65,14 @@ class RegulationRetriever(BaseRetriever):
     k: int | None = None
 
     timeout_ms: int | None = None
+    time_left: Callable[[], float] | None = None
 
     def _get_relevant_documents(self, query: str, *, run_manager=None) -> list[Document]:
         options = {}
         if self.timeout_ms is not None and accepts(self.searcher.search, "timeout_ms"):
             options["timeout_ms"] = self.timeout_ms  # 요청 마감에 맞춘 DB 질의 시간 상한(#51)
+        if self.time_left is not None and accepts(self.searcher.search, "time_left"):
+            options["time_left"] = self.time_left
         hits = self.searcher.search(query, include_private=self.include_private, k=self.k,
                                     regulation_ids=self.regulation_ids, revision_ids=self.revision_ids, **options)
         return [Document(page_content=hit["content"], metadata={
@@ -188,33 +192,26 @@ def fit_history(history: list, budget: int, count) -> tuple[list, int]:
     return kept, used
 
 
-_ARTICLE_KO = re.compile(r"제\s*(\d+)\s*조(?:\s*의\s*(\d+))?")
-_ARTICLE_EN = re.compile(r"\bArticle\s+(\d+)(?:\s*-\s*(\d+))?", re.I)
+_CONTINUATION = re.compile(r"^(?:그\s*조건\s*(?:에서는|이라면)|in\s+that\s+case\b)", re.I)
 
 
-def preserve_terms(question: str, query: str) -> str:
-    """검색 질문에서 빠진 조 번호와 사용자 조건을 덧붙인다(#78).
-
-    질문 재작성이 '제40조', '2014학번', '학석사연계' 같은 조건을 잃으면 검색이 다른 조항으로 흐른다.
-    영어 'Article 40'은 한국어 조 번호(제40조)로 덧붙여 조항 일치 검색이 되게 한다.
-    """
-    compact = re.sub(r"\s", "", query)
-    extra = []
-    for match in list(_ARTICLE_KO.finditer(question)) + list(_ARTICLE_EN.finditer(question)):
-        article = f"제{match.group(1)}조" + (f"의{match.group(2)}" if match.group(2) else "")
-        if article not in compact and article not in extra:
-            extra.append(article)
-    asked, kept = detect_conditions([question]), detect_conditions([query])
-    for year in asked.get("admission_year", []):
-        if year not in compact:
-            extra.append(f"{year}학년도 입학")
-    for key in ("program", "student_status", "department"):
-        for value in asked.get(key, []):
-            if value not in kept.get(key, []) and re.sub(r"\s", "", value) not in compact:
-                extra.append(value)
+def preserve_terms(question: str, query: str, previous_question: str = "") -> str:
+    """검색기가 인식하는 조 번호와 사용자 조건을 재작성 뒤에도 유지한다(#78)."""
+    lexical_query = query[:MAX_LEXICAL_QUERY_CHARS]
+    articles = set(query_articles(lexical_query))
+    extra = [article for article in query_articles(question) if article not in articles]
+    asked = detect_conditions([previous_question]) | detect_conditions([question])
+    kept = detect_conditions([lexical_query])
+    for key, values in asked.items():
+        for value in values:
+            if value not in kept.get(key, []):
+                extra.append(f"{value}학년도 입학" if key == "admission_year" else value)
     if not extra:
-        return query
-    return f"{query} {' '.join(extra)}".strip()[:MAX_QUESTION_CHARS]
+        return query[:MAX_QUESTION_CHARS]
+    terms = " ".join(extra)
+    if len(query) + len(terms) + 1 <= MAX_LEXICAL_QUERY_CHARS:
+        return f"{query} {terms}".strip()
+    return f"{terms} {query}"[:MAX_QUESTION_CHARS]
 
 
 class ChainTimeout(RuntimeError):
@@ -332,7 +329,7 @@ def _retry_after(exc) -> float | None:
 
 
 def invoke_within(llm, messages, remaining, *, sleep=time.sleep, attempts: int = MODEL_ATTEMPTS,
-                  usage: dict | None = None) -> str:
+                  usage: dict | None = None, budget=None) -> str:
     """요청 마감 안에서 모델을 호출하고 응답 문자열을 돌려준다(#51).
 
     - 호출·재시도 직전에 남은 시간을 확인하고, MIN_CALL_SECONDS보다 적으면 DeadlineReached를 낸다.
@@ -351,7 +348,7 @@ def invoke_within(llm, messages, remaining, *, sleep=time.sleep, attempts: int =
         if usage is not None:
             usage["calls"] += 1
         try:
-            message = bound.invoke(messages)
+            message = budget.invoke(bound, messages) if budget is not None else bound.invoke(messages)
         except Exception as exc:
             if attempt == attempts or not is_retryable_error(exc):
                 raise
@@ -364,7 +361,7 @@ def invoke_within(llm, messages, remaining, *, sleep=time.sleep, attempts: int =
                 usage["retries"] += 1
             if is_generation_failure(exc) and hasattr(llm, "bind"):
                 model = llm.bind(temperature=GENERATION_RETRY_TEMPERATURE)
-            sleep(wait)
+            (budget.sleep if budget is not None else sleep)(wait)
             continue
         if usage is not None:
             metadata = getattr(message, "usage_metadata", None) or {}
@@ -403,31 +400,42 @@ class RegulationChain:
         )
 
     def _search_query(self, inputs: dict) -> str:
-        if not inputs["history"]:
-            return preserve_terms(inputs["question"], inputs["question"])
-        messages = self._condense_prompt.format_messages(history=inputs["history"], question=inputs["question"])
+        question, history = inputs["question"], inputs["history"]
+        if not history:
+            return preserve_terms(question, question)
+        messages = self._condense_prompt.format_messages(history=history, question=question)
         rewritten = self.call_model(inputs, messages).strip()
-        return preserve_terms(inputs["question"], rewritten or inputs["question"])
+        previous_question = ""
+        if _CONTINUATION.match(question):
+            previous_question = next((message.content for message in reversed(history)
+                                      if isinstance(message, HumanMessage)), "")
+        return preserve_terms(question, rewritten or question, previous_question)
 
     def _retrieve(self, inputs: dict) -> list[Document]:
         # 재작성이 마감을 거의 다 썼으면 검색을 시작하지 않는다(#51). DB 질의 상한도 남은 시간에 맞춘다.
         left = self.remaining_seconds(inputs)
         if left < MIN_CALL_SECONDS:
             raise DeadlineReached("질의에 허용된 시간을 넘겼습니다.")
+        budget = inputs.get("query_budget")
         retriever = RegulationRetriever(searcher=self.searcher, include_private=inputs["include_private"],
-                                        k=self.k, timeout_ms=max(1, int(left * 1000)))
+                                        k=self.k, timeout_ms=max(1, int(left * 1000)),
+                                        time_left=budget.remaining if budget is not None else None)
         docs = label_documents(retriever.invoke(inputs["search_query"]))
+        if budget is not None:
+            budget.remaining()
         kept, dropped = fit_context(docs, inputs["language"], inputs["evidence_budget"], self.count_tokens)
         inputs["dropped_for_context"] = dropped
         return kept
 
     def remaining_seconds(self, inputs: dict) -> float:
-        return self.max_total_seconds - (self.clock() - inputs["started_at"])
+        remaining = self.max_total_seconds - (self.clock() - inputs["started_at"])
+        budget = inputs.get("query_budget")
+        return remaining if budget is None else min(remaining, budget.remaining())
 
     def call_model(self, inputs: dict, messages: list) -> str:
         """재작성·답변·형식 재시도 등 모든 모델 호출이 같은 요청 마감을 공유한다(#51)."""
         return invoke_within(self.llm, messages, lambda: self.remaining_seconds(inputs), sleep=self.sleep,
-                             usage=inputs.setdefault("usage", new_usage()))
+                             usage=inputs.setdefault("usage", new_usage()), budget=inputs.get("query_budget"))
 
     def _generate(self, inputs: dict) -> str:
         return self.call_model(inputs, self._answer_prompt.format_messages(
@@ -464,9 +472,11 @@ class RegulationChain:
                 "question": asked, "context": max(0, min(self.max_context_tokens, available))}
 
     def prepare(self, question: str, messages: list[dict] | None = None, *, include_private: bool = False,
-                language: str = "ko") -> dict:
+                language: str = "ko", budget=None) -> dict:
         """답변 생성 전까지(검색 질문 → 검색 → 근거 문자열)만 실행한다."""
         inputs = self._new_state(question, messages, include_private, language)
+        if budget is not None:
+            inputs["query_budget"] = budget
         inputs["search_query"] = self._search_query(inputs)
         inputs["docs"] = self._retrieve(inputs)
         inputs["evidence"] = format_evidence(inputs["docs"], language)

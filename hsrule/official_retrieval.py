@@ -17,11 +17,12 @@ SUFFIXES = ("에서는", "으로는", "에게는", "입니까", "인가요", "�
             "부터", "라고", "이란", "이며", "하는", "하면", "해요", "은", "는", "이", "가", "을", "를", "의", "에",
             "로", "과", "와", "도", "만", "인", "란", "나요", "요", "죠")
 STOPWORDS = {"어떻게", "무엇", "뭐", "언제", "어디", "있나요", "되나요", "알려줘", "알려주세요", "대해", "관련", "규정", "학칙"}
+MAX_LEXICAL_QUERY_CHARS = 1024
 
 
 def query_terms(query: str) -> list[str]:
     terms = []
-    for word in HANGUL_OR_WORD.findall(query[:1024]):
+    for word in HANGUL_OR_WORD.findall(query[:MAX_LEXICAL_QUERY_CHARS]):
         for suffix in SUFFIXES:
             if word.endswith(suffix) and len(word) - len(suffix) >= 2:
                 word = word[:-len(suffix)]
@@ -35,7 +36,7 @@ def query_terms(query: str) -> list[str]:
 
 def query_articles(query: str) -> list[str]:
     """질의 속 조 번호(제32조, 32조, 제3조의2, Article 34, Art. 3-2)를 조항 ID 형식으로 정규화한다."""
-    text = query[:1024]
+    text = query[:MAX_LEXICAL_QUERY_CHARS]
     matches = sorted(list(ARTICLE_QUERY.finditer(text)) + list(ARTICLE_QUERY_EN.finditer(text)), key=lambda m: m.start())
     return list(dict.fromkeys(
         f"제{m.group(1)}조" + (f"의{m.group(2)}" if m.group(2) else "") for m in matches
@@ -68,7 +69,7 @@ def _named_regulation(query: str, revisions: list[dict]) -> str | None:
     if main_rules:
         names.setdefault("hansunguniversityacademicregulations", main_rules)
         names.setdefault("academicregulationsofhansunguniversity", main_rules)
-    query = normalize_search_text(query[:1024])
+    query = normalize_search_text(query[:MAX_LEXICAL_QUERY_CHARS])
     named = set()
     for pattern in (ARTICLE_QUERY, ARTICLE_QUERY_EN):
         for match in pattern.finditer(query):
@@ -145,8 +146,9 @@ class HybridRetriever:
         return hit["cosine"] is not None and hit["cosine"] >= self.min_cosine
 
     def search(self, query: str, *, include_private: bool = False, regulation_ids=None, revision_ids=None,
-               k: int | None = None, timeout_ms: int | None = None, official_only: bool = False) -> list[dict]:
-        """timeout_ms: 요청 마감까지 남은 시간(#51). DB 질의 상한은 이 값과 SEARCH_TIMEOUT_MS 중 작은 쪽이다."""
+               k: int | None = None, timeout_ms: int | None = None, official_only: bool = False,
+               time_left=None) -> list[dict]:
+        """공개 질의에서는 각 검색 단계 전에 연결과 남은 시간을 다시 확인한다."""
         expansion_scope = {"include_private": include_private, "timeout_ms": timeout_ms}
         if official_only:
             expansion_scope["official_only"] = True
@@ -154,29 +156,42 @@ class HybridRetriever:
         query = query.strip()[:MAX_QUERY_CHARS]
         if not query:
             return []
+
+        def step_scope(base_scope):
+            if time_left is None:
+                return base_scope
+            seconds = time_left()
+            if seconds <= 0:
+                raise TimeoutError("검색에 허용된 시간을 넘겼습니다.")
+            return {**base_scope, "timeout_ms": max(1, int(seconds * 1000))}
+
         limit = min(k or self.k, MAX_K)
         rankings = []
         articles = query_articles(query)
         if len(articles) == 1 and regulation_ids is None and revision_ids is None:
-            titles = self.repository.searchable_regulation_titles(include_private=include_private, timeout_ms=timeout_ms)
+            titles = self.repository.searchable_regulation_titles(**step_scope(
+                {"include_private": include_private, "timeout_ms": timeout_ms}))
             named = _named_regulation(query, titles)
             if named:
                 scope["regulation_ids"] = [named]
         if articles:
             rankings.append(("article", self.weights["article"],
-                             self.repository.article_candidates(articles, limit=self.candidates, **scope)))
+                             self.repository.article_candidates(articles, limit=self.candidates, **step_scope(scope))))
         rankings.append(("keyword", self.weights["keyword"],
-                         self.repository.keyword_candidates(query_terms(query), limit=self.candidates, **scope)))
+                         self.repository.keyword_candidates(query_terms(query), limit=self.candidates,
+                                                            **step_scope(scope))))
+        if time_left is not None:
+            step_scope(scope)  # 임베딩 전에 마감과 연결 확인
         rankings.append(("vector", self.weights["vector"], self.repository.vector_candidates(
-            self.embeddings.embed_query(query), limit=self.candidates, **scope)))
+            self.embeddings.embed_query(query), limit=self.candidates, **step_scope(scope))))
         hits = [hit for hit in fuse(rankings) if self._supported(hit)][:limit]
         if self.expand_references:
-            hits += self._referenced(hits, expansion_scope, limit)
+            hits += self._referenced(hits, expansion_scope, limit, step_scope)
         if self.expand_addenda:
-            hits += self._amending_addenda(hits, expansion_scope, limit)
+            hits += self._amending_addenda(hits, expansion_scope, limit, step_scope)
         return hits
 
-    def _amending_addenda(self, hits: list[dict], scope: dict, k: int) -> list[dict]:
+    def _amending_addenda(self, hits: list[dict], scope: dict, k: int, step_scope) -> list[dict]:
         """상위 본칙 조문을 개정한 부칙(시행일·경과조치)을 같은 개정 안에서 덧붙인다(#77 실험, 기본 꺼짐).
 
         본칙 조문 끝의 '(2016. 2. 3)' 같은 개정 날짜 주석과 '부칙(2016.2.3공포)' 라벨의 날짜가 같으면 그 부칙의
@@ -189,7 +204,7 @@ class HybridRetriever:
                 continue
             for date in amendment_dates(hit["content"]):
                 rows = self.repository.addendum_candidates(
-                    hit["regulation_id"], hit["revision_id"], date, limit=budget, **scope)
+                    hit["regulation_id"], hit["revision_id"], date, limit=budget, **step_scope(scope))
                 for row in rows:
                     if row["id"] not in have and len(extra) < budget:
                         have.add(row["id"])
@@ -197,7 +212,7 @@ class HybridRetriever:
                                           scores={"addendum": {"kind": "exact", "value": None}}))
         return extra
 
-    def _referenced(self, hits: list[dict], scope: dict, k: int) -> list[dict]:
+    def _referenced(self, hits: list[dict], scope: dict, k: int, step_scope) -> list[dict]:
         """상위 근거가 인용한 다른 조를 같은 개정 안에서 덧붙인다(교차 참조). 이미 있는 청크는 제외한다."""
         have = {hit["id"] for hit in hits}
         extra = []
@@ -207,7 +222,7 @@ class HybridRetriever:
                 continue
             for row in self.repository.article_candidates(
                     wanted, limit=2 * len(wanted), regulation_ids=[hit["regulation_id"]],
-                    revision_ids=[hit["revision_id"]], **scope):
+                    revision_ids=[hit["revision_id"]], **step_scope(scope)):
                 if row["id"] not in have and len(extra) < max(2, k // 2):
                     have.add(row["id"])
                     extra.append(dict(row, fused_score=0.0, found_by=["reference"], cosine=None,

@@ -91,6 +91,18 @@ class JudgeTests(unittest.TestCase):
         self.assertEqual(measure(retriever, [case])["recall"]["@5"], 1)
         retriever.search.assert_called_once_with("제9조")
 
+    def test_query_expansion_records_only_cases_whose_query_changes(self):
+        from scripts.tune_retrieval import QUERY_EXPANSIONS, measure
+
+        retriever = mock.Mock()
+        retriever.search.return_value = []
+        cases = [{"id": "early", "question": "Can I graduate early?"},
+                 {"id": "credit", "question": "How many graduation credits do I need?"}]
+        result = measure(retriever, cases, query_expansion=QUERY_EXPANSIONS["expand_early_graduation"])
+        self.assertEqual([call.args[0] for call in retriever.search.call_args_list],
+                         ["Can I graduate early? 조기졸업", "How many graduation credits do I need?"])
+        self.assertEqual(result["expanded_cases"], ["early"])
+
     def test_deleted_article_case_distinguishes_the_regulation(self):
         from scripts.run_rag_eval import case_targets, hit_key
 

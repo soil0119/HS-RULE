@@ -9,6 +9,7 @@ const trees = JSON.parse(require('node:child_process').execFileSync('python3', [
 let checks = 0;
 function ok(value, message) { assert.ok(value, message); checks++; }
 class Elem {
+  get isConnected(){return !!this.closest('html');}
   constructor(tag, attrs = {}, children = []) { this.tagName=tag.toUpperCase(); this.attrs={...attrs}; this.children=[]; this.listeners={}; this.value=this.tagName==='INPUT'?(attrs.value??''):''; this.disabled='disabled' in attrs; this.hidden='hidden' in attrs; this.open=false; this.files=[]; children.forEach(child=>this.append(child)); }
   get className(){ return this.attrs.class || ''; } set className(value){ this.attrs.class=value; }
   get classList(){ const self=this; return { contains(value){ return self.className.split(' ').includes(value); }, add(value){ if(!this.contains(value)) self.className+=' '+value; }, remove(value){self.className=self.className.split(' ').filter(x=>x!==value).join(' ');},toggle(value,force){let on=force??!this.contains(value);on?this.add(value):this.remove(value);return on;} }; }
@@ -41,12 +42,12 @@ function environment(filename='index.html',width=1440,entries={},options={}) {
   const context={document,location,navigator:{platform:'MacIntel'},console,URL,URLSearchParams,FormData,File,Blob,Response,AbortController,CustomEvent:class{constructor(type,options){this.type=type;this.detail=options?.detail;}},XMLHttpRequest:XHR,crypto:require('node:crypto').webcrypto,
     localStorage:{getItem:key=>memory.get(key)??null,setItem:(key,value)=>memory.set(key,String(value)),removeItem:key=>memory.delete(key)},
     matchMedia:query=>({matches:query.includes('reduced-motion')?!!options.reducedMotion:query.includes('760px')?width<=760:query.includes('coarse')?width<=760:false,addEventListener(){}}),
-    setTimeout:callback=>{const id=++timerId;timers.set(id,callback);return id;},clearTimeout:id=>timers.delete(id),addEventListener(type,callback){(listeners[type]??=[]).push(callback);},dispatchEvent(event){for(const handler of listeners[event.type]||[])handler(event);return true;},open(url){const p={location:{href:url},opener:null,closed:false,close(){this.closed=true;}};opened.push(p);return p;},
+    setTimeout:(callback,delay=0)=>{const id=++timerId;timers.set(id,{callback,delay});return id;},clearTimeout:id=>timers.delete(id),addEventListener(type,callback){(listeners[type]??=[]).push(callback);},dispatchEvent(event){for(const handler of listeners[event.type]||[])handler(event);return true;},open(url){const p={location:{href:url},opener:null,closed:false,close(){this.closed=true;}};opened.push(p);return p;},
     scrollTo(options){this.scrollPosition=options;},
     fetch:async(path,options={})=>{fetchCalls.push({path,...options});const response=responses.shift();if(response instanceof Error)throw response;if(typeof response==='function')return response();return response||new Response('Unavailable',{status:503});}
   };
   context.window=context;const scope=vm.createContext(context);vm.runInContext(fs.readFileSync(project+'/i18n.js','utf8'),scope);vm.runInContext(fs.readFileSync(project+'/api.js','utf8'),scope);
-  return {context,scope,document,memory,fetchCalls,responses,xhrCalls,xhrResponses,opened,stepTimer(){const entry=timers.entries().next().value;if(!entry)return false;timers.delete(entry[0]);entry[1]();return true;},$:selector=>document.querySelector(selector),all:selector=>document.querySelectorAll(selector),boot(){vm.runInContext(fs.readFileSync(project+'/app.js','utf8'),scope);},async windowEvent(type){for(const callback of listeners[type]||[])await callback();}};
+  return {context,scope,document,memory,fetchCalls,responses,xhrCalls,xhrResponses,opened,stepTimer(maxDelay=Infinity){const entry=Array.from(timers.entries()).find(([,timer])=>timer.delay<=maxDelay);if(!entry)return false;timers.delete(entry[0]);entry[1].callback();return true;},$:selector=>document.querySelector(selector),all:selector=>document.querySelectorAll(selector),boot(){vm.runInContext(fs.readFileSync(project+'/app.js','utf8'),scope);},async windowEvent(type){for(const callback of listeners[type]||[])await callback();}};
 }
 const json=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:{'Content-Type':'application/json'}});
 const pdf=(name='test.pdf',size=32,type='application/pdf')=>new File([Buffer.concat([Buffer.from('%PDF-1.7\n'),Buffer.alloc(Math.max(0,size-9))])],name,{type});
@@ -64,12 +65,52 @@ async function checkOfficialSources() {
     const view = environment('index.html', width, { hsu_language: language, hsu_token: 'test-only-session' });
     view.boot(); view.$('#question-input').value = '학칙 확인'; view.responses.push(json(response));
     await view.$('#question-form').emit('submit'); await flush();
-    const first = view.$('[data-od-id="reference-1"]');
+    const first = view.$('[data-od-id="reference-1"]'), citation = response.sources[0];
+    const dialog = view.$('#official-source-dialog'), title = view.$('#official-source-title');
+    const body = view.$('#official-source-text'), close = view.$('#close-official-source');
+    const university = 'https://rule.hansung.ac.kr/lmxsrv/law/lawFullView.do?SEQ=20&SEQ_HISTORY=1647';
+    const article = fixture('official_article');
+    Object.assign(article.revision, { revision_id: '20:1647', history: 1647, effective_date: '2026-11-01', official_url: university, api_url: '/official/regulations/20/revisions/1647' });
+    Object.assign(article.article, { label: '제1조', heading: '제1조 (목적)', api_url: '/official/regulations/20/revisions/1647/articles/%EC%A0%9C1%EC%A1%B0' });
+    article.text = '<img src=x>조문 원문\n두 번째 줄';
     ok(first.textContent.includes('제1조') && first.textContent.includes('20:1647') && !/쪽|Page/.test(first.textContent), 'official citation identifies the article and revision without pages');
-    assert.deepEqual(first.querySelectorAll('a').map(link => link.href), [response.sources[0].api_url, response.sources[0].revision_api_url, response.sources[0].url]); checks++;
-    ok(first.querySelectorAll('a').every(link => link.getAttribute('rel') === 'noopener noreferrer'), 'official navigation uses isolated tabs');
     ok(view.$('[data-od-id="reference-3"]').textContent.includes(language === 'ko' ? '2–4쪽' : 'pp. 2–4'), 'PDF and official citations are distinguished');
-    ok(view.$('[data-od-id="reference-4"]').querySelector('a').href === revision.api_url, 'article-free official evidence opens the revision directly');
+
+    const citationControl = view.$('.answer-citations button'), articleControl = first.querySelector('button');
+    ok(citationControl?.textContent.includes('제1조'), 'chat article is an in-app reader button');
+    ok(first.querySelector('a').href === university && first.querySelector('a').getAttribute('rel') === 'noopener noreferrer', 'university source uses an isolated tab');
+    ok(articleControl?.textContent.includes(language === 'ko' ? '조문 원문' : 'Article text'), 'evidence article is a localized reader button');
+    let respond;
+    view.responses.push(() => new Promise(resolve => { respond = resolve; }));
+    citationControl.focus();
+    const opening = citationControl.click(); await flush();
+    ok(dialog.open && view.document.activeElement === close && body.querySelector('[role="status"]')?.textContent.includes(language === 'ko' ? '불러오는 중' : 'Loading'), 'reader opens with localized loading and keyboard focus');
+    ok(dialog.querySelector('a').href === university && view.opened.length === 0, 'loading reader keeps the verified university source without a raw JSON tab');
+    respond(json({ code: 'official_article_not_found', request_id: 'test-article' }, 404)); await opening;
+    ok(body.querySelector('[role="alert"]')?.textContent.includes('test-article'), 'lookup error is announced with its request ID');
+    const retry = body.querySelector('button');
+    ok(retry?.textContent === (language === 'ko' ? '다시 시도' : 'Try again'), 'failed lookup offers localized retry');
+    view.responses.push(json(article)); await retry.click();
+    ok(title.textContent.includes('제1조') && title.textContent.includes('한성대학교 학칙') && body.textContent === article.text && !body.querySelector('img'), 'retry shows exact article title and line breaks as text');
+    for (const request of view.fetchCalls.slice(-2)) {
+      ok(request.path === citation.api_url && !request.headers.Authorization, 'public reader repeats the same cited article request without a stored administrator token');
+    }
+    await close.click();
+    ok(!dialog.open && view.document.activeElement === citationControl, 'closing the reader restores focus to the citation');
+
+    view.responses.push(json(article)); await articleControl.click();
+    ok(dialog.open && body.textContent === article.text, 'evidence article uses the same reader');
+    const escape = dialog.emit('cancel');
+    ok(!dialog.open && view.document.activeElement === articleControl, 'Escape restores focus before the next keyboard action');
+    await escape;
+
+    const historyText = fixture('official_revision');
+    historyText.revision = article.revision;
+    for (const control of [first.querySelectorAll('button')[1], view.$('[data-od-id="reference-4"]').querySelector('button')]) {
+      view.responses.push(json(historyText)); await control.click();
+      ok(dialog.open && body.textContent === historyText.text && view.fetchCalls.at(-1).path === '/official/regulations/20/revisions/1647', 'revision controls show the exact revision body');
+      await close.click();
+    }
     view.responses.push(pdfResponse()); await view.$('[data-od-id="reference-3"]').querySelector('button').click();
     ok(!view.fetchCalls.at(-1).headers.Authorization && view.opened.at(-1).location.href.endsWith('#page=2'), 'public PDF citations open their exact page without the administrator token');
     const restored = environment('index.html', width, Object.fromEntries(view.memory)); restored.boot();
@@ -98,8 +139,15 @@ async function checkOfficialSources() {
     view.responses.push(json(library)); view.context.location.hash = '#library'; await view.windowEvent('hashchange'); await flush();
     const rows = view.all('#rules-list tbody tr');
     ok(rows.length === 3 && rows[0].textContent.includes('2-1-1') && rows[0].textContent.includes('공통') && rows[0].textContent.includes('2026-11-11'), 'official library uses metadata from /rules and preserves the PDF entry');
-    assert.deepEqual(rows[0].querySelectorAll('a').map(link => link.href), [library.chapters[0].rules[0].api_url, library.chapters[0].rules[0].url]); checks++;
+    ok(rows[0].querySelector('a').href === 'https://rule.hansung.ac.kr/lmxsrv/law/lawFullView.do?SEQ=20&SEQ_HISTORY=1717', 'library keeps the university link for the listed revision');
     ok(view.$('#rules-list').textContent.includes(language === 'ko' ? '수집이 일부 완료' : 'collection is incomplete'), 'library discloses incomplete snapshot');
+    const detailsControl = rows[0].querySelector('button'), current = fixture('official_revision');
+    ok(detailsControl?.textContent.includes(language === 'ko' ? '규정 상세' : 'Regulation details'), 'library details opens in the reader');
+    view.responses.push(json(current)); await detailsControl.click();
+    ok(dialog.open && title.textContent === '한성대학교 학칙' && body.textContent === current.text && dialog.textContent.includes('20:1717'), 'library reader presents the listed revision title, metadata and full text');
+    ok(view.fetchCalls.at(-1).path === '/official/regulations/20/revisions/1717' && !view.fetchCalls.at(-1).headers.Authorization, 'library requests the revision displayed by the row without a token');
+    await close.click();
+    ok(view.document.activeElement === detailsControl, 'closing the reader restores focus to regulation details');
     view.$('#library-search').value = '대학원 교학팀'; await view.$('#library-search').emit('input');
     ok(view.all('#rules-list tbody tr').length === 1 && view.$('#rules-list tbody').textContent.includes('대학원학칙'), 'library search covers the responsible department');
     view.$('#chapter-filter').value = '1'; await view.$('#chapter-filter').emit('change');
@@ -255,6 +303,18 @@ async function checkRagSettings() {
   ok(status.textContent.includes('재시작 후 적용') && view.$('#rag-effective').textContent.includes('6') && view.$('#rag-saved').textContent.includes('8'), 'saved pending values are separate from values currently in effect');
   await view.$('[data-od-id="menu-language-switch"]').click();
   ok(status.textContent.includes('restart') && view.$('#rag-settings-versions').textContent.includes('In effect'), 'server settings statuses translate in mobile settings');
+  const old = { revision: 1, retrieval_k: 5, min_cosine: 0.18, temperature: 0.2,
+    updated_at: '2026-12-04T03:00:00Z', updated_by: 'admin' };
+  view.responses.push(json({ items: [old], next_before: null }));
+  await view.$('#refresh-rag-history').click();
+  ok(view.fetchCalls.at(-1).path === '/admin/rag-settings/history' &&
+    view.fetchCalls.at(-1).headers.Authorization === 'Bearer test-only-session', 'settings history is protected');
+  const callsBeforeRestore = view.fetchCalls.length;
+  await view.$('#rag-history-items').querySelector('button').click();
+  ok(k.value === '5' && temperature.value === '0.2' && !save.disabled &&
+    view.fetchCalls.length === callsBeforeRestore, 'a historical version is loaded into the draft before an explicit save');
+  view.responses.push(json(ragSettings(4, true))); await save.click();
+  assert.deepEqual(JSON.parse(view.fetchCalls.at(-1).body), { revision: 3, retrieval_k: 5, min_cosine: 0.18, temperature: 0.2 }); checks++;
   const providerChanged = ragSettings(3, false, false); providerChanged.saved.temperature = 0.4;
   view.responses.push(json(providerChanged)); await view.$('#refresh-rag-settings').click();
   ok(temperature.disabled && save.disabled && view.$('#rag-effective').textContent.includes('Unavailable for this provider') &&
@@ -307,6 +367,13 @@ async function checkAdminOverview() {
   if(process.argv.includes('--feedback-only')){console.log('Language switch and animated examples: PASS');return;}
   await checkRagSettings();await checkAdminOverview();await checkOfficialSources();await checkConflictEvidence();
   const e=environment(),api=e.context.HSRuleAPI;
+  let deliverAnswer;
+  e.responses.push(()=>new Promise(resolve=>{deliverAnswer=resolve;}));
+  const slowAnswer=api.query('Slow question');
+  e.stepTimer(105000);
+  ok(!e.fetchCalls.at(-1).signal.aborted,'query waits for the API deadline');
+  deliverAnswer(json(answer()));
+  ok((await slowAnswer).found,'slow server answer reaches the client');
   e.responses.push(json(answer()));const history=Array.from({length:16},(_,i)=>({role:i%2?'assistant':'user',content:'prior '+i}));history.push({role:'system',content:'must be excluded'});await api.query('  질문  ',history,'en');let call=e.fetchCalls.at(-1),body=JSON.parse(call.body);ok(body.question==='질문'&&body.language==='en'&&body.messages.length===12,'query language and max 12 prior messages');ok(body.messages.every(m=>['user','assistant'].includes(m.role))&&!call.headers.Authorization,'history roles and public query');
   await assert.rejects(api.query('a'.repeat(2001)),err=>err.code==='question_too_long');checks++;await assert.rejects(api.query(' '),err=>err.code==='question_required');checks++;
   await assert.rejects(api.uploaded(),err=>err.status===401);checks++;api.saveToken('test-only-session');e.responses.push(json({rules:[]}));await api.uploaded();ok(e.fetchCalls.at(-1).headers.Authorization==='Bearer test-only-session','admin bearer compatibility');
