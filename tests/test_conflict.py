@@ -38,6 +38,34 @@ FOUND = {"summary": "충돌 1건",
 
 
 class ConflictTests(unittest.TestCase):
+    def test_topic_queries_keep_the_original_passage_for_the_model(self):
+        from tests.test_chains import llm
+
+        searcher = Searcher()
+        model = llm(json.dumps(FOUND, ensure_ascii=False))
+        text = "Early graduation is permitted after five semesters."
+        result = ConflictAnalyzer(model, searcher, topic_queries=True).analyze(text, "draft.txt", language="en")
+
+        self.assertEqual(searcher.queries, [("조기졸업 이수 학기", True, 3)])
+        self.assertIn(text, model.seen[0][-1].content)
+        self.assertEqual(result["conflicts"][0]["evidence"]["document_excerpt"], text)
+
+    def test_topic_queries_keep_scoped_and_unrelated_passages_intact(self):
+        searcher = Searcher()
+        instance = analyzer(searcher=searcher, topic_queries=True)
+        cases = (
+            ("조기졸업 신청서를 기한 내 제출할 수 있다.", "조기졸업 신청 기한"),
+            ("조기졸업은 7학기에 전 과정을 이수한 학생이 신청할 수 있다.", "조기졸업 이수 학기"),
+            ("A⁺ 등급은 90점 이상이고 평점 4.3이다.", "A+ 과목 성적 분류 표"),
+            ("학석사연계과정생이 5학기 이후 조기졸업할 수 있다.", "학석사연계과정생이 5학기 이후 조기졸업할 수 있다."),
+            ("학칙 제32조에서 A+ 평점을 정한다.", "학칙 제32조에서 A+ 평점을 정한다."),
+            ("주차 요금은 최초 30분 무료다.", "주차 요금은 최초 30분 무료다."),
+        )
+        for text, expected in cases:
+            with self.subTest(text=text):
+                instance._search(text, include_private=False)
+                self.assertEqual(searcher.queries[-1], (expected, False, 3))
+
     def test_conflict_has_evidence_and_scope(self):
         result = analyzer(FOUND).analyze(DOC, "지침.txt")
         conflict = result["conflicts"][0]
