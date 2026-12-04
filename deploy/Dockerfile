@@ -38,8 +38,10 @@ CMD ["uvicorn", "server:create_app", "--factory", "--host", "0.0.0.0", "--port",
 
 FROM api AS collection-worker
 USER root
+COPY hsrule/official_chunking.py ./hsrule/
 RUN python -m pip install --no-cache-dir 'filelock==4.3.0' \
     && install -d -m 0700 -o 65532 -g 65532 /data/collection-staging
+RUN python -c 'from hsrule_crawler.parser import boundary_warnings; assert not boundary_warnings("제1조(목적)", [{"kind": "article", "start": 0, "end": 7}])'
 USER 65532:65532
 CMD ["python", "-m", "hsrule_crawler.collection_worker", "--jobs-dir", "/data/collection-jobs", "--staging-dir", "/data/collection-staging"]
 
