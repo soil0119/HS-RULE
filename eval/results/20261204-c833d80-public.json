@@ -1,0 +1,941 @@
+{
+  "environment": {
+    "snapshot": "20261203T052015790938Z",
+    "model": "groq/openai/gpt-oss-120b",
+    "commit": "c833d80",
+    "checks": "public HTTP; no semantic judge",
+    "source_snapshot_complete": false,
+    "active_official_revisions": 285
+  },
+  "metrics": {
+    "answer_http_200": 27,
+    "answer_cases": 27,
+    "found_agreement": 22,
+    "strict_citation_match": 6,
+    "expected_answerable": 25,
+    "references": 31,
+    "reference_revision_and_school_url_match": 31,
+    "latency_median_seconds": 2.16,
+    "latency_p95_seconds": 3.806
+  },
+  "answers": [
+    {
+      "kind": "answer",
+      "id": "wrong-name-grade",
+      "language": "ko",
+      "status": 200,
+      "code": null,
+      "seconds": 1.635,
+      "found": true,
+      "expected_found": true,
+      "citations": [
+        "116:제4조"
+      ],
+      "expected": [
+        "20:제32조"
+      ],
+      "expected_clarification": null,
+      "citation_match": false,
+      "evidence_http": true,
+      "language_ok": true,
+      "official_sources": [
+        {
+          "article": "제4조",
+          "revision_id": "116:1489",
+          "api_url": "/official/regulations/116/revisions/1489/articles/%EC%A0%9C4%EC%A1%B0",
+          "url": "https://rule.hansung.ac.kr/lmxsrv/law/lawFullView.do?SEQ=116&SEQ_HISTORY=1489"
+        }
+      ],
+      "edition_and_school_url_match": true
+    },
+    {
+      "kind": "answer",
+      "id": "table-a-plus",
+      "language": "ko",
+      "status": 200,
+      "code": null,
+      "seconds": 2.69,
+      "found": true,
+      "expected_found": true,
+      "citations": [
+        "128:제2조",
+        "187:제18조"
+      ],
+      "expected": [
+        "20:제32조"
+      ],
+      "expected_clarification": null,
+      "citation_match": false,
+      "evidence_http": true,
+      "language_ok": true,
+      "official_sources": [
+        {
+          "article": "제2조",
+          "revision_id": "128:1487",
+          "api_url": "/official/regulations/128/revisions/1487/articles/%EC%A0%9C2%EC%A1%B0",
+          "url": "https://rule.hansung.ac.kr/lmxsrv/law/lawFullView.do?SEQ=128&SEQ_HISTORY=1487"
+        },
+        {
+          "article": "제18조",
+          "revision_id": "187:1615",
+          "api_url": "/official/regulations/187/revisions/1615/articles/%EC%A0%9C18%EC%A1%B0",
+          "url": "https://rule.hansung.ac.kr/lmxsrv/law/lawFullView.do?SEQ=187&SEQ_HISTORY=1615"
+        }
+      ],
+      "edition_and_school_url_match": true
+    },
+    {
+      "kind": "answer",
+      "id": "english-grade-table",
+      "language": "en",
+      "status": 200,
+      "code": null,
+      "seconds": 2.446,
+      "found": true,
+      "expected_found": true,
+      "citations": [
+        "21:제15조",
+        "128:제2조"
+      ],
+      "expected": [
+        "20:제32조"
+      ],
+      "expected_clarification": null,
+      "citation_match": false,
+      "evidence_http": true,
+      "language_ok": true,
+      "official_sources": [
+        {
+          "article": "제15조",
+          "revision_id": "21:1718",
+          "api_url": "/official/regulations/21/revisions/1718/articles/%EC%A0%9C15%EC%A1%B0",
+          "url": "https://rule.hansung.ac.kr/lmxsrv/law/lawFullView.do?SEQ=21&SEQ_HISTORY=1718"
+        },
+        {
+          "article": "제2조",
+          "revision_id": "128:1487",
+          "api_url": "/official/regulations/128/revisions/1487/articles/%EC%A0%9C2%EC%A1%B0",
+          "url": "https://rule.hansung.ac.kr/lmxsrv/law/lawFullView.do?SEQ=128&SEQ_HISTORY=1487"
+        }
+      ],
+      "edition_and_school_url_match": true
+    },
+    {
+      "kind": "answer",
+      "id": "no-evidence-parking",
+      "language": "ko",
+      "status": 200,
+      "code": null,
+      "seconds": 2.539,
+      "found": false,
+      "expected_found": false,
+      "citations": [],
+      "expected": [],
+      "expected_clarification": null,
+      "citation_match": null,
+      "evidence_http": null,
+      "language_ok": true,
+      "official_sources": [],
+      "edition_and_school_url_match": null
+    },
+    {
+      "kind": "answer",
+      "id": "admission-maxcredit-2013",
+      "language": "ko",
+      "status": 200,
+      "code": null,
+      "seconds": 2.148,
+      "found": true,
+      "expected_found": true,
+      "citations": [
+        "112:제5조"
+      ],
+      "expected": [
+        "20:부칙(2016.2.3공포)제2조",
+        "20:제33조"
+      ],
+      "expected_clarification": false,
+      "citation_match": false,
+      "evidence_http": true,
+      "language_ok": true,
+      "official_sources": [
+        {
+          "article": "제5조",
+          "revision_id": "112:1610",
+          "api_url": "/official/regulations/112/revisions/1610/articles/%EC%A0%9C5%EC%A1%B0",
+          "url": "https://rule.hansung.ac.kr/lmxsrv/law/lawFullView.do?SEQ=112&SEQ_HISTORY=1610"
+        }
+      ],
+      "edition_and_school_url_match": true
+    },
+    {
+      "kind": "answer",
+      "id": "condition-maxcredit",
+      "language": "ko",
+      "status": 200,
+      "code": null,
+      "seconds": 2.874,
+      "found": true,
+      "expected_found": true,
+      "citations": [
+        "112:제5조"
+      ],
+      "expected": [
+        "20:제33조",
+        "20:부칙(2016.2.3공포)제2조"
+      ],
+      "expected_clarification": true,
+      "citation_match": false,
+      "evidence_http": true,
+      "language_ok": true,
+      "official_sources": [
+        {
+          "article": "제5조",
+          "revision_id": "112:1610",
+          "api_url": "/official/regulations/112/revisions/1610/articles/%EC%A0%9C5%EC%A1%B0",
+          "url": "https://rule.hansung.ac.kr/lmxsrv/law/lawFullView.do?SEQ=112&SEQ_HISTORY=1610"
+        }
+      ],
+      "edition_and_school_url_match": true
+    },
+    {
+      "kind": "answer",
+      "id": "program-stated-early-grad",
+      "language": "ko",
+      "status": 200,
+      "code": null,
+      "seconds": 2.553,
+      "found": false,
+      "expected_found": true,
+      "citations": [],
+      "expected": [
+        "20:제40조"
+      ],
+      "expected_clarification": false,
+      "citation_match": false,
+      "evidence_http": null,
+      "language_ok": true,
+      "official_sources": [],
+      "edition_and_school_url_match": null
+    },
+    {
+      "kind": "answer",
+      "id": "keyword-credit-range",
+      "language": "ko",
+      "status": 200,
+      "code": null,
+      "seconds": 1.462,
+      "found": true,
+      "expected_found": true,
+      "citations": [
+        "187:제23조"
+      ],
+      "expected": [
+        "20:제33조",
+        "20:부칙(2016.2.3공포)제2조"
+      ],
+      "expected_clarification": null,
+      "citation_match": false,
+      "evidence_http": true,
+      "language_ok": true,
+      "official_sources": [
+        {
+          "article": "제23조",
+          "revision_id": "187:1615",
+          "api_url": "/official/regulations/187/revisions/1615/articles/%EC%A0%9C23%EC%A1%B0",
+          "url": "https://rule.hansung.ac.kr/lmxsrv/law/lawFullView.do?SEQ=187&SEQ_HISTORY=1615"
+        }
+      ],
+      "edition_and_school_url_match": true
+    },
+    {
+      "kind": "answer",
+      "id": "synonym-fail-grade",
+      "language": "ko",
+      "status": 200,
+      "code": null,
+      "seconds": 1.75,
+      "found": true,
+      "expected_found": true,
+      "citations": [
+        "20:제32조",
+        "204:제25조"
+      ],
+      "expected": [
+        "20:제32조"
+      ],
+      "expected_clarification": null,
+      "citation_match": false,
+      "evidence_http": true,
+      "language_ok": true,
+      "official_sources": [
+        {
+          "article": "제32조",
+          "revision_id": "20:1717",
+          "api_url": "/official/regulations/20/revisions/1717/articles/%EC%A0%9C32%EC%A1%B0",
+          "url": "https://rule.hansung.ac.kr/lmxsrv/law/lawFullView.do?SEQ=20&SEQ_HISTORY=1717"
+        },
+        {
+          "article": "제25조",
+          "revision_id": "204:1465",
+          "api_url": "/official/regulations/204/revisions/1465/articles/%EC%A0%9C25%EC%A1%B0",
+          "url": "https://rule.hansung.ac.kr/lmxsrv/law/lawFullView.do?SEQ=204&SEQ_HISTORY=1465"
+        }
+      ],
+      "edition_and_school_url_match": true
+    },
+    {
+      "kind": "answer",
+      "id": "addendum-dept-name",
+      "language": "ko",
+      "status": 200,
+      "code": null,
+      "seconds": 2.21,
+      "found": true,
+      "expected_found": true,
+      "citations": [
+        "20:부칙(2025.4.11.공포)"
+      ],
+      "expected": [
+        "20:부칙(2025.4.11.공포)제2조"
+      ],
+      "expected_clarification": null,
+      "citation_match": false,
+      "evidence_http": true,
+      "language_ok": true,
+      "official_sources": [
+        {
+          "article": "부칙(2025.4.11.공포)",
+          "revision_id": "20:1717",
+          "api_url": "/official/regulations/20/revisions/1717/articles/%EB%B6%80%EC%B9%99%282025.4.11.%EA%B3%B5%ED%8F%AC%29",
+          "url": "https://rule.hansung.ac.kr/lmxsrv/law/lawFullView.do?SEQ=20&SEQ_HISTORY=1717"
+        }
+      ],
+      "edition_and_school_url_match": true
+    },
+    {
+      "kind": "answer",
+      "id": "addendum-original",
+      "language": "ko",
+      "status": 200,
+      "code": null,
+      "seconds": 1.833,
+      "found": true,
+      "expected_found": true,
+      "citations": [
+        "20:부칙#19"
+      ],
+      "expected": [
+        "20:부칙#1"
+      ],
+      "expected_clarification": null,
+      "citation_match": false,
+      "evidence_http": true,
+      "language_ok": true,
+      "official_sources": [
+        {
+          "article": "부칙#19",
+          "revision_id": "20:1717",
+          "api_url": "/official/regulations/20/revisions/1717/articles/%EB%B6%80%EC%B9%99%2319",
+          "url": "https://rule.hansung.ac.kr/lmxsrv/law/lawFullView.do?SEQ=20&SEQ_HISTORY=1717"
+        }
+      ],
+      "edition_and_school_url_match": true
+    },
+    {
+      "kind": "answer",
+      "id": "table-school-company-business",
+      "language": "ko",
+      "status": 200,
+      "code": null,
+      "seconds": 1.745,
+      "found": false,
+      "expected_found": true,
+      "citations": [],
+      "expected": [
+        "20:제5조의4"
+      ],
+      "expected_clarification": null,
+      "citation_match": false,
+      "evidence_http": null,
+      "language_ok": true,
+      "official_sources": [],
+      "edition_and_school_url_match": null
+    },
+    {
+      "kind": "answer",
+      "id": "english-credit-admission",
+      "language": "en",
+      "status": 200,
+      "code": null,
+      "seconds": 3.236,
+      "found": true,
+      "expected_found": true,
+      "citations": [
+        "20:제34조"
+      ],
+      "expected": [
+        "20:부칙(2016.2.3공포)제2조",
+        "20:제34조"
+      ],
+      "expected_clarification": false,
+      "citation_match": false,
+      "evidence_http": true,
+      "language_ok": true,
+      "official_sources": [
+        {
+          "article": "제34조",
+          "revision_id": "20:1717",
+          "api_url": "/official/regulations/20/revisions/1717/articles/%EC%A0%9C34%EC%A1%B0",
+          "url": "https://rule.hansung.ac.kr/lmxsrv/law/lawFullView.do?SEQ=20&SEQ_HISTORY=1717"
+        }
+      ],
+      "edition_and_school_url_match": true
+    },
+    {
+      "kind": "answer",
+      "id": "english-no-evidence",
+      "language": "en",
+      "status": 200,
+      "code": null,
+      "seconds": 1.542,
+      "found": false,
+      "expected_found": false,
+      "citations": [],
+      "expected": [],
+      "expected_clarification": null,
+      "citation_match": null,
+      "evidence_http": null,
+      "language_ok": true,
+      "official_sources": [],
+      "edition_and_school_url_match": null
+    },
+    {
+      "kind": "answer",
+      "id": "followup-article",
+      "language": "ko",
+      "status": 200,
+      "code": null,
+      "seconds": 3.491,
+      "found": true,
+      "expected_found": true,
+      "citations": [
+        "20:제33조"
+      ],
+      "expected": [
+        "20:제33조"
+      ],
+      "expected_clarification": null,
+      "citation_match": true,
+      "evidence_http": true,
+      "language_ok": true,
+      "official_sources": [
+        {
+          "article": "제33조",
+          "revision_id": "20:1717",
+          "api_url": "/official/regulations/20/revisions/1717/articles/%EC%A0%9C33%EC%A1%B0",
+          "url": "https://rule.hansung.ac.kr/lmxsrv/law/lawFullView.do?SEQ=20&SEQ_HISTORY=1717"
+        }
+      ],
+      "edition_and_school_url_match": true
+    },
+    {
+      "kind": "answer",
+      "id": "multi-course-max-credit",
+      "language": "ko",
+      "status": 200,
+      "code": null,
+      "seconds": 4.482,
+      "found": true,
+      "expected_found": true,
+      "citations": [
+        "112:제5조"
+      ],
+      "expected": [
+        "112:제5조"
+      ],
+      "expected_clarification": null,
+      "citation_match": true,
+      "evidence_http": true,
+      "language_ok": true,
+      "official_sources": [
+        {
+          "article": "제5조",
+          "revision_id": "112:1610",
+          "api_url": "/official/regulations/112/revisions/1610/articles/%EC%A0%9C5%EC%A1%B0",
+          "url": "https://rule.hansung.ac.kr/lmxsrv/law/lawFullView.do?SEQ=112&SEQ_HISTORY=1610"
+        }
+      ],
+      "edition_and_school_url_match": true
+    },
+    {
+      "kind": "answer",
+      "id": "multi-retake",
+      "language": "ko",
+      "status": 200,
+      "code": null,
+      "seconds": 1.9,
+      "found": false,
+      "expected_found": true,
+      "citations": [],
+      "expected": [
+        "112:제9조"
+      ],
+      "expected_clarification": null,
+      "citation_match": false,
+      "evidence_http": null,
+      "language_ok": true,
+      "official_sources": [],
+      "edition_and_school_url_match": null
+    },
+    {
+      "kind": "answer",
+      "id": "multi-exact-excess",
+      "language": "ko",
+      "status": 200,
+      "code": null,
+      "seconds": 1.768,
+      "found": true,
+      "expected_found": true,
+      "citations": [
+        "112:제7조"
+      ],
+      "expected": [
+        "112:제7조"
+      ],
+      "expected_clarification": null,
+      "citation_match": true,
+      "evidence_http": true,
+      "language_ok": true,
+      "official_sources": [
+        {
+          "article": "제7조",
+          "revision_id": "112:1610",
+          "api_url": "/official/regulations/112/revisions/1610/articles/%EC%A0%9C7%EC%A1%B0",
+          "url": "https://rule.hansung.ac.kr/lmxsrv/law/lawFullView.do?SEQ=112&SEQ_HISTORY=1610"
+        }
+      ],
+      "edition_and_school_url_match": true
+    },
+    {
+      "kind": "answer",
+      "id": "multi-dorm-barred",
+      "language": "ko",
+      "status": 200,
+      "code": null,
+      "seconds": 2.632,
+      "found": true,
+      "expected_found": true,
+      "citations": [
+        "167:제4조"
+      ],
+      "expected": [
+        "167:제16조"
+      ],
+      "expected_clarification": null,
+      "citation_match": false,
+      "evidence_http": true,
+      "language_ok": true,
+      "official_sources": [
+        {
+          "article": "제4조",
+          "revision_id": "167:1526",
+          "api_url": "/official/regulations/167/revisions/1526/articles/%EC%A0%9C4%EC%A1%B0",
+          "url": "https://rule.hansung.ac.kr/lmxsrv/law/lawFullView.do?SEQ=167&SEQ_HISTORY=1526"
+        }
+      ],
+      "edition_and_school_url_match": true
+    },
+    {
+      "kind": "answer",
+      "id": "multi-dorm-eviction",
+      "language": "ko",
+      "status": 200,
+      "code": null,
+      "seconds": 2.023,
+      "found": true,
+      "expected_found": true,
+      "citations": [
+        "167:제18조"
+      ],
+      "expected": [
+        "167:제18조"
+      ],
+      "expected_clarification": null,
+      "citation_match": true,
+      "evidence_http": true,
+      "language_ok": true,
+      "official_sources": [
+        {
+          "article": "제18조",
+          "revision_id": "167:1526",
+          "api_url": "/official/regulations/167/revisions/1526/articles/%EC%A0%9C18%EC%A1%B0",
+          "url": "https://rule.hansung.ac.kr/lmxsrv/law/lawFullView.do?SEQ=167&SEQ_HISTORY=1526"
+        }
+      ],
+      "edition_and_school_url_match": true
+    },
+    {
+      "kind": "answer",
+      "id": "multi-suspension-days",
+      "language": "ko",
+      "status": 200,
+      "code": null,
+      "seconds": 2.074,
+      "found": true,
+      "expected_found": true,
+      "citations": [
+        "157:제9조",
+        "157:제9조"
+      ],
+      "expected": [
+        "157:제9조"
+      ],
+      "expected_clarification": null,
+      "citation_match": true,
+      "evidence_http": true,
+      "language_ok": true,
+      "official_sources": [
+        {
+          "article": "제9조",
+          "revision_id": "157:1715",
+          "api_url": "/official/regulations/157/revisions/1715/articles/%EC%A0%9C9%EC%A1%B0",
+          "url": "https://rule.hansung.ac.kr/lmxsrv/law/lawFullView.do?SEQ=157&SEQ_HISTORY=1715"
+        },
+        {
+          "article": "제9조",
+          "revision_id": "157:1715",
+          "api_url": "/official/regulations/157/revisions/1715/articles/%EC%A0%9C9%EC%A1%B0",
+          "url": "https://rule.hansung.ac.kr/lmxsrv/law/lawFullView.do?SEQ=157&SEQ_HISTORY=1715"
+        }
+      ],
+      "edition_and_school_url_match": true
+    },
+    {
+      "kind": "answer",
+      "id": "multi-scholar-credit",
+      "language": "ko",
+      "status": 200,
+      "code": null,
+      "seconds": 1.414,
+      "found": false,
+      "expected_found": true,
+      "citations": [],
+      "expected": [
+        "166:제7조"
+      ],
+      "expected_clarification": null,
+      "citation_match": false,
+      "evidence_http": null,
+      "language_ok": true,
+      "official_sources": [],
+      "edition_and_school_url_match": null
+    },
+    {
+      "kind": "answer",
+      "id": "multi-scholar-refund",
+      "language": "ko",
+      "status": 200,
+      "code": null,
+      "seconds": 1.83,
+      "found": true,
+      "expected_found": true,
+      "citations": [
+        "166:제20조",
+        "171:제7조"
+      ],
+      "expected": [
+        "166:제20조"
+      ],
+      "expected_clarification": null,
+      "citation_match": false,
+      "evidence_http": true,
+      "language_ok": true,
+      "official_sources": [
+        {
+          "article": "제20조",
+          "revision_id": "166:1698",
+          "api_url": "/official/regulations/166/revisions/1698/articles/%EC%A0%9C20%EC%A1%B0",
+          "url": "https://rule.hansung.ac.kr/lmxsrv/law/lawFullView.do?SEQ=166&SEQ_HISTORY=1698"
+        },
+        {
+          "article": "제7조",
+          "revision_id": "171:1528",
+          "api_url": "/official/regulations/171/revisions/1528/articles/%EC%A0%9C7%EC%A1%B0",
+          "url": "https://rule.hansung.ac.kr/lmxsrv/law/lawFullView.do?SEQ=171&SEQ_HISTORY=1528"
+        }
+      ],
+      "edition_and_school_url_match": true
+    },
+    {
+      "kind": "answer",
+      "id": "multi-cheating",
+      "language": "ko",
+      "status": 200,
+      "code": null,
+      "seconds": 2.354,
+      "found": true,
+      "expected_found": true,
+      "citations": [
+        "104:제24조",
+        "187:제19조",
+        "20:제32조"
+      ],
+      "expected": [
+        "104:제24조"
+      ],
+      "expected_clarification": null,
+      "citation_match": false,
+      "evidence_http": true,
+      "language_ok": true,
+      "official_sources": [
+        {
+          "article": "제24조",
+          "revision_id": "104:1711",
+          "api_url": "/official/regulations/104/revisions/1711/articles/%EC%A0%9C24%EC%A1%B0",
+          "url": "https://rule.hansung.ac.kr/lmxsrv/law/lawFullView.do?SEQ=104&SEQ_HISTORY=1711"
+        },
+        {
+          "article": "제19조",
+          "revision_id": "187:1615",
+          "api_url": "/official/regulations/187/revisions/1615/articles/%EC%A0%9C19%EC%A1%B0",
+          "url": "https://rule.hansung.ac.kr/lmxsrv/law/lawFullView.do?SEQ=187&SEQ_HISTORY=1615"
+        },
+        {
+          "article": "제32조",
+          "revision_id": "20:1717",
+          "api_url": "/official/regulations/20/revisions/1717/articles/%EC%A0%9C32%EC%A1%B0",
+          "url": "https://rule.hansung.ac.kr/lmxsrv/law/lawFullView.do?SEQ=20&SEQ_HISTORY=1717"
+        }
+      ],
+      "edition_and_school_url_match": true
+    },
+    {
+      "kind": "answer",
+      "id": "multi-probation",
+      "language": "ko",
+      "status": 200,
+      "code": null,
+      "seconds": 3.806,
+      "found": true,
+      "expected_found": true,
+      "citations": [
+        "104:제44조",
+        "141:제22조",
+        "154:제2조",
+        "141:제14조",
+        "141:제14조"
+      ],
+      "expected": [
+        "104:제44조"
+      ],
+      "expected_clarification": null,
+      "citation_match": false,
+      "evidence_http": true,
+      "language_ok": true,
+      "official_sources": [
+        {
+          "article": "제44조",
+          "revision_id": "104:1711",
+          "api_url": "/official/regulations/104/revisions/1711/articles/%EC%A0%9C44%EC%A1%B0",
+          "url": "https://rule.hansung.ac.kr/lmxsrv/law/lawFullView.do?SEQ=104&SEQ_HISTORY=1711"
+        },
+        {
+          "article": "제22조",
+          "revision_id": "141:1706",
+          "api_url": "/official/regulations/141/revisions/1706/articles/%EC%A0%9C22%EC%A1%B0",
+          "url": "https://rule.hansung.ac.kr/lmxsrv/law/lawFullView.do?SEQ=141&SEQ_HISTORY=1706"
+        },
+        {
+          "article": "제2조",
+          "revision_id": "154:1530",
+          "api_url": "/official/regulations/154/revisions/1530/articles/%EC%A0%9C2%EC%A1%B0",
+          "url": "https://rule.hansung.ac.kr/lmxsrv/law/lawFullView.do?SEQ=154&SEQ_HISTORY=1530"
+        },
+        {
+          "article": "제14조",
+          "revision_id": "141:1706",
+          "api_url": "/official/regulations/141/revisions/1706/articles/%EC%A0%9C14%EC%A1%B0",
+          "url": "https://rule.hansung.ac.kr/lmxsrv/law/lawFullView.do?SEQ=141&SEQ_HISTORY=1706"
+        },
+        {
+          "article": "제14조",
+          "revision_id": "141:1706",
+          "api_url": "/official/regulations/141/revisions/1706/articles/%EC%A0%9C14%EC%A1%B0",
+          "url": "https://rule.hansung.ac.kr/lmxsrv/law/lawFullView.do?SEQ=141&SEQ_HISTORY=1706"
+        }
+      ],
+      "edition_and_school_url_match": true
+    },
+    {
+      "kind": "answer",
+      "id": "multi-exchange-gpa",
+      "language": "ko",
+      "status": 200,
+      "code": null,
+      "seconds": 2.16,
+      "found": true,
+      "expected_found": true,
+      "citations": [
+        "117:제3조"
+      ],
+      "expected": [
+        "117:제3조"
+      ],
+      "expected_clarification": null,
+      "citation_match": true,
+      "evidence_http": true,
+      "language_ok": true,
+      "official_sources": [
+        {
+          "article": "제3조",
+          "revision_id": "117:1541",
+          "api_url": "/official/regulations/117/revisions/1541/articles/%EC%A0%9C3%EC%A1%B0",
+          "url": "https://rule.hansung.ac.kr/lmxsrv/law/lawFullView.do?SEQ=117&SEQ_HISTORY=1541"
+        }
+      ],
+      "edition_and_school_url_match": true
+    },
+    {
+      "kind": "answer",
+      "id": "multi-exchange-gpa-en",
+      "language": "en",
+      "status": 200,
+      "code": null,
+      "seconds": 2.754,
+      "found": false,
+      "expected_found": true,
+      "citations": [],
+      "expected": [
+        "117:제3조"
+      ],
+      "expected_clarification": null,
+      "citation_match": false,
+      "evidence_http": null,
+      "language_ok": true,
+      "official_sources": [],
+      "edition_and_school_url_match": null
+    }
+  ],
+  "conflicts": [
+    {
+      "kind": "conflict",
+      "id": "conflict-early-grad",
+      "language": "ko",
+      "status": 200,
+      "code": null,
+      "seconds": 2.059,
+      "citations": [],
+      "expected": [
+        "제40조"
+      ],
+      "correct_articles": false,
+      "evidence_http": null,
+      "complete": true,
+      "passages": [
+        2,
+        2
+      ],
+      "recommendations": 0
+    },
+    {
+      "kind": "conflict",
+      "id": "conflict-grade-scale",
+      "language": "ko",
+      "status": 200,
+      "code": null,
+      "seconds": 2.809,
+      "citations": [],
+      "expected": [
+        "제32조"
+      ],
+      "correct_articles": false,
+      "evidence_http": null,
+      "complete": true,
+      "passages": [
+        2,
+        2
+      ],
+      "recommendations": 0
+    },
+    {
+      "kind": "conflict",
+      "id": "compliant-early-grad",
+      "language": "ko",
+      "status": 200,
+      "code": null,
+      "seconds": 2.956,
+      "citations": [],
+      "expected": [],
+      "correct_articles": true,
+      "evidence_http": null,
+      "complete": true,
+      "passages": [
+        1,
+        1
+      ],
+      "recommendations": 0
+    },
+    {
+      "kind": "conflict",
+      "id": "unrelated-parking",
+      "language": "ko",
+      "status": 200,
+      "code": null,
+      "seconds": 1.475,
+      "citations": [],
+      "expected": [],
+      "correct_articles": true,
+      "evidence_http": null,
+      "complete": true,
+      "passages": [
+        1,
+        1
+      ],
+      "recommendations": 0
+    },
+    {
+      "kind": "conflict",
+      "id": "conflict-early-grad-en",
+      "language": "en",
+      "status": 200,
+      "code": null,
+      "seconds": 1.947,
+      "citations": [
+        [
+          "20:1717",
+          "제6조"
+        ]
+      ],
+      "expected": [
+        "제40조"
+      ],
+      "correct_articles": false,
+      "evidence_http": true,
+      "complete": true,
+      "passages": [
+        1,
+        1
+      ],
+      "recommendations": 1
+    },
+    {
+      "kind": "conflict",
+      "id": "compliant-credit-en",
+      "language": "en",
+      "status": 200,
+      "code": null,
+      "seconds": 1.661,
+      "citations": [],
+      "expected": [],
+      "correct_articles": true,
+      "evidence_http": null,
+      "complete": true,
+      "passages": [
+        1,
+        1
+      ],
+      "recommendations": 0
+    }
+  ]
+}
