@@ -190,6 +190,26 @@ class ConflictEvaluationTests(unittest.TestCase):  # #58
             result = ev.conflict_evaluation(path, StubSearcher(), None)
         self.assertEqual((result["analyzed"], result["errors"]), (0, 0))
 
+    def test_candidate_recall_requires_the_right_official_regulation(self):
+        from tests.test_chains import hit
+
+        class MixedSources:
+            def search(self, query, *, include_private, k, official_only=False):
+                self.official_only = official_only
+                return [dict(hit(1, "제40조", "보조 근거"), source_kind="pdf"),
+                        dict(hit(2, "제40조", "다른 규정"), regulation_id="21")]
+
+        case = {"id": "c", "type": "conflict", "language": "ko", "filename": "지침.txt", "document": "5학기 조기졸업",
+                "expected_articles": ["제40조"], "expected_regulation_id": "20"}
+        searcher = MixedSources()
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "cases.jsonl"
+            path.write_text(json.dumps(case, ensure_ascii=False), encoding="utf-8")
+            result = ev.conflict_evaluation(path, searcher, None)
+        self.assertTrue(searcher.official_only)
+        self.assertEqual(result["per_case"][0]["candidate_recall"], 0.0)
+        self.assertEqual(result["per_case"][0]["candidate_matches_by_passage"], {"P1": []})
+
 
 @unittest.skipUnless(URL, "set HSRULE_TEST_DATABASE_URL to a disposable PostgreSQL with pgvector")
 class PartialResultTests(unittest.TestCase):  # #58

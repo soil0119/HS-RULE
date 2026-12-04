@@ -166,7 +166,7 @@ def bad_citation_is_rejected(retriever) -> bool:
     return False
 
 
-def conflict_evaluation(path: Path, retriever, llm) -> dict:
+def conflict_evaluation(path: Path, retriever, llm, *, pause: float = 0.0, sleep=time.sleep) -> dict:
     """충돌 분석 평가 (#29의 품질 평가를 여기 남긴다).
 
     모델이 없으면 각 문단이 정답 조항을 후보로 끌어오는지(후보 재현율)만 측정한다.
@@ -182,16 +182,38 @@ def conflict_evaluation(path: Path, retriever, llm) -> dict:
     from hsrule.conflict import ConflictAnalyzer, split_passages
 
     results = []
-    analyzer = ConflictAnalyzer(llm, retriever) if llm is not None else None
-    for case in cases:
-        expected = set(case["expected_articles"])
+    analyzer = ConflictAnalyzer(llm, retriever)
+    for index, case in enumerate(cases):
+        targets = case_targets(case)
+        expected = set(targets["expected"])
+        required = set(targets["required"]) or (set() if case.get("alternatives") else expected)
         candidate_articles = set()
-        for passage in split_passages(case["document"]):
-            candidate_articles.update(h["article_id"] for h in retriever.search(passage[:500], include_private=True,
-                                                                               k=3))
+        candidate_matches = {}
+        candidate_error = None
+        try:
+            for number, passage in enumerate(split_passages(case["document"]), 1):
+                matches = []
+                for hit in analyzer._search(passage, include_private=True):
+                    article = hit_key(targets, hit["regulation_id"], hit["article_id"])
+                    if article in expected:
+                        candidate_articles.add(article)
+                        matches.append({"article": article, "chunk_id": hit["id"]})
+                if expected:
+                    candidate_matches[f"P{number}"] = matches
+        except Exception as exc:
+            candidate_error = _case_error(exc)
+        recall = None
+        if expected and candidate_error is None:
+            recall = (len(required & candidate_articles) / len(required) if required
+                      else float(bool(expected & candidate_articles)))
         entry = {"id": case["id"], "type": case["type"], "expected": sorted(expected),
-                 "candidate_recall": (len(expected & candidate_articles) / len(expected)) if expected else None}
-        if analyzer is not None:
+                 "required": sorted(required), "candidate_recall": recall,
+                 "candidate_matches_by_passage": candidate_matches}
+        if candidate_error:
+            entry["candidate_error"] = candidate_error
+        if llm is not None:
+            if index and pause > 0:
+                sleep(pause)
             started = time.perf_counter()
             try:
                 analysis = analyzer.analyze(case["document"], case["filename"], include_private=True,
@@ -199,19 +221,31 @@ def conflict_evaluation(path: Path, retriever, llm) -> dict:
             except Exception as exc:  # 한 사례의 timeout·잘못된 JSON·예상 밖 오류가 다른 사례를 없애지 않는다(#58).
                 entry.update({"error": _case_error(exc), "seconds": round(time.perf_counter() - started, 3)})
             else:
-                flagged = {item["article"] for item in analysis["conflicts"]}
+                findings = [conflict_source(item) for item in analysis["conflicts"]]
+                recommendations = [conflict_source(item) for item in analysis["recommendations"]]
+                flagged = {hit_key(targets, item["regulation_id"], item["article_id"]) for item in findings}
                 entry.update({"flagged": sorted(flagged), "expected_found": sorted(expected & flagged),
                               "summary": analysis["summary"][:500],
                               "false_positives": sorted(flagged - expected) if expected or case["type"] != "conflict" else [],
-                              "recommendations_with_evidence": all(item.get("evidence") for item in analysis["recommendations"]),
+                              "finding_evidence": findings, "recommendation_evidence": recommendations,
+                              "recommendations_with_evidence": all(
+                                  all(item.get(key) for key in ("regulation_id", "revision_id", "url", "chunk_id"))
+                                  for item in recommendations) if recommendations else None,
                               "scope": analysis["scope"], "seconds": round(time.perf_counter() - started, 3)})
         results.append(entry)
     measured = [r["candidate_recall"] for r in results if r["candidate_recall"] is not None]
     errors = sum(1 for r in results if r.get("error"))
-    return {"cases": len(results), "analyzed": (len(results) - errors) if analyzer is not None else 0,
-            "errors": errors, "candidate_recall_mean": (sum(measured) / len(measured)) if measured else None,
-            "quality": conflict_quality(results, cases) if analyzer is not None else None,
+    return {"cases": len(results), "analyzed": (len(results) - errors) if llm is not None else 0,
+            "errors": errors, "candidate_errors": sum(1 for r in results if r.get("candidate_error")),
+            "candidate_recall_mean": (sum(measured) / len(measured)) if measured else None,
+            "quality": conflict_quality(results, cases) if llm is not None else None,
             "per_case": results}
+
+
+def conflict_source(item: dict) -> dict:
+    evidence = item.get("evidence") or {}
+    return {"article_id": item["article"], **{key: evidence.get(key) for key in
+            ("regulation_id", "revision_id", "url", "chunk_id", "document_passage")}}
 
 
 def conflict_quality(results, cases) -> dict:
@@ -225,17 +259,19 @@ def conflict_quality(results, cases) -> dict:
     done = [r for r in results if "error" not in r and "flagged" in r]
     should_flag = [r for r in done if r["type"] in ("conflict", "long_document")]
     should_not = [r for r in done if r["type"] in ("compliant", "unrelated")]
+    compared = sum(r["scope"]["passages_analyzed"] - r["scope"].get("passages_without_candidates", 0) for r in done)
+    total_passages = sum(r["scope"]["passages_total"] for r in done)
     return {
         "analyzed": len(done), "errors": sum(1 for r in results if r.get("error")),
-        "detection_rate": (sum(1 for r in should_flag if set(r["expected"]) <= set(r["flagged"])) / len(should_flag))
-        if should_flag else None,
+        "detection_rate": _rate([set(r.get("required", r["expected"])) <= set(r["flagged"])
+                                 and bool(set(r["expected"]) & set(r["flagged"])) for r in should_flag]),
         "false_positive_rate": (sum(1 for r in should_not if r["flagged"]) / len(should_not)) if should_not else None,
         "summary_language_rate": (sum(1 for r in done if language_matches(r.get("summary", ""), language[r["id"]]))
                                   / len(done)) if done else None,
         "complete_scope_rate": (sum(1 for r in done if r["scope"].get("passages_analyzed") == r["scope"].get(
             "passages_total") and not r["scope"].get("truncated")) / len(done)) if done else None,
-        "recommendations_with_evidence_rate": (sum(1 for r in done if r["recommendations_with_evidence"]) / len(done))
-        if done else None,
+        "comparison_coverage": compared / total_passages if total_passages else None,
+        "recommendations_with_evidence_rate": _rate([r["recommendations_with_evidence"] for r in done]),
         "denominators": {"should_flag": len(should_flag), "should_not_flag": len(should_not)}}
 
 
@@ -260,7 +296,6 @@ def evaluate_answers(cases, answerer, regulations, *, pause: float = 0.0, sleep=
     from hsrule.faithfulness import judge_answer, language_matches
 
     ask = getattr(answerer, "answer_details", None) or answerer.answer
-    known_revisions = {r["revision_id"] for r in regulations}
     # 정답 대조(#11): 규정마다 평가 말뭉치에 실린 개정과 그 개정의 공식 URL이 정답이다.
     current = {str(r.get("regulation_id")): (r["revision_id"], r.get("official_url")) for r in regulations
                if r.get("regulation_id") is not None}
@@ -276,6 +311,8 @@ def evaluate_answers(cases, answerer, regulations, *, pause: float = 0.0, sleep=
             result, error = None, _case_error(exc)
         seconds = time.perf_counter() - started
         sources = (result or {}).get("sources", [])
+        matched_revisions = [current.get(str(s.get("regulation_id")))
+                             if s.get("source_kind", "official_html") == "official_html" else None for s in sources]
         targets = case_targets(case)
         cited = [hit_key(targets, s.get("regulation_id"), s["article_id"]) for s in sources]
         expected = targets["expected"] or None
@@ -296,14 +333,12 @@ def evaluate_answers(cases, answerer, regulations, *, pause: float = 0.0, sleep=
                      "expected_found": case.get("expected_found", bool(expected)),
                      "url_ok": all(str(s.get("url", "")).startswith("http") for s in sources),
                      "regulation_match": None if not sources or not targets["regulations"] else all(
-                         str(s.get("regulation_id")) in targets["regulations"] for s in sources
-                         if s.get("source_kind", "official_html") == "official_html"),
-                     "revision_match": all(
-                         (s["revision_id"] == current[str(s["regulation_id"])][0]) if str(s.get("regulation_id"))
-                         in current else s["revision_id"] in known_revisions for s in sources),
-                     "url_match": all(
-                         s.get("url") == current[str(s["regulation_id"])][1] for s in sources
-                         if str(s.get("regulation_id")) in current) if sources else None,
+                         s.get("source_kind", "official_html") == "official_html"
+                         and str(s.get("regulation_id")) in targets["regulations"] for s in sources),
+                     "revision_match": all(record is not None and s["revision_id"] == record[0]
+                                           for s, record in zip(sources, matched_revisions)) if sources else None,
+                     "url_match": all(record is not None and s.get("url") == record[1]
+                                      for s, record in zip(sources, matched_revisions)) if sources else None,
                      "language_ok": None if result is None else language_matches(result["answer"], case["language"]),
                      "faithfulness": None})
         if judge is not None and fetch_chunks is not None and result is not None and result["found"]:
@@ -332,7 +367,7 @@ def summarize_answers(rows) -> dict:
                          "unanswerable": len(unanswerable), "unanswerable_completed": len(unanswerable_done)},
         # 성공률은 오류 사례를 실패로 센다(분모는 전체). 무근거 답변률은 완료된 사례만 본다.
         "citation_match_rate": (sum(r["citation_match"] for r in answerable) / len(answerable)) if answerable else None,
-        "revision_match_rate": (sum(r["revision_match"] for r in found) / len(found)) if found else None,
+        "revision_match_rate": _rate([r["revision_match"] for r in found]),
         "regulation_match_rate": _rate([r.get("regulation_match") for r in found]),
         "url_match_rate": _rate([r.get("url_match") for r in found]),
         "unsupported_answer_rate": (sum(1 for r in unanswerable_done if r["found"]) / len(unanswerable_done))
@@ -447,7 +482,7 @@ def main():
     parser.add_argument("--split", choices=("all", "tune", "holdout"), default="all",
                         help="평가할 사례 묶음(#77). 조정 중에는 tune만, 최종 판정은 holdout으로 확인한다.")
     parser.add_argument("--pause", type=float, default=0.0,
-                        help="real 모드 답변 사례 사이 대기(초). Groq 무료(분당 8K 토큰)는 20 정도를 권한다(사례당 약 2~2.5K 토큰)")
+                        help="real 모드 답변·충돌 분석의 사례 사이 대기(초)")
     parser.add_argument("--skip-conflicts", action="store_true",
                         help="충돌 분석 모델 평가를 건너뛴다(긴 문서는 무료 분당 토큰 한도를 넘기 쉽다)")
     parser.add_argument("--env-file", default=str(ROOT / ".env"), help="읽을 .env(이미 설정한 환경변수가 우선)")
@@ -527,7 +562,7 @@ def main():
     stage_errors = []
     try:
         conflicts = (conflict_evaluation(Path(args.conflict_eval), retriever, None) if args.skip_conflicts
-                     else conflict_evaluation(Path(args.conflict_eval), retriever, llm))
+                     else conflict_evaluation(Path(args.conflict_eval), retriever, llm, pause=args.pause))
         if args.skip_conflicts and llm is not None:
             not_measured["conflict_quality"] = "--skip-conflicts: 충돌 지적 정확도는 측정하지 않고 후보 재현율만 기록"
     except Exception as exc:  # 예상하지 못한 오류도 이미 계산한 검색 결과 저장을 막지 않는다(#58).
@@ -562,6 +597,9 @@ def main():
             "corpus_sha256": hashlib.sha256(corpus_text.encode("utf-8")).hexdigest(),
             "corpus_revisions": [r["revision_id"] for r in regulations],
             "eval_set_sha256": hashlib.sha256(Path(args.eval).read_bytes()).hexdigest(), "eval_cases": len(cases),
+            "conflict_set_sha256": hashlib.sha256(Path(args.conflict_eval).read_bytes()).hexdigest()
+            if Path(args.conflict_eval).is_file() else None,
+            "conflict_code_sha256": hashlib.sha256(Path(ROOT / "hsrule/conflict.py").read_bytes()).hexdigest(),
             "eval_split": args.split,
             "embedding_model": embeddings.model_name, "chunk_params": {"max_tokens": 128, "overlap_tokens": 16},
             "tokenizer": type(embeddings.tokenizer).__name__ if args.mode == "standin" else embeddings.model_name,
