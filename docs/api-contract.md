@@ -144,9 +144,10 @@ PDF 한 파일당 최대 20 MiB·1,000페이지이며, 같은 SHA-256의 파일�
   - 근거는 질의와 같은 규칙으로 현재 시행 개정, 조문 라벨, 문자 범위와 발췌의 SHA-256을 원천 DB와 대조합니다. 관리자 분석은 비공개 규정도 허용합니다. 오래된 발췌 등 검증 실패가 하나라도 있으면 `502 rag_invalid_response`를 반환합니다. 서버가 공식 원문 링크와 최대 300자의 규정 발췌(잘리면 `…` 추가)를 원천 DB로 만듭니다.
   - 권고: `recommendation_details`는 `{text,regulation,article,evidence}` 최대 10개입니다. `recommendations`는 기존 화면용 문자열로, 서버가 details로 `- 권고 (근거: 규정 조문)`(영어는 `basis`) 줄을 만듭니다.
   - `summary`도 서버가 처리 범위와 확인한 지적(원천 DB 제목)으로 만듭니다. 문구는 어댑터 요약(`hsrule/conflict.py`)과 같고, 다르면 `tests/test_official_api.py`의 `ConflictSummaryTests`가 실패합니다.
-  - 처리 범위 `scope`: `{characters_total,characters_analyzed,passages_total,passages_analyzed,passages_without_candidates,batches_total,batches_analyzed,truncated,stopped_for_time,dropped_findings,dropped_recommendations,limits,complete}`. 수가 서로 모순되면(분석 > 전체 등) 502입니다.
-  - 분량·시간 한도로 잘렸거나 미검토 문단, 규정 후보가 없는 문단, 검증에서 제외된 지적이 있으면 `scope.complete=false`입니다. 충돌 0건이라도 미완료 상태를 표시합니다. `dropped_findings`와 `dropped_recommendations`에는 제외된 지적과 권고의 수가 각각 들어갑니다.
+  - 처리 범위 `scope`: `{characters_total,characters_analyzed,passages_total,passages_analyzed,passages_without_candidates,batches_total,batches_analyzed,truncated,stopped_for_time,stopped_for_rate_limit,dropped_findings,dropped_recommendations,limits,complete}`. 수가 서로 모순되면(분석 > 전체 등) 502입니다.
+  - 분량·시간·모델 호출 한도로 중단됐거나 미검토 문단, 규정 후보가 없는 문단, 검증에서 제외된 지적이 있으면 `scope.complete=false`입니다. 충돌 0건이라도 미완료 상태를 표시합니다. `dropped_findings`와 `dropped_recommendations`에는 제외된 지적과 권고의 수가 각각 들어갑니다.
   - 공개 HTTP 분석의 검색·모델 호출은 요청이 접수된 뒤 105초까지의 시간을 파일 읽기·텍스트 추출과 공유합니다. 추출 전후 또는 PDF 페이지 사이에서 시간이 지났으면 `504 rag_timeout`을 반환합니다. 검색·모델 실행 중 마감에 도달하면 끝난 배치의 결과와 `scope.stopped_for_time=true`를 반환합니다. 한 페이지의 동기 파싱은 끝날 때까지 진행합니다. 로컬 분석기의 기본 상한은 300초입니다. [Cloudflare 연결 제한](https://developers.cloudflare.com/fundamentals/reference/connection-limits/)
+  - 완료 배치 이후 모델 호출 한도에 도달하면 검증된 지적·권고와 `scope.stopped_for_rate_limit=true`를 담은 부분 결과를 반환합니다. 모델 검토를 마친 배치가 없으면 `503 rag_rate_limited`를 반환합니다.
   - 어댑터 출력에 `scope`·근거가 없거나 형식이 맞지 않으면 502입니다.
 - `POST /export/pdf`, `POST /export/docx`는 `{content,title?,question?,sources?}`를 받아 파일을 반환합니다. `sources`에는 질의 응답의 출처 객체를 그대로 보냅니다(`kind`가 없으면 PDF 형식으로 봅니다). 공식 규정 출처는 `제목 조문 (공식 규정, 시행 날짜) 공식 원문 주소`로 적고, `url`·`api_url`·선택 필드 `revision_api_url`이 서버가 만드는 값과 다르면 422입니다. PDF는 환경에서 나눔고딕·맑은 고딕·AppleGothic을 찾으면 해당 폰트를 포함합니다. 폰트가 없으면 PDF 뷰어의 한국어 CID 폰트 지원이 필요합니다. PDF 이모지와 특수 문자는 폰트 범위에 따르며 DOCX 글꼴 표시는 클라이언트 환경에 따릅니다.
 

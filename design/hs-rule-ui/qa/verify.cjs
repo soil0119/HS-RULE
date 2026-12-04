@@ -147,6 +147,13 @@ async function checkConflictEvidence() {
     view.responses.push(json({ ...partial, scope: { ...partial.scope, stopped_for_time: false } })); await view.$('#start-conflict').click();
     ok(view.$('#conflict-scope').textContent.includes(korean ? '분량 한도' : 'size limit'), 'size limit is shown separately from a time limit');
 
+    const limited = { ...result, scope: { ...partial.scope, stopped_for_time: false, stopped_for_rate_limit: true } };
+    view.responses.push(json(limited)); await view.$('#start-conflict').click();
+    const limitedScope = view.$('#conflict-scope').textContent;
+    ok(limitedScope.includes(korean ? '모델 호출 한도' : 'model rate limit') &&
+      !limitedScope.includes(korean ? '분량 한도' : 'size limit'), 'model quota is displayed as the reason for a partial review');
+    ok(panel.querySelectorAll('a').some(link => link.href === address), 'model quota preserves verified evidence links');
+
     view.responses.push(json({ code: 'rag_timeout', request_id: 'time-limit-req' }, 504)); await view.$('#start-conflict').click();
     ok(panel.textContent.includes(korean ? '요청 시간이 초과되었습니다' : 'request timed out') && panel.textContent.includes('time-limit-req'), 'server timeout has localized error and request ID');
     view.responses.push(json({ code: 'rag_rate_limited' }, 503)); await panel.querySelector('button').click();
