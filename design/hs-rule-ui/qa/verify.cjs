@@ -42,12 +42,12 @@ function environment(filename='index.html',width=1440,entries={},options={}) {
   const context={document,location,navigator:{platform:'MacIntel'},console,URL,URLSearchParams,FormData,File,Blob,Response,AbortController,CustomEvent:class{constructor(type,options){this.type=type;this.detail=options?.detail;}},XMLHttpRequest:XHR,crypto:require('node:crypto').webcrypto,
     localStorage:{getItem:key=>memory.get(key)??null,setItem:(key,value)=>memory.set(key,String(value)),removeItem:key=>memory.delete(key)},
     matchMedia:query=>({matches:query.includes('reduced-motion')?!!options.reducedMotion:query.includes('760px')?width<=760:query.includes('coarse')?width<=760:false,addEventListener(){}}),
-    setTimeout:callback=>{const id=++timerId;timers.set(id,callback);return id;},clearTimeout:id=>timers.delete(id),addEventListener(type,callback){(listeners[type]??=[]).push(callback);},dispatchEvent(event){for(const handler of listeners[event.type]||[])handler(event);return true;},open(url){const p={location:{href:url},opener:null,closed:false,close(){this.closed=true;}};opened.push(p);return p;},
+    setTimeout:(callback,delay=0)=>{const id=++timerId;timers.set(id,{callback,delay});return id;},clearTimeout:id=>timers.delete(id),addEventListener(type,callback){(listeners[type]??=[]).push(callback);},dispatchEvent(event){for(const handler of listeners[event.type]||[])handler(event);return true;},open(url){const p={location:{href:url},opener:null,closed:false,close(){this.closed=true;}};opened.push(p);return p;},
     scrollTo(options){this.scrollPosition=options;},
     fetch:async(path,options={})=>{fetchCalls.push({path,...options});const response=responses.shift();if(response instanceof Error)throw response;if(typeof response==='function')return response();return response||new Response('Unavailable',{status:503});}
   };
   context.window=context;const scope=vm.createContext(context);vm.runInContext(fs.readFileSync(project+'/i18n.js','utf8'),scope);vm.runInContext(fs.readFileSync(project+'/api.js','utf8'),scope);
-  return {context,scope,document,memory,fetchCalls,responses,xhrCalls,xhrResponses,opened,stepTimer(){const entry=timers.entries().next().value;if(!entry)return false;timers.delete(entry[0]);entry[1]();return true;},$:selector=>document.querySelector(selector),all:selector=>document.querySelectorAll(selector),boot(){vm.runInContext(fs.readFileSync(project+'/app.js','utf8'),scope);},async windowEvent(type){for(const callback of listeners[type]||[])await callback();}};
+  return {context,scope,document,memory,fetchCalls,responses,xhrCalls,xhrResponses,opened,stepTimer(maxDelay=Infinity){const entry=Array.from(timers.entries()).find(([,timer])=>timer.delay<=maxDelay);if(!entry)return false;timers.delete(entry[0]);entry[1].callback();return true;},$:selector=>document.querySelector(selector),all:selector=>document.querySelectorAll(selector),boot(){vm.runInContext(fs.readFileSync(project+'/app.js','utf8'),scope);},async windowEvent(type){for(const callback of listeners[type]||[])await callback();}};
 }
 const json=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:{'Content-Type':'application/json'}});
 const pdf=(name='test.pdf',size=32,type='application/pdf')=>new File([Buffer.concat([Buffer.from('%PDF-1.7\n'),Buffer.alloc(Math.max(0,size-9))])],name,{type});
@@ -350,6 +350,13 @@ async function checkAdminOverview() {
   if(process.argv.includes('--feedback-only')){console.log('Language switch and animated examples: PASS');return;}
   await checkRagSettings();await checkAdminOverview();await checkOfficialSources();await checkConflictEvidence();
   const e=environment(),api=e.context.HSRuleAPI;
+  let deliverAnswer;
+  e.responses.push(()=>new Promise(resolve=>{deliverAnswer=resolve;}));
+  const slowAnswer=api.query('Slow question');
+  e.stepTimer(105000);
+  ok(!e.fetchCalls.at(-1).signal.aborted,'query waits for the API deadline');
+  deliverAnswer(json(answer()));
+  ok((await slowAnswer).found,'slow server answer reaches the client');
   e.responses.push(json(answer()));const history=Array.from({length:16},(_,i)=>({role:i%2?'assistant':'user',content:'prior '+i}));history.push({role:'system',content:'must be excluded'});await api.query('  질문  ',history,'en');let call=e.fetchCalls.at(-1),body=JSON.parse(call.body);ok(body.question==='질문'&&body.language==='en'&&body.messages.length===12,'query language and max 12 prior messages');ok(body.messages.every(m=>['user','assistant'].includes(m.role))&&!call.headers.Authorization,'history roles and public query');
   await assert.rejects(api.query('a'.repeat(2001)),err=>err.code==='question_too_long');checks++;await assert.rejects(api.query(' '),err=>err.code==='question_required');checks++;
   await assert.rejects(api.uploaded(),err=>err.status===401);checks++;api.saveToken('test-only-session');e.responses.push(json({rules:[]}));await api.uploaded();ok(e.fetchCalls.at(-1).headers.Authorization==='Bearer test-only-session','admin bearer compatibility');

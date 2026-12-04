@@ -1,18 +1,20 @@
 import logging
 import re
 from dataclasses import replace
+from inspect import signature
 from threading import BoundedSemaphore
 from time import monotonic
 from typing import Annotated, Literal
 from urllib.parse import urlsplit
 from uuid import uuid4
 
+from anyio import CancelScope, Event, create_task_group, move_on_after
 from fastapi import Depends, FastAPI, File, Form, Path, Request, UploadFile
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from starlette.exceptions import HTTPException
-from starlette.types import ASGIApp, Receive, Scope, Send
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from hsrule_web.auth import LoginLimiter, LoginRequest, LoginResponse, issue_token, optional_admin, require_admin
 from hsrule_web.contracts import (
@@ -29,6 +31,7 @@ from hsrule_web.official import (
     LISTED_STATUSES, MAX_HISTORY, REGULATION_ID_PATTERN, OfficialSource, article_item, listed, not_found,
     regulation_summary, require_official, revision_meta, session_dsn, snapshot_info, verify_citation,
 )
+from hsrule_web.query_budget import QueryBudget
 from hsrule_web.rag_settings import (
     ActiveRagSettings, RAG_SETTINGS_BODY_LIMIT, RAG_SETTINGS_PATH, RagSettingsStore, RagSettingsValues,
     router as rag_settings_router,
@@ -40,6 +43,7 @@ NO_CACHE = {"Cache-Control": "no-store"}
 DEV_ORIGIN = re.compile(r"https?://(?:localhost|127\.0\.0\.1)(?::[0-9]{1,5})?")
 EXPOSE_HEADERS = ["X-Request-ID", "Content-Disposition", "Content-Range", "Retry-After"]
 LOGIN_BODY = 16 * 1024
+QUERY_REQUEST_SECONDS = 105  # UI 120초와 운영 프록시 125초 안에 JSON 응답을 보낸다.
 CONFLICT_REQUEST_SECONDS = 105  # 120초 UI / 125초 운영 프록시 전에 근거 확인과 응답 시간 확보
 BODY_LIMITS = {
     "/login": LOGIN_BODY,
@@ -341,18 +345,22 @@ def create_app(
                                  content_disposition_type="inline", headers={"X-Content-Type-Options": "nosniff"})
 
     @app.post("/query", response_model=QueryResponse, response_model_exclude_none=True, max_body_size=MAX_JSON_BODY)
-    def query(data: QueryRequest):
+    def query(data: QueryRequest, request: Request):
         backend = require_rag(rag_backend)
         if document_store is None and official_source is None:
             get_store()  # 출처를 확인할 저장소가 없으면 모델을 부르기 전에 503
+        budget = request.state.query_budget
+        options = {"budget": budget} if "budget" in signature(backend.answer).parameters else {}
         result = call_rag(backend.answer, RagAnswer, data.question.strip(),
                           [message.model_dump() for message in data.messages],
-                          include_private=False, language=data.language)
+                          include_private=False, language=data.language, **options)
+        budget.remaining()  # 마감 또는 연결 종료 후에는 근거 확인을 시작하지 않는다.
         # 출처는 형식별 저장소로 확인한다. 쓰지 않는 저장소가 설정되지 않았거나 고장이어도 답변은 낸다.
         official = [ref for ref in result.sources if isinstance(ref, OfficialSourceReference)]
         pdfs = [ref for ref in result.sources if isinstance(ref, SourceReference)]
-        verified = dict(verified_sources(get_store(), pdfs) if pdfs else {})
+        verified = verified_sources(get_store(), pdfs, budget) if pdfs else {}
         if official:
+            budget.remaining()
             verified.update(verified_official_sources(get_official(), official, include_private=False))
         sources = [verified[id(ref)] for ref in result.sources]
         if result.found and not sources:
@@ -456,10 +464,70 @@ class RequestAdmission:
             await response(scope, receive, send)
             return
         try:
-            await self.app(scope, receive, send)
+            if path == "/query" and request.method == "POST":
+                await self.query(request, receive, send)
+            else:
+                await self.app(scope, receive, send)
         finally:
             if limited:
                 self.slots.release()
+
+    async def query(self, request: Request, receive: Receive, send: Send) -> None:
+        request.state.query_budget = QueryBudget(monotonic() + QUERY_REQUEST_SECONDS)
+        body_received, disconnected, finished = Event(), Event(), Event()
+        work = CancelScope()
+        response_started = False
+
+        async def read_request() -> Message:
+            if body_received.is_set():
+                await disconnected.wait()
+                return {"type": "http.disconnect"}
+            message = await receive()
+            if message["type"] == "http.disconnect":
+                disconnected.set()
+                work.cancel()
+            elif not message.get("more_body", False):
+                body_received.set()
+            return message
+
+        async def watch_disconnect() -> None:
+            # The app reads the body first. Only this watcher reads ASGI messages after that.
+            await body_received.wait()
+            if (await receive())["type"] == "http.disconnect":
+                disconnected.set()
+                work.cancel()
+
+        async def send_response(message: Message) -> None:
+            nonlocal response_started
+            if not work.cancel_called:
+                if message["type"] == "http.response.start":
+                    response_started = True
+                await send(message)
+
+        async def run_query() -> None:
+            try:
+                with work:
+                    await self.app(request.scope, read_request, send_response)
+            finally:
+                finished.set()
+
+        async with create_task_group() as tasks:
+            tasks.start_soon(run_query)
+            tasks.start_soon(watch_disconnect)
+            with move_on_after(QUERY_REQUEST_SECONDS) as timer:
+                await finished.wait()
+            if timer.cancel_called:
+                work.cancel()
+                if not disconnected.is_set() and not response_started:
+                    if not hasattr(request.state, "request_id"):
+                        request.state.request_id = uuid4().hex
+                    response = error_response(request, APIError(
+                        504, "rag_timeout", "질의가 제한 시간 안에 끝나지 않았습니다."
+                    ))
+                    set_response_headers(request, response, self.public_origin)
+                    await response(request.scope, receive, send)
+            # Wait for any synchronous stage already in progress before releasing the admission slot.
+            tasks.cancel_scope.cancel()
 
 
 def valid_host(authority: str, allowed_hosts: tuple[str, ...]) -> bool:
@@ -485,12 +553,14 @@ def verified_official_sources(official: OfficialSource, references: list[Officia
     return sources
 
 
-def verified_sources(store: DocumentStore, references: list[SourceReference]) -> dict[int, PdfQuerySource]:
+def verified_sources(store: DocumentStore, references: list[SourceReference],
+                     budget: QueryBudget) -> dict[int, PdfQuerySource]:
     sources = {}
     metadata_cache: dict[str, DocumentMetadata] = {}
     for reference in references:
         document_id = reference.document_id
         if document_id not in metadata_cache:
+            budget.remaining()
             document = store.get(document_id)
             if (document is None or document.metadata.visibility != "public"
                     or not store.file_path(document_id).is_file()):

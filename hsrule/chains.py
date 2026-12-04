@@ -1,7 +1,7 @@
 """LangChain Retriever·Runnable·대화 이력·한영 답변 체인 (#27)."""
 import re
 import time
-from typing import Any
+from typing import Any, Callable
 
 from langchain_core.documents import Document
 from langchain_core.messages import AIMessage, HumanMessage
@@ -65,11 +65,14 @@ class RegulationRetriever(BaseRetriever):
     k: int | None = None
 
     timeout_ms: int | None = None
+    time_left: Callable[[], float] | None = None
 
     def _get_relevant_documents(self, query: str, *, run_manager=None) -> list[Document]:
         options = {}
         if self.timeout_ms is not None and accepts(self.searcher.search, "timeout_ms"):
             options["timeout_ms"] = self.timeout_ms  # 요청 마감에 맞춘 DB 질의 시간 상한(#51)
+        if self.time_left is not None and accepts(self.searcher.search, "time_left"):
+            options["time_left"] = self.time_left
         hits = self.searcher.search(query, include_private=self.include_private, k=self.k,
                                     regulation_ids=self.regulation_ids, revision_ids=self.revision_ids, **options)
         return [Document(page_content=hit["content"], metadata={
@@ -326,7 +329,7 @@ def _retry_after(exc) -> float | None:
 
 
 def invoke_within(llm, messages, remaining, *, sleep=time.sleep, attempts: int = MODEL_ATTEMPTS,
-                  usage: dict | None = None) -> str:
+                  usage: dict | None = None, budget=None) -> str:
     """요청 마감 안에서 모델을 호출하고 응답 문자열을 돌려준다(#51).
 
     - 호출·재시도 직전에 남은 시간을 확인하고, MIN_CALL_SECONDS보다 적으면 DeadlineReached를 낸다.
@@ -345,7 +348,7 @@ def invoke_within(llm, messages, remaining, *, sleep=time.sleep, attempts: int =
         if usage is not None:
             usage["calls"] += 1
         try:
-            message = bound.invoke(messages)
+            message = budget.invoke(bound, messages) if budget is not None else bound.invoke(messages)
         except Exception as exc:
             if attempt == attempts or not is_retryable_error(exc):
                 raise
@@ -358,7 +361,7 @@ def invoke_within(llm, messages, remaining, *, sleep=time.sleep, attempts: int =
                 usage["retries"] += 1
             if is_generation_failure(exc) and hasattr(llm, "bind"):
                 model = llm.bind(temperature=GENERATION_RETRY_TEMPERATURE)
-            sleep(wait)
+            (budget.sleep if budget is not None else sleep)(wait)
             continue
         if usage is not None:
             metadata = getattr(message, "usage_metadata", None) or {}
@@ -413,20 +416,26 @@ class RegulationChain:
         left = self.remaining_seconds(inputs)
         if left < MIN_CALL_SECONDS:
             raise DeadlineReached("질의에 허용된 시간을 넘겼습니다.")
+        budget = inputs.get("query_budget")
         retriever = RegulationRetriever(searcher=self.searcher, include_private=inputs["include_private"],
-                                        k=self.k, timeout_ms=max(1, int(left * 1000)))
+                                        k=self.k, timeout_ms=max(1, int(left * 1000)),
+                                        time_left=budget.remaining if budget is not None else None)
         docs = label_documents(retriever.invoke(inputs["search_query"]))
+        if budget is not None:
+            budget.remaining()
         kept, dropped = fit_context(docs, inputs["language"], inputs["evidence_budget"], self.count_tokens)
         inputs["dropped_for_context"] = dropped
         return kept
 
     def remaining_seconds(self, inputs: dict) -> float:
-        return self.max_total_seconds - (self.clock() - inputs["started_at"])
+        remaining = self.max_total_seconds - (self.clock() - inputs["started_at"])
+        budget = inputs.get("query_budget")
+        return remaining if budget is None else min(remaining, budget.remaining())
 
     def call_model(self, inputs: dict, messages: list) -> str:
         """재작성·답변·형식 재시도 등 모든 모델 호출이 같은 요청 마감을 공유한다(#51)."""
         return invoke_within(self.llm, messages, lambda: self.remaining_seconds(inputs), sleep=self.sleep,
-                             usage=inputs.setdefault("usage", new_usage()))
+                             usage=inputs.setdefault("usage", new_usage()), budget=inputs.get("query_budget"))
 
     def _generate(self, inputs: dict) -> str:
         return self.call_model(inputs, self._answer_prompt.format_messages(
@@ -463,9 +472,11 @@ class RegulationChain:
                 "question": asked, "context": max(0, min(self.max_context_tokens, available))}
 
     def prepare(self, question: str, messages: list[dict] | None = None, *, include_private: bool = False,
-                language: str = "ko") -> dict:
+                language: str = "ko", budget=None) -> dict:
         """답변 생성 전까지(검색 질문 → 검색 → 근거 문자열)만 실행한다."""
         inputs = self._new_state(question, messages, include_private, language)
+        if budget is not None:
+            inputs["query_budget"] = budget
         inputs["search_query"] = self._search_query(inputs)
         inputs["docs"] = self._retrieve(inputs)
         inputs["evidence"] = format_evidence(inputs["docs"], language)

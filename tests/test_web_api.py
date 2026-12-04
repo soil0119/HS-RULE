@@ -1,12 +1,14 @@
 import asyncio
 import hashlib
 import io
+import json
 import sys
 import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
-from threading import Barrier, Event
 from pathlib import Path
+from threading import Barrier, BoundedSemaphore, Event
+from unittest.mock import patch
 
 from docx import Document
 from pdfminer.high_level import extract_text
@@ -364,6 +366,93 @@ class WebStreamingTests(unittest.IsolatedAsyncioTestCase):
 
         await self.app(scope, receive, send)
         return messages
+
+    async def query(self, messages_in):
+        scope = {
+            "type": "http", "asgi": {"version": "3.0", "spec_version": "2.4"},
+            "http_version": "1.1", "method": "POST", "scheme": "http", "path": "/query",
+            "query_string": b"", "headers": [(b"host", b"testserver"), (b"content-type", b"application/json")],
+            "server": ("testserver", 80), "client": ("127.0.0.1", 1234),
+        }
+        messages_out = []
+
+        async def send(message):
+            messages_out.append(message)
+
+        await self.app(scope, messages_in.get, send)
+        return messages_out
+
+    @staticmethod
+    def question(text):
+        messages = asyncio.Queue()
+        messages.put_nowait({"type": "http.request", "body": json.dumps({"question": text}).encode()})
+        return messages
+
+    async def test_query_deadline_includes_receiving_the_body(self):
+        with patch("server.QUERY_REQUEST_SECONDS", 0.05, create=True):
+            messages = await asyncio.wait_for(self.query(asyncio.Queue()), timeout=1)
+        self.assertEqual(messages[0]["status"], 504)
+        error = json.loads(messages[1]["body"])
+        self.assertEqual(error["code"], "rag_timeout")
+        self.assertEqual(error["request_id"].encode(), dict(messages[0]["headers"])[b"x-request-id"])
+
+    async def test_query_deadline_cancels_model_and_releases_slot(self):
+        await self.check_query_cancellation(disconnect=False)
+
+    async def test_query_disconnect_cancels_model_and_releases_slot(self):
+        await self.check_query_cancellation(disconnect=True)
+
+    async def check_query_cancellation(self, *, disconnect):
+        from langchain_core.messages import AIMessage
+
+        from hsrule.adapter import RegulationAdapter
+        from hsrule_web.settings import Settings
+        from server import create_app
+        from tests.test_chains import StubSearcher
+
+        started, stopped = asyncio.Event(), asyncio.Event()
+        reply = AIMessage('{"answer":"No applicable rule.","found":false,"citations":[],"followups":[]}')
+
+        class DelayedModel:
+            def invoke(self, messages):
+                return reply
+
+            async def ainvoke(self, messages):
+                if messages[-1].content == "Slow question":
+                    async def wait_for_provider():
+                        started.set()
+                        try:
+                            await asyncio.Future()
+                        finally:
+                            await asyncio.sleep(0)  # HTTP cleanup may need another loop iteration.
+                            stopped.set()
+
+                    await asyncio.gather(wait_for_provider())
+                return reply
+
+        backend = RegulationAdapter(DelayedModel(), StubSearcher())
+        self.app = create_app(Settings(allowed_hosts=("testserver",)), document_store=self.store, rag_backend=backend)
+        with patch("server.BoundedSemaphore", return_value=BoundedSemaphore(1)), \
+                patch("server.QUERY_REQUEST_SECONDS", 10 if disconnect else 2, create=True):
+            incoming = self.question("Slow question")
+            in_flight = asyncio.create_task(self.query(incoming))
+            try:
+                await asyncio.wait_for(started.wait(), timeout=1)
+                self.assertEqual((await self.get("/rules"))[0]["status"], 429)
+                if disconnect:
+                    incoming.put_nowait({"type": "http.disconnect"})
+                response = await asyncio.wait_for(in_flight, timeout=3)
+                self.assertTrue(stopped.is_set())
+                if disconnect:
+                    self.assertEqual(response, [])
+                else:
+                    self.assertEqual(response[0]["status"], 504)
+                    self.assertEqual(json.loads(response[1]["body"])["code"], "rag_timeout")
+                follow_up = await self.query(self.question("Next question"))
+                self.assertEqual(follow_up[0]["status"], 200)
+            finally:
+                in_flight.cancel()
+                await asyncio.gather(in_flight, return_exceptions=True)
 
     async def test_expensive_request_slots_remain_reserved_until_body_finishes(self):
         all_started = asyncio.Event()

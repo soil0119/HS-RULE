@@ -12,16 +12,17 @@ class RegulationAdapter:
         self._conflicts = ConflictAnalyzer(llm, searcher)
         self._searcher, self._k, self._history_limit = searcher, k, history_limit
 
-    def answer_details(self, question, messages, include_private=False, *, language="ko") -> dict:
+    def answer_details(self, question, messages, include_private=False, *, language="ko", budget=None) -> dict:
         """웹 API와 같은 경로의 전체 결과. 로컬 시연·평가가 쓴다(#49·#76).
 
         answer()는 이 결과에서 계약 키만 고른다. 추가 질문·수치 검사·호출 수 같은 진단 값은
         웹 응답 계약에 없으므로 여기서만 본다.
         """
-        return self._answerer.answer(question, messages, include_private=include_private, language=language)
+        return self._answerer.answer(question, messages, include_private=include_private, language=language,
+                                     budget=budget)
 
-    def answer(self, question, messages, include_private=False, *, language="ko") -> dict:
-        result = self.answer_details(question, messages, include_private, language=language)
+    def answer(self, question, messages, include_private=False, *, language="ko", budget=None) -> dict:
+        result = self.answer_details(question, messages, include_private, language=language, budget=budget)
         return {key: result[key] for key in ANSWER_KEYS}
 
     def describe(self) -> dict:

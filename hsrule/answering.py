@@ -160,13 +160,14 @@ class CitedAnswerer:
         self.llm, self.max_parse_attempts = llm, max_parse_attempts
 
     def answer(self, question: str, messages: list[dict] | None = None, *, include_private: bool = False,
-               language: str = "ko") -> dict:
+               language: str = "ko", budget=None) -> dict:
         """답변 결과: answer·found·sources·followups와 함께 clarification(추가 질문)·grounding(수치 검사)을 준다.
 
         웹 API가 아직 구조화 필드를 쓰지 않아도 보이도록, 추가 질문과 근거 미확인 안내는 answer 본문에도 넣는다.
         """
         try:
-            state = self.chain.prepare(question, messages, include_private=include_private, language=language)
+            state = self.chain.prepare(question, messages, include_private=include_private, language=language,
+                                       budget=budget)
         except ValueError:
             raise
         except Exception as exc:
