@@ -15,6 +15,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import statistics
 import subprocess
 import sys
@@ -28,7 +29,7 @@ if str(ROOT) not in sys.path:
 
 from scripts.run_rag_eval import (DEFAULT_REGULATION, KS, case_rank, case_targets, hit_key,  # noqa: E402
                                   load_env_file, percentile, retrieval_metrics)
-from hsrule.official_indexer import IndexingError, validate_embeddings  # noqa: E402
+from hsrule.official_indexer import IndexingError, embedding_version, validate_embeddings  # noqa: E402
 
 BASELINE = {"k": 6, "candidates": 20, "weights": {"article": 3.0, "keyword": 1.0, "vector": 1.0},
             "min_cosine": 0.25, "expand_addenda": False, "expand_references": True}
@@ -44,6 +45,11 @@ VARIANTS = {
     "min_cosine_0.35": {"min_cosine": 0.35},
     "addenda_on": {"expand_addenda": True},
     "references_off": {"expand_references": False},
+}
+QUERY_EXPANSIONS = {
+    "expand_early_graduation": (r"\b(?:graduate\s+early|early\s+graduation)\b", "조기졸업"),
+    "expand_grade_scale": (r"(?:평점.*(?:몇\s*점|성적|등급)|(?:몇\s*점|성적|등급).*평점)", "성적분류 성적등급"),
+    "expand_admission_capacity": (r"입학\s*정원", "학부 학과 모집단위"),
 }
 DEFAULT_CHUNKING = (128, 16)
 
@@ -94,15 +100,19 @@ def search_query(case: dict) -> str | None:
     return case["question"]
 
 
-def measure(retriever, cases) -> dict:
+def measure(retriever, cases, *, query_expansion: tuple[str, str] | None = None) -> dict:
     """검색 지표: Recall@1/3/5·MRR(정답 있는 사례), 근거 없음의 잘못된 매칭·누락, 삭제 조항, 지연."""
     rows, misses, false_matches, unanswerable, deleted, latencies, skipped = [], [], 0, 0, [], [], []
+    expanded = []
     for case in cases:
         query = search_query(case)
         if not query:
             skipped.append({"id": case["id"], "reason": "후속 질문에 search_query가 없음"})
             continue
         started = time.perf_counter()
+        if query_expansion and re.search(query_expansion[0], query, re.I):
+            query = f"{query} {query_expansion[1]}"
+            expanded.append(case["id"])
         hits = retriever.search(query)
         latencies.append(time.perf_counter() - started)
         targets = case_targets(case)
@@ -125,7 +135,7 @@ def measure(retriever, cases) -> dict:
                                               for t in sorted({r["type"] for r in rows})},
             "false_match_rate": (false_matches / unanswerable) if unanswerable else None,
             "unanswerable_cases": unanswerable, "deleted_regressions": deleted, "misses": misses,
-            "skipped": skipped, "per_case": rows,
+            "skipped": skipped, "expanded_cases": expanded, "per_case": rows,
             "latency": {"p50": percentile(latencies, .5), "p95": percentile(latencies, .95),
                         "mean": statistics.fmean(latencies) if latencies else None}}
 
@@ -160,7 +170,10 @@ def run(args) -> dict:
         cases = [case for case in cases if case.get("split") == args.split]
     if args.language != "all":
         cases = [case for case in cases if case.get("language", "ko") == args.language]
-    names = [name for name in VARIANTS if not args.only or name in args.only.split(",")]
+    variants = VARIANTS | {name: {"query_expansion": expansion} for name, expansion in QUERY_EXPANSIONS.items()}
+    names = [name for name in variants if name in args.only.split(",")] if args.only else list(VARIANTS)
+    if not names:
+        raise IndexingError("선택한 검색 실험이 없습니다.")
     chunkings = [tuple(int(x) for x in item.split(":")) for item in args.chunking.split(",")]
     models = args.models.split(",") if args.models else [None]
     repository = OfficialRepository(args.database_url)
@@ -176,14 +189,15 @@ def run(args) -> dict:
                 raise IndexingError(f"{embeddings.model_name} {chunking}: {len(index['failed'])}개 규정의 색인에 실패했습니다.")
             group = f"{embeddings.model_name}·{chunking[0]}/{chunking[1]}"
             for name in names if (model_name, chunking) == (models[0], chunkings[0]) else ["baseline"]:
-                config = {**BASELINE, **VARIANTS[name]}
+                config = {**BASELINE, **variants[name]}
                 retriever = HybridRetriever(repository, embeddings, **{key: config[key] for key in (
                     "k", "candidates", "weights", "min_cosine", "expand_addenda", "expand_references")})
-                metrics = measure(retriever, cases)
+                metrics = measure(retriever, cases, query_expansion=config.get("query_expansion"))
                 label = name if (model_name, chunking) == (models[0], chunkings[0]) else f"{group}"
                 experiments.append({"name": label, "group": group, "config": config,
                                     "chunking": {"max_tokens": chunking[0], "overlap_tokens": chunking[1]},
-                                    "embedding_model": embeddings.model_name, "index": index, "metrics": metrics})
+                                    "embedding_model": embeddings.model_name, "embedding_version": embedding_version(embeddings),
+                                    "index": index, "metrics": metrics})
     baseline = experiments[0]
     for experiment in experiments[1:]:
         experiment["judgement"] = judge(baseline, experiment)
@@ -239,7 +253,10 @@ def to_markdown(result: dict) -> str:
              "| 실험 | 바꾼 설정 | 임베딩·청크 | Recall@1/3/5 | MRR | 근거 없음 잘못된 매칭 | 삭제 회귀 | 지연 p95(s) | 판정 |",
              "|---|---|---|---|---|---|---|---|---|"]
     for item in result["experiments"]:
-        m, changed = item["metrics"], VARIANTS.get(item["name"], {"group": item["group"]})
+        m = item["metrics"]
+        changed = VARIANTS.get(item["name"], {"group": item["group"]})
+        if item["name"] in QUERY_EXPANSIONS:
+            changed = {"query_expansion": QUERY_EXPANSIONS[item["name"]], "expanded_cases": len(m["expanded_cases"])}
         recall = "/".join(fmt(m["recall"][f"@{k}"]) for k in KS)
         verdict = item["judgement"]["verdict"]
         reasons = "; ".join(item["judgement"]["reasons"])
@@ -259,7 +276,7 @@ def main(argv=None) -> int:
     parser.add_argument("--models", help="비교할 임베딩 모델(쉼표 구분, 384차원). 기본은 MiniLM 하나")
     parser.add_argument("--chunking", default=f"{DEFAULT_CHUNKING[0]}:{DEFAULT_CHUNKING[1]}",
                         help="청크 토큰:겹침 목록(쉼표 구분). 바꿀 때마다 색인을 다시 만든다")
-    parser.add_argument("--only", help="실행할 설정 이름(쉼표 구분). 기본은 전체")
+    parser.add_argument("--only", help="실행할 설정 이름(쉼표 구분). 질의 확장 실험은 이 옵션으로 선택")
     parser.add_argument("--snapshot")
     parser.add_argument("--corpus", default=str(ROOT / "tests/fixtures/hansung_rules_excerpt.txt"))
     parser.add_argument("--eval", default=str(ROOT / "eval/regulation_eval.jsonl"))
