@@ -30,10 +30,17 @@ COPY hsrule_web ./hsrule_web
 COPY hsrule/__init__.py hsrule/migrations.py ./hsrule/
 COPY hsrule_crawler/*.py ./hsrule_crawler/
 COPY deploy/bootstrap.py ./deploy/bootstrap.py
-RUN install -d -m 0700 -o 65532 -g 65532 /data/uploads
+RUN install -d -m 0700 -o 65532 -g 65532 /data/uploads /data/collection-jobs
 USER 65532:65532
 EXPOSE 8000
 CMD ["uvicorn", "server:create_app", "--factory", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers", "--forwarded-allow-ips=172.30.82.10", "--no-access-log"]
+
+FROM api AS collection-worker
+USER root
+RUN python -m pip install --no-cache-dir 'filelock==4.3.0' \
+    && install -d -m 0700 -o 65532 -g 65532 /data/collection-staging
+USER 65532:65532
+CMD ["python", "-m", "hsrule_crawler.collection_worker", "--jobs-dir", "/data/collection-jobs", "--staging-dir", "/data/collection-staging"]
 
 FROM api AS api-rag
 ARG EMBEDDING_MODEL_REVISION=e8f8c211226b894fcb81acc59f3b34ba3efd5f42

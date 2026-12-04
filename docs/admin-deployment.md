@@ -76,6 +76,18 @@ dc exec -T api python -m hsrule_web.storage_check --verify-hash
 
 관리자 ID·비밀번호는 private env 파일에서 변경한 뒤 `dc up -d --wait --force-recreate api`로 반영한다. 단순 `restart`는 변경된 환경변수를 읽지 않는다. 기존 JWT까지 무효화해야 하면 `SECRET_KEY`도 교체한다. DB 비밀번호 변경은 별도 DBA 작업이다. bootstrap은 기존 역할의 비밀번호를 덮어쓰지 않으므로 env 값만 바꿔서는 DB 비밀번호가 변경되지 않는다.
 
+## 공식 규정 수집 작업자
+
+`collection` 프로필을 시작하면 관리자 운영 현황에서 수집을 요청할 수 있다. `collection-jobs` 볼륨에는 SQLite 작업 상태와 최근 작업 한 건을 보관한다. 작업자는 공개 학교 사이트에 접근하며 `collection-staging` 볼륨에 검토용 `candidate.json`을 저장한다. 작업자에는 운영 원천 DB 연결 문자열과 RAG 자격 증명을 제공하지 않는다.
+
+```sh
+dc --profile collection build collection-worker
+dc --profile collection up -d collection-worker
+dc exec -T collection-worker python -c 'import json; from pathlib import Path; data = json.loads(Path("/data/collection-staging/candidate.json").read_text()); print(data["run_id"], data["complete"], data["counts"])'
+```
+
+작업자는 한 번에 한 건을 실행하며 전체 실행에 30분 한도를 둔다. 다시 시작할 때 전에 실행 중이었던 작업을 중단으로 기록한다. `candidate.json`은 마지막으로 저장한 후보이며 중단·시간 초과·실행 실패 시 앞선 후보를 유지한다. 후보의 실행 번호와 작업 상태가 일치하는지 확인한 뒤, 운영자가 승인한 후보 파일을 [원천 저장과 색인 도구](official-harvest.md)의 입력으로 별도 전달한다.
+
 ## 백업과 복원
 
 기존 [문서 저장소 운영](document-store-ops.md)의 같은 시점 백업 도구를 사용한다. 백업에는 문서 메타데이터·페이지 행과 원본 PDF가 함께 들어간다. 관리자 env와 Tunnel 토큰은 별도 비밀 저장소에 보관한다. 아래 `bootstrap` 서비스 명령 덮어쓰기는 DB 소유자 연결 문자열을 프로세스 인자에 노출하지 않는다.

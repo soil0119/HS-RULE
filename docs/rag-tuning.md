@@ -78,6 +78,29 @@ python scripts/tune_retrieval.py --snapshot latest.json --split tune            
 
 같은 색인에서 비교한 기준선 포함 13개 설정도 채택 후보가 없었다. k=4, 후보 수 10·40, 벡터 가중치 2, 키워드 가중치 2는 Recall@5가 떨어졌고(0.727~0.591), k=8·조항 가중치 1·cosine 0.20/0.30/0.35·부칙 연결·교차 참조 끄기는 MRR·Recall@1 변화가 0.01 미만이었다. 조정 후보가 없어 holdout은 실행하지 않았다. 5위 안에 못 든 사례는 `synonym-grade-point`, `cross-ref-3`, `english-early-grad`, `admission-credit-2014`, `addendum-effective-2016`이다. 이 지표는 검색 후보만 잰다. 결과 파일은 `eval/results/20261204-015335-tune-tune.json`(설정 13개), `20261204-025327-tune-tune.json`(청킹), `20261204-031816-tune-tune.json`(임베딩)이다.
 
+## 질의 확장 비교
+
+2026-12-04, 커밋 `c833d80`의 검색기와 공식 개정 285건(공식 HTML 청크 11,381개)의 복제 색인에서 질의 확장만 비교했다. MiniLM 리비전 `e8f8c211226b894fcb81acc59f3b34ba3efd5f42`, 토크나이저 어휘 해시 `3ac88aa911e7561aa12ebbc171a9cbffc8b88a6ac24d2c26d6bdc139da38b939`, 청크 128/16, 기존 k와 가중치를 사용했다. 공식 스냅샷 SHA-256은 `c110df43dc63a352bb4fbe723d997602d64269b972a99ec2b8f6c521b5ac6510`, 평가셋 SHA-256은 `23db406143a3c89e512d0b82ea0460eed5fe6b73a5669b23a6c55b62f8a8cce5`다.
+
+| 분할 | 실험 | 확장 문항 | Recall@1/3/5 | MRR | 지연 p95(s) | 판정 |
+|---|---|---:|---:|---:|---:|---|
+| tune | 기준선 | 0 | 0.500 / 0.682 / 0.773 | 0.611 | 0.145 | 기준 |
+| tune | 영어 조기졸업 → 조기졸업 | 1 | 0.500 / 0.682 / 0.818 | 0.615 | 0.149 | 최소 개선폭 미달 |
+| tune | 평점 질문 → 성적분류 성적등급 | 2 | 0.500 / 0.636 / 0.727 | 0.596 | 0.164 | Recall@5 하락 |
+| tune | 입학정원 → 학부 학과 모집단위 | 1 | 0.545 / 0.727 / 0.818 | 0.657 | 0.169 | 홀드아웃 비교 선정 |
+| holdout | 기준선 | 0 | 0.280 / 0.480 / 0.520 | 0.375 | 0.179 | 기준 |
+| holdout | 입학정원 → 학부 학과 모집단위 | 0 | 0.280 / 0.480 / 0.520 | 0.375 | 0.194 | 개선 확인 불가 |
+
+순위 지표에는 tune 22건과 holdout 25건이 들어갔다. 모든 실험에서 근거 없음 문항의 후보 발생률은 1.0, 삭제 조항 회귀는 0건이었다. 튜닝의 입학정원 개선은 `cross-ref-3`에서 학칙 제3조가 상위 6개 밖에서 1위로 올라온 결과다. 홀드아웃에서는 확장된 질의가 없었다. 평점 확장은 `program-early-grad`에서 학칙 제40조를 상위 5개 밖으로 밀어냈다. 입학년도와 시행일 질의, 오타 대응은 이 확장으로 검증하지 않았다. 검색 기본값은 유지한다.
+
+`--only`로 다음 실험을 고를 수 있다. 키워드·벡터에 같은 확장문을 한 번씩 사용하고 `expanded_cases`에 실제로 확장한 사례 ID를 남긴다.
+
+```sh
+export EMBEDDING_MODEL_REVISION=e8f8c211226b894fcb81acc59f3b34ba3efd5f42
+python scripts/tune_retrieval.py --snapshot snapshot.json --split tune --only baseline,expand_early_graduation,expand_grade_scale,expand_admission_capacity
+python scripts/tune_retrieval.py --snapshot snapshot.json --split holdout --only baseline,expand_admission_capacity
+```
+
 ## 알려진 실패와 대응 실험
 
 실제 기준선(2026-11-27, Groq `openai/gpt-oss-120b`·MiniLM, 커밋 `9540f90`, 결과는 #77·#78 댓글)에서 확인한 실패와 대응이다.

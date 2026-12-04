@@ -134,6 +134,7 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.65; stroke-linecap: roun
 .reference p { font-size: 13px; margin-top: 6px; color: var(--muted); }
 .reference .text-link { font-size: 13px; }
 .source-links { display: flex; flex-wrap: wrap; gap: 0 14px; }
+.source-links button.text-link { padding: 0; border: 0; background: transparent; text-align: left; }
 .reference-number { font-size: 11px; color: var(--muted); display: block; margin-bottom: 5px; }
 .reference-note { font-size: 12px; color: var(--muted); line-height: 1.7; margin-top: 13px; }
 .inline-state { display: flex; align-items: flex-start; gap: 10px; padding: 14px 0; }
@@ -241,6 +242,17 @@ fieldset:disabled .file-picker { opacity: .5; }
 .source-excerpt { margin: 7px 0; padding-left: 12px; border-left: 2px solid var(--border); white-space: pre-wrap; font-size: 14px; }
 .conflict-results .conflict-recommendations { margin-top: 0; }
 .source-dialog { width: 640px; }
+.official-source-dialog .dialog-content { display: flex; flex-direction: column; max-height: min(42rem, calc(100dvh - 34px)); }
+.official-source-dialog .dialog-heading { margin-bottom: 4px; }
+.official-source-details { margin-bottom: 12px; color: var(--muted); font-size: 13px; }
+.official-source-details:empty, .official-source-dialog .source-links:empty { display: none; }
+.official-source-text { overflow: auto; overscroll-behavior: contain; border-block: 1px solid var(--border); padding: 14px 2px; }
+.official-source-copy { white-space: pre-wrap; line-height: 1.75; }
+.official-source-dialog .source-links { margin-top: 6px; }
+.collection-jobs { border-top: 1px solid var(--border); margin-top: 18px; padding-top: 12px; }
+.collection-jobs .rag-settings-heading { flex-wrap: wrap; align-items: center; margin-bottom: 4px; }
+.collection-jobs h3 { font-size: 16px; }
+.collection-jobs [role="status"] { margin: 8px 0; font-size: 14px; }
 .documents-heading { display: flex; justify-content: space-between; gap: 15px; align-items: center; margin-bottom: 14px; }
 .documents-heading > div { display: flex; align-items: baseline; gap: 10px; }
 .documents-heading span { font-size: 12px; color: var(--muted); }
@@ -321,6 +333,10 @@ dialog::backdrop { background: oklch(0.15 0.004 260 / .35); }
 .rag-settings-heading p { color: var(--muted); font-size: 13px; }
 .rag-settings-status { font-size: 13px; margin: 8px 0; }
 .rag-settings-versions { margin: 14px 0 18px; }
+.rag-history { border-top: 1px solid var(--border); margin-top: 24px; padding-top: 16px; }
+.rag-history ul { list-style: none; padding: 0; }
+.rag-history li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; padding: 10px 0; border-bottom: 1px solid var(--border); }
+.rag-history time { display: block; font-size: 12px; color: var(--muted); }
 .rag-settings-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 28px; padding-bottom: 22px; }
 .rag-evaluation { margin: 18px 0; border-bottom: 1px solid var(--border); padding-bottom: 14px; }
 .rag-evaluation .page-actions { margin: 8px 0; }

@@ -59,6 +59,13 @@ class ExactMatchTests(unittest.TestCase):  # #11
         summary = ev.evaluate_answers([CASE, dict(CASE, id="b")], Answerer([source(url="https://x/")]), CORPUS)["summary"]
         self.assertEqual((summary["regulation_match_rate"], summary["url_match_rate"]), (1.0, 0.0))
 
+    def test_pdf_and_unknown_regulation_do_not_pass_exact_source_checks(self):
+        for wrong in (source(regulation_id="21"), source(regulation_id="pdf:20", source_kind="pdf")):
+            with self.subTest(source=wrong):
+                row = self.row(wrong)
+                self.assertEqual((row["regulation_match"], row["revision_match"], row["url_match"]),
+                                 (False, False, False))
+
     def test_eval_set_names_the_expected_regulation_for_every_answerable_case(self):
         cases = [json.loads(line) for line in (ROOT / "eval/regulation_eval.jsonl").read_text(encoding="utf-8")
                  .splitlines() if line.strip()]
@@ -96,6 +103,16 @@ class ConflictQualityTests(unittest.TestCase):  # #29
         kinds = {(case["type"], case["language"]) for case in cases}
         self.assertTrue({("conflict", "ko"), ("conflict", "en"), ("compliant", "ko"), ("compliant", "en"),
                          ("unrelated", "ko")} <= kinds)
+        english = next(case for case in cases if case["id"] == "conflict-early-grad-en")
+        self.assertEqual(set(ev.case_targets(english)["expected"]), {"20:제40조", "20:제6조", "104:제30조의2"})
+
+    def test_no_recommendations_do_not_count_as_evidence_matches(self):
+        scope = {"passages_analyzed": 2, "passages_total": 2, "passages_without_candidates": 1}
+        entry = {"id": "ok", "type": "compliant", "expected": [], "flagged": [], "scope": scope,
+                 "recommendations_with_evidence": None, "summary": "충돌 없음"}
+        result = ev.conflict_quality([entry], [{"id": "ok", "language": "ko"}])
+        self.assertIsNone(result["recommendations_with_evidence_rate"])
+        self.assertEqual(result["comparison_coverage"], 0.5)
 
     def test_rate_limit_is_its_own_reason(self):
         class Limited(GenericFakeChatModel):

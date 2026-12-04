@@ -32,6 +32,14 @@
             <button class="button" type="button" id="refresh-overview" data-i18n="refresh">새로고침</button>
         </div>
         <dl class="admin-overview-grid" id="admin-overview-status" aria-live="polite"></dl>
+        <section class="collection-jobs" aria-labelledby="collection-jobs-title">
+            <div class="rag-settings-heading">
+                <h3 id="collection-jobs-title" data-i18n="overviewCollectionJobs">수집 작업</h3>
+                <button class="button" type="button" id="start-collection-job" disabled data-i18n="collectionStart">수집 요청</button>
+            </div>
+            <p class="reference-note" data-i18n="collectionHint">수집 결과는 검토용 후보로 저장합니다. 운영 반영은 후보 검토 후 별도로 진행합니다.</p>
+            <p id="collection-job-status" role="status"></p>
+        </section>
         <a class="text-link" href="index.html#library" data-route="library" data-i18n="browseLibrary">규정 문서 열람</a>
     </section>
     <section class="admin-section rag-settings-section" id="rag-settings" tabindex="-1" hidden aria-labelledby="rag-settings-title">
@@ -92,6 +100,15 @@
                 </div>
             </div>
         </fieldset>
+        <section class="rag-history" aria-labelledby="rag-history-title">
+            <div class="documents-heading">
+                <h3 id="rag-history-title" data-i18n="ragHistoryTitle">설정 변경 이력</h3>
+                <button class="button" type="button" id="refresh-rag-history" data-i18n="ragHistoryLoad" disabled>이력 조회</button>
+            </div>
+            <p id="rag-history-status" class="form-hint" role="status"></p>
+            <ul id="rag-history-items"></ul>
+            <button class="button" type="button" id="more-rag-history" data-i18n="ragHistoryMore" hidden>이전 버전 더 보기</button>
+        </section>
     </section>
 
     <div class="admin-layout"><section class="admin-section" id="upload-section" tabindex="-1" data-od-id="upload-section"><h2 data-i18n="uploadTitle">보조 PDF 등록</h2><fieldset id="upload-controls" disabled><legend class="sr-only" data-i18n="uploadTitle">보조 PDF 등록</legend><div class="file-picker" id="dropzone"><svg class="icon" aria-hidden="true"><use href="icons.svg#file"></use></svg><div><strong data-i18n="choosePdfs">PDF를 선택하거나 여기에 놓으세요</strong><p data-i18n="multipleFiles">PDF 전용 · 파일당 최대 20 MiB · 여러 파일 선택 가능 · 원본 저장</p></div><button class="button" id="choose-upload-files" type="button" data-i18n="chooseFiles" data-od-id="choose-upload-files">파일 선택</button><input class="sr-only" type="file" id="upload-files" accept=".pdf,application/pdf" multiple tabindex="-1" aria-label="등록할 PDF 선택" data-i18n-label="choosePdfs" data-od-id="upload-files"></div><div class="form-row"><div class="form-field"><label for="upload-title" data-i18n="optionalTitle">제목 (선택)</label><input id="upload-title" type="text" placeholder="생략하면 파일명으로 구분합니다" data-i18n-placeholder="titlePlaceholder" aria-describedby="upload-title-hint" data-od-id="upload-title"></div><div class="form-field visibility-field"><label for="upload-visibility" data-i18n="visibility">공개 범위</label><select id="upload-visibility" data-od-id="upload-visibility"><option value="private" selected data-i18n="private">비공개</option><option value="public" data-i18n="public">공개</option></select></div></div><p class="form-hint" id="upload-title-hint" data-i18n="visibilityHint">기본값은 비공개입니다. 공개 문서는 로그인 없이 열람할 수 있습니다.</p><div class="queue" id="upload-queue" aria-live="polite"></div><div class="upload-footer"><span id="queue-count" data-i18n="noFilesSelected">선택한 파일 없음</span><button class="button button-primary" id="start-upload" type="button" disabled data-od-id="start-upload"><span data-i18n="storePdfs">PDF 저장</span><svg class="icon" aria-hidden="true"><use href="icons.svg#upload"></use></svg></button></div></fieldset><p class="field-error" id="upload-error" role="alert" hidden></p></section>

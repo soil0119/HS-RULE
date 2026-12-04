@@ -111,6 +111,25 @@ class AdminRagSettingsTests(unittest.TestCase):
         self.assertEqual(stale["code"], "rag_settings_conflict")
         self.assertEqual(client.get(SETTINGS_PATH, headers=auth).json(), saved)
 
+    def test_history_is_admin_only_and_pages_saved_versions_newest_first(self):
+        client, auth = self.build_client()
+        history = SETTINGS_PATH + "/history"
+        self.assertEqual(client.get(history).status_code, 401)
+        self.assertEqual(client.get(history, headers=auth).json(), {"items": [], "next_before": None})
+        for revision in range(12):
+            response = client.put(SETTINGS_PATH, headers=auth, json=REQUEST | {
+                "revision": revision, "retrieval_k": revision + 1,
+            })
+            self.assertEqual(response.status_code, 200, response.text)
+        first = client.get(history, headers=auth).json()
+        self.assertEqual([item["revision"] for item in first["items"]], list(range(12, 2, -1)))
+        self.assertEqual(first["next_before"], 3)
+        second = client.get(history, headers=auth, params={"before": first["next_before"]}).json()
+        self.assertEqual([item["revision"] for item in second["items"]], [2, 1])
+        self.assertIsNone(second["next_before"])
+        self.assertEqual(client.get(history, headers=auth, params={"before": 0}).status_code, 422)
+        self.assertEqual(second["items"][1]["retrieval_k"], 1)
+
     def test_unapplied_migration_leaves_backend_startable(self):
         client, auth = self.build_client(migrate=False)
         self.assertIsNotNone(client.app.state.rag_backend)

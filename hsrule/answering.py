@@ -160,13 +160,14 @@ class CitedAnswerer:
         self.llm, self.max_parse_attempts = llm, max_parse_attempts
 
     def answer(self, question: str, messages: list[dict] | None = None, *, include_private: bool = False,
-               language: str = "ko") -> dict:
+               language: str = "ko", budget=None) -> dict:
         """답변 결과: answer·found·sources·followups와 함께 clarification(추가 질문)·grounding(수치 검사)을 준다.
 
         웹 API가 아직 구조화 필드를 쓰지 않아도 보이도록, 추가 질문과 근거 미확인 안내는 answer 본문에도 넣는다.
         """
         try:
-            state = self.chain.prepare(question, messages, include_private=include_private, language=language)
+            state = self.chain.prepare(question, messages, include_private=include_private, language=language,
+                                       budget=budget)
         except ValueError:
             raise
         except Exception as exc:
@@ -180,8 +181,12 @@ class CitedAnswerer:
                 raise RagError("rag_invalid_response", "질문 재작성 모델의 출력 형식 오류가 반복됐습니다.", "json") from exc
             raise RagError("rag_backend_error", "검색 단계에서 오류가 발생했습니다.", "provider") from exc
         docs = state["docs"]
-        user_texts = [question] + [m.get("content", "") for m in messages or [] if m.get("role") == "user"]
-        provided = detect_conditions(user_texts)
+        user_texts = [state["question"], *(message.content for message in reversed(state["history"])
+                                          if isinstance(message, HumanMessage))]
+        provided = {}
+        for text in user_texts:
+            for key, values in detect_conditions([text]).items():
+                provided.setdefault(key, values)
         interpreted_question = state["search_query"] if state["history"] else state["question"]
         which_regulation = ask_which_regulation(interpreted_question, docs, language, include_private)
         if not docs or which_regulation:

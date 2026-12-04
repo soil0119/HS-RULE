@@ -54,6 +54,20 @@ API 오류 응답에는 문자열 `detail`, 안정적인 `code`, `request_id`가
 - `retrieval_k`는 질의 근거 수 1–12의 정수입니다. `min_cosine`은 벡터 검색만으로 찾은 후보에 적용하는 0–1의 임계값입니다. `capabilities.temperature`가 참이면 `temperature`에 0–1을 보낼 수 있습니다. 값이 생략되거나 `null`이면 기본 온도를 사용합니다. 온도를 직접 넘기지 않는 모델(예를 들어 Gemini 3 계열)은 `temperature: null`로 표시하며 숫자 저장을 거부합니다. 제공자나 모델이 바뀌면 새 연결의 기능 범위에 맞춰 다시 적용합니다.
 - 마이그레이션이나 DB 권한이 준비되지 않으면 설정 경로는 `503 rag_settings_unavailable`을 반환합니다. 현재 앱에 어댑터가 연결되지 않았으면 `503 rag_not_connected`입니다. 시작 시 DB 설정을 읽지 못하면 앱은 환경 설정을 사용하며, 읽지 못한 버전을 적용한 것으로 표시하지 않습니다.
 - PostgreSQL은 버전별 변경값과 저장 시각, 관리자 역할을 기록합니다. 응답에는 실제 관리자 계정명이나 제공자 키가 포함되지 않습니다. 이전 값으로 되돌릴 때는 현재 버전에서 이전 값으로 새 변경을 저장합니다.
+- 관리자 `GET /admin/rag-settings/history`는 `{items,next_before}`를 반환합니다. `items`는 버전·저장 시각·역할·설정값을 담은 최신순 최대 10개입니다. 다음 페이지는 `?before=<next_before>`를 사용하고, 마지막 페이지와 빈 이력의 `next_before`는 `null`입니다. 관리자 화면에서 이전 값을 불러와 확인한 뒤 저장하면 새 버전이 만들어지고, 변경 내역은 보존됩니다.
+
+## 관리자 공식 규정 수집 작업 (#75)
+
+`GET /admin/collection/jobs`와 본문 없는 `POST /admin/collection/jobs`는 관리자 Bearer 토큰을 요구합니다. GET은 작업자의 최근 응답 여부와 가장 최근 작업을 반환합니다. POST는 고정된 전체 수집 작업 한 건을 접수하고 같은 응답 형식으로 202를 반환합니다.
+
+| 필드·상태 | 의미 |
+|---|---|
+| `worker_online`, `latest` | 30초 이내 작업자 신호 여부와 최근 작업 객체. 실행 이력이 없으면 `latest: null`입니다. |
+| `latest.id`, `latest.status` | 작업 ID와 `queued`, `running`, `succeeded`, `partial`, `failed` 중 하나입니다. `succeeded`와 `partial`은 검토용 후보 저장 결과입니다. |
+| `requested_at`, `started_at`, `finished_at` | 작업 시각입니다. 이후 단계의 시각은 해당 단계에 도달할 때까지 `null`입니다. |
+| `run_id`, `targets`, `succeeded`, `failed`, `error` | 후보 저장 후 수집 실행 번호와 대상·성공·실패 건수를 반환합니다. 작업 자체의 실패 사유는 `interrupted`, `timeout`, `collection_failed` 중 하나입니다. |
+
+활성 작업이 있으면 `409 collection_job_in_progress`, 작업자가 연결되지 않았으면 `503 collection_worker_offline`, 작업 상태 저장소 장애는 `503 collection_status_unavailable`입니다. `GET /rules`의 반영된 스냅샷과 `GET /health`의 검색 준비 상태는 별도로 조회합니다. [수집 작업자 운영](admin-deployment.md#공식-규정-수집-작업자)
 
 ## 관리자 공식 규정 검색 점검 (#75)
 
@@ -135,6 +149,8 @@ PDF 한 파일당 최대 20 MiB·1,000페이지이며, 같은 SHA-256의 파일�
 ## 질의, 분석 및 내보내기
 
 - `POST /query`는 `{question,messages?,language?}`를 받습니다. 질문은 최대 2,000자입니다. `messages`에는 이번 요청 이전의 `{role:"user"|"assistant",content}`를 시간순으로 최대 12개, 각각 최대 4,000자 보냅니다. `language`는 `ko` 또는 `en`이며 기본은 `ko`입니다.
+  - API는 요청을 받은 뒤 **105초**를 본문 수신·질문 재작성·검색·모델 호출 및 재시도·출처 검증에 공유합니다. 마감에는 `504 rag_timeout`과 요청 ID를 반환합니다. 브라우저 대기는 **120초**, 운영 Nginx 읽기·쓰기 제한은 **125초**입니다. 질문 화면은 시간 초과를 한·영으로 표시하고 같은 질문을 다시 보낼 수 있습니다.
+  - 마감 또는 연결 종료가 감지되면 새 검색·모델 호출을 중단하고 현재 모델 HTTP 연결과 재시도 대기를 취소합니다. 진행 중인 동기 DB 질의나 임베딩은 해당 작업을 마친 뒤 처리 슬롯을 반환합니다. 로컬 질의 체인의 기본 상한은 120초입니다.
 - 질의 성공 응답은 `{answer,sources,found,followups,dept?,dept_phone?}`입니다. 출처는 `kind`로 두 형식을 구분하고, 어댑터가 낸 순서를 유지합니다. 응답 예시: `tests/fixtures/contracts/official_query.json`.
   - **공식 규정** `kind:"official_html"`: `{regulation_id,revision_id,history,title,article?,start,end,effective_date,url,api_url,revision_api_url?,chunk_id?,score?}`. `start`·`end`는 개정 본문의 문자(코드 포인트) 위치이고, `article`은 원천 DB 조문 라벨입니다. `url`은 공식 사이트 원문입니다. `api_url`은 조문 조회 경로입니다. 머리말·별표처럼 조문 라벨이 없는 인용에서는 `api_url`이 개정 본문을 가리킵니다.
   - 조문과 장 제목처럼 조문 경계 밖 문맥을 함께 인용하면 `revision_api_url`도 제공합니다. 전체 발췌가 필요하면 해당 개정 응답의 `text`에서 `[start,end)`를 읽습니다. 조문 응답의 `text`만 사용하면 앞뒤 문맥이 빠질 수 있습니다. 제목과 링크는 서버가 원천 DB로 만듭니다.
