@@ -1,6 +1,7 @@
 """공식 규정 목록(lawTree)과 상세(lawDetail)의 개정 목록 해석."""
 import json
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date
 
@@ -10,6 +11,7 @@ _ZNODES = re.compile(r"var\s+zNodes\s*=\s*(\[.*?\])\s*;\s*\n", re.S)
 _CODE_TITLE = re.compile(r"^(\d+(?:-[0-9A-Za-z]+)+)\s+(.+)$")
 _SHOW_DATE = re.compile(r"showDate\(\s*'(\d{8})'")
 _FUTURE_DATE = re.compile(r"chekFutureDate\(\s*'(\d{8})'")
+_BLANK_FUTURE_DATE = re.compile(r"chekFutureDate\(\s*''\s*\)")
 
 
 def _yyyymmdd(raw: str) -> date:
@@ -122,7 +124,7 @@ def parse_catalog(html: str) -> tuple[list[CatalogEntry], list[dict]]:
     return entries, skipped
 
 
-def parse_detail(html: str) -> dict:
+def parse_detail(html: str, *, resolve_effective: Callable[[int, date], date] | None = None) -> dict:
     """규정 상세에서 코드·제목·담당부서와 개정 목록(공포일·시행일)을 읽는다.
 
     개정 항목마다 showDate(목록에 보이는 날짜)와 chekFutureDate(오늘이 그 전이면 [시행예정] 표시)가 있다.
@@ -136,14 +138,15 @@ def parse_detail(html: str) -> dict:
     revisions = []
     for option in select.find_all("option"):
         value = option.get("value", "")
-        shown, future = _SHOW_DATE.search(str(option)), _FUTURE_DATE.search(str(option))
-        if not value.isdigit() or not shown or not future:
-            # 시행일을 알 수 없는 개정은 시행 여부를 판단할 수 없으므로 상세 전체를 거부한다.
+        markup = str(option)
+        shown, future = _SHOW_DATE.search(markup), _FUTURE_DATE.search(markup)
+        if not value.isdigit() or not shown or not (future or (resolve_effective and _BLANK_FUTURE_DATE.search(markup))):
             raise PageError("detail_invalid", f"개정 항목을 해석할 수 없습니다: {normalize_space(option.get_text())!r}")
+        history, promulgated = int(value), _yyyymmdd(shown.group(1))
+        effective = _yyyymmdd(future.group(1)) if future else resolve_effective(history, promulgated)
         for script in option.find_all("script"):
             script.decompose()
-        revisions.append(Revision(int(value), _yyyymmdd(future.group(1)),
-                                  split_abolished(option.get_text(" "))[0], _yyyymmdd(shown.group(1))))
+        revisions.append(Revision(history, effective, split_abolished(option.get_text(" "))[0], promulgated))
     if not revisions:
         raise PageError("detail_invalid", "개정 이력이 비어 있습니다")
     stit = soup.select_one(".Stit")
