@@ -3,10 +3,10 @@
 from contextlib import closing, contextmanager
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Literal
+from typing import Annotated, Literal
 
 import psycopg2
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Query, Request
 from psycopg2.extras import RealDictCursor
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -16,6 +16,8 @@ from hsrule_web.official import session_dsn
 
 RAG_SETTINGS_PATH = "/admin/rag-settings"
 RAG_SETTINGS_BODY_LIMIT = 4096
+HISTORY_PAGE_SIZE = 10
+MAX_REVISION = 2**53 - 1
 router = APIRouter(dependencies=[Depends(require_admin)])
 
 
@@ -28,13 +30,18 @@ class RagSettingsValues(BaseModel):
 
 
 class RagSettingsUpdate(RagSettingsValues):
-    revision: int = Field(ge=0, le=2**53 - 1)
+    revision: int = Field(ge=0, le=MAX_REVISION)
 
 
 class SavedRagSettings(RagSettingsValues):
     revision: int
     updated_at: datetime
     updated_by: Literal["admin"]
+
+
+class RagSettingsHistory(BaseModel):
+    items: list[SavedRagSettings]
+    next_before: int | None
 
 
 @dataclass(frozen=True)
@@ -85,6 +92,18 @@ class RagSettingsStore:
             row = cursor.fetchone()
         return SavedRagSettings(**row) if row else None
 
+    def history(self, before: int) -> RagSettingsHistory:
+        with self._cursor() as cursor:
+            cursor.execute("""
+                SELECT revision, retrieval_k, min_cosine, temperature, updated_at, updated_by
+                FROM web_rag_settings WHERE revision < %s ORDER BY revision DESC LIMIT %s
+            """, (before, HISTORY_PAGE_SIZE + 1))
+            rows = cursor.fetchall()
+        items = [SavedRagSettings(**row) for row in rows[:HISTORY_PAGE_SIZE]]
+        return RagSettingsHistory(
+            items=items, next_before=items[-1].revision if len(rows) > HISTORY_PAGE_SIZE else None,
+        )
+
     def save(self, update: RagSettingsUpdate) -> SavedRagSettings:
         # The primary key chooses one winner when requests read the same revision concurrently.
         with self._cursor() as cursor:
@@ -125,6 +144,14 @@ def response_for(active: ActiveRagSettings, saved: SavedRagSettings | None) -> R
 def read_rag_settings(request: Request):
     store, active = configured_settings(request)
     return response_for(active, store.latest())
+
+
+@router.get(RAG_SETTINGS_PATH + "/history", response_model=RagSettingsHistory)
+def read_rag_settings_history(
+    request: Request, before: Annotated[int | None, Query(ge=1, le=MAX_REVISION)] = None,
+):
+    store, _ = configured_settings(request)
+    return store.history(before if before is not None else MAX_REVISION + 1)
 
 
 @router.put(RAG_SETTINGS_PATH, response_model=RagSettingsResponse, max_body_size=RAG_SETTINGS_BODY_LIMIT)

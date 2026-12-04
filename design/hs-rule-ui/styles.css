@@ -321,6 +321,10 @@ dialog::backdrop { background: oklch(0.15 0.004 260 / .35); }
 .rag-settings-heading p { color: var(--muted); font-size: 13px; }
 .rag-settings-status { font-size: 13px; margin: 8px 0; }
 .rag-settings-versions { margin: 14px 0 18px; }
+.rag-history { border-top: 1px solid var(--border); margin-top: 24px; padding-top: 16px; }
+.rag-history ul { list-style: none; padding: 0; }
+.rag-history li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; padding: 10px 0; border-bottom: 1px solid var(--border); }
+.rag-history time { display: block; font-size: 12px; color: var(--muted); }
 .rag-settings-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 28px; padding-bottom: 22px; }
 .rag-setting-item { min-width: 0; }
 .rag-setting-item + .rag-setting-item { border-left: 1px solid var(--border); padding-left: 28px; }

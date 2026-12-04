@@ -255,6 +255,18 @@ async function checkRagSettings() {
   ok(status.textContent.includes('재시작 후 적용') && view.$('#rag-effective').textContent.includes('6') && view.$('#rag-saved').textContent.includes('8'), 'saved pending values are separate from values currently in effect');
   await view.$('[data-od-id="menu-language-switch"]').click();
   ok(status.textContent.includes('restart') && view.$('#rag-settings-versions').textContent.includes('In effect'), 'server settings statuses translate in mobile settings');
+  const old = { revision: 1, retrieval_k: 5, min_cosine: 0.18, temperature: 0.2,
+    updated_at: '2026-12-04T03:00:00Z', updated_by: 'admin' };
+  view.responses.push(json({ items: [old], next_before: null }));
+  await view.$('#refresh-rag-history').click();
+  ok(view.fetchCalls.at(-1).path === '/admin/rag-settings/history' &&
+    view.fetchCalls.at(-1).headers.Authorization === 'Bearer test-only-session', 'settings history is protected');
+  const callsBeforeRestore = view.fetchCalls.length;
+  await view.$('#rag-history-items').querySelector('button').click();
+  ok(k.value === '5' && temperature.value === '0.2' && !save.disabled &&
+    view.fetchCalls.length === callsBeforeRestore, 'a historical version is loaded into the draft before an explicit save');
+  view.responses.push(json(ragSettings(4, true))); await save.click();
+  assert.deepEqual(JSON.parse(view.fetchCalls.at(-1).body), { revision: 3, retrieval_k: 5, min_cosine: 0.18, temperature: 0.2 }); checks++;
   const providerChanged = ragSettings(3, false, false); providerChanged.saved.temperature = 0.4;
   view.responses.push(json(providerChanged)); await view.$('#refresh-rag-settings').click();
   ok(temperature.disabled && save.disabled && view.$('#rag-effective').textContent.includes('Unavailable for this provider') &&

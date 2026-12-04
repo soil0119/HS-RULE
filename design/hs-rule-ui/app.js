@@ -378,8 +378,10 @@
     const ragSection = $('#rag-settings'), ragControls = $('#rag-settings-controls'), ragSave = $('#save-rag-settings');
     const ragK = $('#rag-retrieval-k'), ragCosine = $('#rag-min-cosine'), ragTemperature = $('#rag-temperature');
     const ragStatus = $('#rag-settings-status'), ragRefresh = $('#refresh-rag-settings');
+    const ragHistoryRefresh = $('#refresh-rag-history'), ragHistoryMore = $('#more-rag-history');
     const ragDefaults = { retrieval_k: 6, min_cosine: 0.25, temperature: 0 };
     let ragSettings = null, ragLoading = false, ragSaving = false, ragError = null, ragStale = false;
+    let ragHistory = null, ragHistoryLoading = false, ragHistoryError = null, ragHistoryDraft = null;
     let overviewLoading = false, overviewResult = null;
     const busy = () => uploading || selecting || conflictBusy || deleting || ragSaving;
     const activeAdminSection = () => adminSections.find(link => '#' + link.dataset.adminSection === location.hash)?.dataset.adminSection || 'stored-documents';
@@ -428,7 +430,7 @@
       ragControls.disabled = !verified || !ready;
       ragTemperature.disabled = !supportsTemperature();
       ragRefresh.disabled = ragLoading || ragSaving || !verified;
-      ragSave.disabled = !verified || !ready || ragStale || !valid || !changedRagDraft();
+      ragSave.disabled = !verified || !ready || ragStale || ragHistoryLoading || !valid || !changedRagDraft();
       ragSave.textContent = t(ragSaving ? 'ragSaving' : 'ragSave');
       for (const [prefix, key] of [['rag-retrieval-k', 'retrieval_k'], ['rag-min-cosine', 'min_cosine'], ['rag-temperature', 'temperature']]) {
         $('#' + prefix + '-value').textContent = draft[key] ?? '';
@@ -445,6 +447,50 @@
       else if (ragLoading || ragSaving) ragStatus.textContent = t(ragLoading ? 'ragLoading' : 'ragSaving');
       else if (ragSettings) ragStatus.textContent = t(!valid ? 'ragInvalidValue' : ragSettings.pending ? 'ragSavedPending' : 'ragMatchesEffective');
       else ragStatus.textContent = '';
+      renderRagHistory();
+    }
+    function renderRagHistory() {
+      const ready = Boolean(verified && ragSettings && !ragLoading && !ragSaving && !ragStale);
+      ragHistoryRefresh.disabled = !ready || ragHistoryLoading;
+      ragHistoryMore.hidden = !ragHistory?.next_before;
+      ragHistoryMore.disabled = !ready || ragHistoryLoading;
+      $('#rag-history-status').textContent = ragHistoryError ? errorText(ragHistoryError, 'rag-settings') :
+        ragHistoryLoading ? t('ragLoading') : ragHistoryDraft ? t('ragHistoryDraft', { revision: ragHistoryDraft }) :
+          ragHistory && !ragHistory.items.length ? t('ragHistoryEmpty') : '';
+      const rows = (ragHistory?.items ?? []).map(item => {
+        const row = node('li'), values = node('div');
+        const date = node('time', '', new Date(item.updated_at).toLocaleString(I.language));
+        date.dateTime = item.updated_at;
+        values.append(node('strong', '', showRagVersion(item, item.revision)), date);
+        const use = node('button', 'button', t('ragHistoryUse'));
+        use.type = 'button';
+        use.disabled = !ready || item.revision === ragSettings.revision;
+        use.addEventListener('click', () => {
+          setRagDraft({ ...item, temperature: supportsTemperature() ? item.temperature ?? ragBase().temperature : null });
+          ragHistoryDraft = item.revision;
+          renderRagSettings();
+          ragK.focus();
+        });
+        row.append(values, use);
+        return row;
+      });
+      $('#rag-history-items').replaceChildren(...rows);
+    }
+    async function loadRagHistory(before = null) {
+      if (!verified || ragHistoryLoading || ragSaving) return;
+      ragHistoryLoading = true; ragHistoryError = null; ragHistoryDraft = null; renderRagSettings();
+      try {
+        const data = await API.ragSettingsHistory(before);
+        if (!verified) return;
+        if (!Array.isArray(data?.items) || data.items.length > 10 || data.items.some(item =>
+          !Number.isSafeInteger(item?.revision) || item.revision < 1 || typeof item.updated_at !== 'string' ||
+          !Number.isFinite(Date.parse(item.updated_at)) || !validRagValues(item, item.temperature !== null)) ||
+          (data.next_before !== null && (data.next_before !== data.items.at(-1)?.revision ||
+            (before !== null && data.next_before >= before)))) throw new API.ServiceError('invalid_response', 502);
+        ragHistory = { ...data, items: before ? [...ragHistory.items, ...data.items] : data.items };
+      } catch (error) {
+        if (!handleAuthError(error) && verified) ragHistoryError = error;
+      } finally { ragHistoryLoading = false; renderRagSettings(); }
     }
     async function loadRagSettings() {
       if (!verified || ragLoading || ragSaving) return;
@@ -468,20 +514,24 @@
         const data = await API.saveRagSettings({ revision: ragSettings.revision, ...draft });
         if (!verified) return;
         ragSettings = checkedRagSettings(data); setRagDraft(ragBase());
+        ragHistory = null; ragHistoryDraft = null; ragHistoryError = null;
       } catch (error) {
         if (!handleAuthError(error) && verified) { ragError = error; ragStale = error.code === 'rag_settings_conflict'; }
       } finally { ragSaving = false; renderRagSettings(); }
     }
     for (const control of [ragK, ragCosine, ragTemperature]) control.addEventListener('input', () => {
       if (!ragStale) ragError = null;
+      ragHistoryDraft = null;
       renderRagSettings();
     });
     $('#reset-rag-settings').addEventListener('click', () => {
       if (!ragSettings || ragLoading || ragSaving) return;
-      setRagDraft(ragDefaults); renderRagSettings();
+      ragHistoryDraft = null; setRagDraft(ragDefaults); renderRagSettings();
     });
     ragRefresh.addEventListener('click', loadRagSettings);
     ragSave.addEventListener('click', saveRagSettings);
+    ragHistoryRefresh.addEventListener('click', () => loadRagHistory());
+    ragHistoryMore.addEventListener('click', () => loadRagHistory(ragHistory?.next_before));
 
     function renderAdminOverview() {
       overview.hidden = !verified || activeAdminSection() !== 'admin-overview';
@@ -549,6 +599,7 @@
       conflictFile = null; conflictState = 'idle'; conflictData = null; conflictError = null; uploadError = null; deleteItem = null;
       fileInput.value = ''; $('#upload-title').value = ''; $('#upload-visibility').value = 'private'; $('#conflict-file').value = '';
       ragSettings = null; ragError = null; ragStale = false; overviewResult = null; setRagDraft(ragDefaults);
+      ragHistory = null; ragHistoryDraft = null; ragHistoryError = null;
       $('#delete-filename').textContent = ''; deleteError = null;
       if (deleteDialog.open) deleteDialog.close();
       if (sourceDialog.open) sourceDialog.close();
