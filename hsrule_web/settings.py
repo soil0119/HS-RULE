@@ -42,12 +42,15 @@ class Settings:
     secret_key: str = ""
     public_origin: str = DEFAULT_ORIGIN
     allowed_hosts: tuple[str, ...] | None = None
+    collection_jobs_dir: Path | None = None
 
     @classmethod
     def from_env(cls) -> "Settings":
         values = env_values()
+        collection_jobs_dir = values.get("HSRULE_COLLECTION_JOBS_DIR")
         return cls(
             database_url=values.get("DATABASE_URL") or "",
+            collection_jobs_dir=Path(collection_jobs_dir) if collection_jobs_dir else None,
             upload_dir=Path(values.get("UPLOAD_DIR") or BASE_DIR / "uploads"),
             admin_id=values.get("ADMIN_ID") or "",
             admin_pw=values.get("ADMIN_PW") or "",

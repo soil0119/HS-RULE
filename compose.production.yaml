@@ -85,7 +85,8 @@ services:
       SECRET_KEY: ${SECRET_KEY:?Set a random SECRET_KEY of at least 32 characters}
       PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:?Set PUBLIC_ORIGIN to the public HTTPS origin}
       UPLOAD_DIR: /data/uploads
-    volumes: [uploads:/data/uploads]
+      HSRULE_COLLECTION_JOBS_DIR: /data/collection-jobs
+    volumes: [uploads:/data/uploads, collection-jobs:/data/collection-jobs]
     networks: [backend, data]
     tmpfs: ["/tmp:rw,nosuid,noexec,size=128m,uid=65532,gid=65532"]
     depends_on:
@@ -100,6 +101,25 @@ services:
       timeout: 5s
       retries: 3
       start_period: 20s
+
+  collection-worker:
+    <<: *hardened
+    image: hsrule-collection-worker:${HSRULE_IMAGE_TAG:-production}
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile
+      target: collection-worker
+    profiles: [collection]
+    init: true
+    restart: unless-stopped
+    environment:
+      TZ: Asia/Seoul
+    volumes: [collection-jobs:/data/collection-jobs, collection-staging:/data/collection-staging]
+    tmpfs: ["/tmp:rw,nosuid,noexec,size=256m,uid=65532,gid=65532"]
+    networks: [collection-egress]
+    mem_limit: 512m
+    cpus: 1
+    pids_limit: 32
 
   web:
     <<: *hardened
@@ -158,7 +178,10 @@ networks:
       config: [{subnet: 172.30.83.0/24}]
   data:
     internal: true
+  collection-egress: {}
 
 volumes:
   pgdata:
   uploads:
+  collection-jobs:
+  collection-staging:

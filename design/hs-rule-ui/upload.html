@@ -32,6 +32,14 @@
             <button class="button" type="button" id="refresh-overview" data-i18n="refresh">새로고침</button>
         </div>
         <dl class="admin-overview-grid" id="admin-overview-status" aria-live="polite"></dl>
+        <section class="collection-jobs" aria-labelledby="collection-jobs-title">
+            <div class="rag-settings-heading">
+                <h3 id="collection-jobs-title" data-i18n="overviewCollectionJobs">수집 작업</h3>
+                <button class="button" type="button" id="start-collection-job" disabled data-i18n="collectionStart">수집 요청</button>
+            </div>
+            <p class="reference-note" data-i18n="collectionHint">수집 결과는 검토용 후보로 저장합니다. 운영 반영은 후보 검토 후 별도로 진행합니다.</p>
+            <p id="collection-job-status" role="status"></p>
+        </section>
         <a class="text-link" href="index.html#library" data-route="library" data-i18n="browseLibrary">규정 문서 열람</a>
     </section>
     <section class="admin-section rag-settings-section" id="rag-settings" tabindex="-1" hidden aria-labelledby="rag-settings-title">

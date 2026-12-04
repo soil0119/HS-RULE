@@ -266,17 +266,34 @@ async function checkAdminOverview() {
   const view = environment('upload.html', 390, { hsu_token: 'test-only-session', hsu_language: 'en' });
   view.responses.push(json({ rules: [] })); view.boot(); await flush();
   view.context.location.hash = '#admin-overview';
-  view.responses.push(json(fixture('official_rules')), json({ code: 'not_ready' }, 503));
+  view.responses.push(json(fixture('official_rules')), json({ code: 'not_ready' }, 503), json({ worker_online: false, latest: null }));
   await view.windowEvent('hashchange'); await flush();
-  const panel = view.$('#admin-overview');
+  const panel = view.$('#admin-overview'), control = view.$('#start-collection-job');
   ok(!panel.hidden && panel.textContent.includes('Official collection is incomplete') && panel.textContent.includes('285') && panel.textContent.includes('Not ready'), 'collection and service readiness are shown separately');
-  ok(view.fetchCalls.slice(-2).every(call => !call.headers.Authorization), 'overview uses only public health and rules endpoints');
+  ok(control?.disabled && panel.textContent.includes('Collection worker is offline'), 'an offline worker leaves collection requests disabled');
+  ok(view.fetchCalls.slice(-3, -1).every(call => !call.headers.Authorization), 'overview uses public health and rules endpoints without a token');
+  ok(view.fetchCalls.at(-1).path === '/admin/collection/jobs' && view.fetchCalls.at(-1).headers.Authorization === 'Bearer test-only-session', 'collection status uses the verified administrator session');
   ok(view.$('[data-admin-section="admin-overview"]').getAttribute('aria-current') === 'location', 'administration navigation identifies the current section');
-  view.responses.push(json({ chapters: [], official: { available: false } }), json({ ok: true }));
+  const online = { worker_online: true, latest: null };
+  view.responses.push(json({ chapters: [], official: { available: false } }), json({ ok: true }), json(online));
   await view.$('#refresh-overview').click();
   ok(panel.textContent.includes('official regulations list is unavailable') && panel.textContent.includes('Ready'), 'refresh distinguishes unavailable official source with ready service');
+  ok(!control.disabled, 'connected idle worker accepts a request');
+  const queued = { id: 'test-job', status: 'queued', requested_at: '2026-12-04T01:33:00Z' };
+  view.responses.push(json({ ...online, latest: queued }, 202));
+  await control.click();
+  const request = view.fetchCalls.at(-1);
+  ok(request.path === '/admin/collection/jobs' && request.method === 'POST' && request.headers.Authorization === 'Bearer test-only-session', 'collection start posts an authenticated fixed request');
+  ok(control.disabled && panel.textContent.includes('Queued'), 'queued work never displays as collected or enables a second request');
+  view.responses.push(json({ chapters: [], official: { available: false } }), json({ ok: true }),
+    json({ ...online, latest: { ...queued, status: 'partial', run_id: 'fixture-stage', succeeded: 9, targets: 11, failed: 2 } }));
+  await view.$('#refresh-overview').click();
+  ok(!control.disabled && panel.textContent.includes('Partial result staged') && panel.textContent.includes('fixture-stage') && panel.textContent.includes('9 of 11') && panel.textContent.includes('2 failed'), 'partial staging shows actual run and count separately from official source readiness');
   await view.$('[data-od-id="menu-language-switch"]').click();
-  ok(panel.textContent.includes('공식 규정 목록을 불러올 수 없습니다') && panel.textContent.includes('준비됨'), 'existing overview statuses translate live');
+  ok(panel.textContent.includes('공식 규정 목록을 불러올 수 없습니다') && panel.textContent.includes('준비됨') && panel.textContent.includes('부분 수집 결과 저장'), 'collection statuses translate live');
+  view.responses.push(json({ code: 'invalid_token' }, 401));
+  await control.click();
+  ok(panel.hidden && !view.memory.has('hsu_token') && !panel.textContent.includes('fixture-stage'), 'a collection authentication failure clears protected status and locks the workspace');
 }
 (async()=>{
   if(process.argv.includes('--localized-navigation-only')){await checkLocalizedNavigation();console.log(`Localized navigation: ${checks} assertions passed.`);return;}
