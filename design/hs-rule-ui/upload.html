@@ -45,6 +45,15 @@
             <div><dt data-i18n="ragEffective">적용 중</dt><dd id="rag-effective"></dd></div>
             <div><dt data-i18n="ragSaved">저장된 설정</dt><dd id="rag-saved"></dd></div>
         </dl>
+        <section class="rag-evaluation" aria-labelledby="rag-evaluation-title">
+            <h3 id="rag-evaluation-title" data-i18n="ragEvaluationTitle">공식 규정 검색 점검</h3>
+            <p class="form-hint" data-i18n="ragEvaluationDescription">현재 적용 설정으로 조문 검색 순위를 검사합니다.</p>
+            <div class="page-actions">
+                <button class="button" type="button" id="load-rag-evaluation" data-i18n="ragEvaluationLoad" disabled>최근 결과 조회</button>
+                <button class="button" type="button" id="run-rag-evaluation" data-i18n="ragEvaluationRun" disabled>검색 점검 실행</button>
+            </div>
+            <div id="rag-evaluation-result" aria-live="polite"></div>
+        </section>
         <fieldset id="rag-settings-controls" disabled>
             <legend class="sr-only" data-i18n="ragSettingsTitle">검색·답변 설정</legend>
             <div class="rag-settings-grid">

@@ -35,6 +35,7 @@ APP_PRIVILEGES = {
     "web_documents": ("SELECT", "INSERT", "UPDATE", "DELETE"),
     "web_document_pages": ("SELECT", "INSERT"),
     "web_rag_settings": ("SELECT", "INSERT"),
+    "web_rag_evaluations": ("SELECT", "INSERT"),
 }
 METADATA_COLUMNS = "id, title, filename, visibility, content_hash, page_count, warnings"
 

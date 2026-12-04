@@ -90,6 +90,7 @@
   window.HSRuleAPI = Object.freeze({ ServiceError, PDF_LIMIT, validId, validatePDF, authenticated, saveToken, clearToken, query, upload, conflict, conflictSource, removeUploaded, exportAnswer,
     rules: () => request('/rules'), readiness: () => request('/health'), uploaded: () => request('/uploaded-rules', { admin: true }),
     ragSettings: () => request('/admin/rag-settings', { admin: true }),
+    ragEvaluation: run => request('/admin/rag-evaluations', { method: run ? 'POST' : 'GET', admin: true }),
     saveRagSettings: json => request('/admin/rag-settings', { method: 'PUT', json, admin: true }),
     login: (username, password) => request('/login', { method: 'POST', json: { username, password } }),
     documentFile: (id, admin = false) => request(documentPath(id), { admin, binary: 'pdf' })

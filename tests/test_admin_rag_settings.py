@@ -6,6 +6,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 from unittest.mock import patch
 from uuid import uuid4
 
@@ -140,3 +141,33 @@ class AdminRagSettingsTests(unittest.TestCase):
         self.assertEqual(client.put(SETTINGS_PATH, headers=headers, content=body).status_code, 413)
         chunks = (body[index:index + 1024] for index in range(0, len(body), 1024))
         self.assertEqual(client.put(SETTINGS_PATH, headers=headers, content=chunks).status_code, 413)
+
+    def test_retrieval_evaluation_records_effective_settings_and_snapshot(self):
+        from hsrule_crawler.store import SourceStore
+
+        client, auth = self.build_client()
+        path = "/admin/rag-evaluations"
+        self.assertEqual(client.get(path).status_code, 401)
+        self.assertEqual(client.post(path).status_code, 401)
+        self.assertIsNone(client.get(path, headers=auth).json())
+        SourceStore(self.dsn).initialize()
+        with closing(psycopg2.connect(self.dsn)) as conn, conn, conn.cursor() as cursor:
+            cursor.execute("""
+                INSERT INTO src_snapshots (run_id, generated_at, today, complete, regulation_count)
+                VALUES ('eval-fixture', now(), current_date, true, 285)
+            """)
+        client.put(SETTINGS_PATH, headers=auth, json=REQUEST).raise_for_status()
+
+        def search(question):
+            return [("20", "제9조")] if "제9조" in question else []
+
+        client.app.state.rag_backend = SimpleNamespace(search_official_for_evaluation=search)
+        created = client.post(path, headers=auth)
+        self.assertEqual(created.status_code, 201, created.text)
+        result = created.json()
+        self.assertEqual(result["settings_revision"], 0)  # 새 저장 버전은 재시작 전이다.
+        self.assertEqual(result["snapshot_id"], "eval-fixture")
+        self.assertEqual(result["profile"], "official-retrieval-smoke-v1")
+        self.assertEqual([row["rank"] for row in result["cases"]], [1, None, None])
+        self.assertEqual(client.get(path, headers=auth).json(), result)
+        self.assertEqual(client.post(path, headers=auth).status_code, 429)

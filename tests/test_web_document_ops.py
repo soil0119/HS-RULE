@@ -24,7 +24,7 @@ from test_web_documents import make_pdf
 
 DSN = os.getenv("HSRULE_WEB_TEST_DSN")
 BASELINE = "0001_web_documents.sql"
-WEB_MIGRATIONS = [BASELINE, "0002_rag_settings.sql"]
+WEB_MIGRATIONS = [BASELINE, "0002_rag_settings.sql", "0003_rag_evaluations.sql"]
 
 
 class HistoryTableNameTests(unittest.TestCase):
