@@ -77,17 +77,18 @@
     return request('/query', { method: 'POST', json: { question: question.trim(), messages: history, language: language === 'en' ? 'en' : 'ko' } });
   }
   async function conflict(file, language = 'ko') { await validatePDF(file); const body = new FormData(); body.append('file', file); body.append('language', language === 'en' ? 'en' : 'ko'); return request('/conflict/', { method: 'POST', body, admin: true, timeout: 120000 }); }
-  async function conflictSource(path) {
+  async function officialSource(path, admin = false) {
     if (typeof path !== 'string' || !/^\/official\/regulations\/[1-9][0-9]*\/revisions\/[1-9][0-9]*(?:\/articles\/(?:[A-Za-z0-9_.~-]|%[A-F0-9]{2})+)?$/.test(path)) throw new ServiceError('invalid_response');
     if (new URL(path, location.origin).pathname !== path) throw new ServiceError('invalid_response');
-    return request(path, { admin: true });
+    return request(path, { admin });
   }
   async function removeUploaded(id) { if (!validId(id)) throw new ServiceError('invalid_document_id'); return request(`/uploaded-rules/${encodeURIComponent(id)}`, { method: 'DELETE', admin: true }); }
   async function exportAnswer(format, payload) {
     if (!['pdf', 'docx'].includes(format) || !payload || typeof payload.content !== 'string' || !payload.content.trim() || !Array.isArray(payload.sources) || !payload.sources.length) throw new ServiceError('invalid_response');
     return request(`/export/${format}`, { method: 'POST', json: payload, binary: format });
   }
-  window.HSRuleAPI = Object.freeze({ ServiceError, PDF_LIMIT, validId, validatePDF, authenticated, saveToken, clearToken, query, upload, conflict, conflictSource, removeUploaded, exportAnswer,
+  window.HSRuleAPI = Object.freeze({ ServiceError, PDF_LIMIT, validId, validatePDF, authenticated, saveToken, clearToken, query, upload, conflict, officialSource, removeUploaded, exportAnswer,
+    conflictSource: path => officialSource(path, true),
     rules: () => request('/rules'), readiness: () => request('/health'), uploaded: () => request('/uploaded-rules', { admin: true }),
     ragSettings: () => request('/admin/rag-settings', { admin: true }),
     saveRagSettings: json => request('/admin/rag-settings', { method: 'PUT', json, admin: true }),

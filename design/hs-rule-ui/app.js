@@ -76,20 +76,68 @@
   }
   const officialPosition = source => source.article || t('revisionText');
   const revisionLabel = source => [t('revisionNumber', { id: source.revision_id }), source.effective_date && t('effectiveDate', { date: source.effective_date })].filter(Boolean).join(' · ');
-  function officialLinks(source, onOpen) {
+  function officialLinks(source, sourceControl) {
     const links = node('div', 'source-links');
-    const addSourceLink = (path, key) => {
-      const link = externalLink(path, t(key));
-      if (onOpen) link.addEventListener('click', event => {
-        if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-        event.preventDefault(); return onOpen(path);
-      });
-      links.append(link);
-    };
-    addSourceLink(source.api_url, source.article ? 'articleText' : 'revisionText');
-    if (source.revision_api_url && source.revision_api_url !== source.api_url) addSourceLink(source.revision_api_url, 'revisionContext');
+    links.append(sourceControl(source.api_url, t(source.article ? 'articleText' : 'revisionText')));
+    if (source.revision_api_url && source.revision_api_url !== source.api_url) links.append(sourceControl(source.revision_api_url, t('revisionContext')));
     links.append(externalLink(source.url, t('officialOriginal')));
     return links;
+  }
+  function initOfficialReader() {
+    const dialog = $('#official-source-dialog'), title = $('#official-source-title'), details = $('#official-source-details');
+    const content = $('#official-source-text'), links = $('#official-source-links'), close = $('#close-official-source');
+    let opener, activeRequest;
+
+    function closeReader() {
+      activeRequest = null;
+      dialog.close();
+      content.replaceChildren();
+      (opener?.isConnected ? opener : $('#main-content')).focus({ preventScroll: true });
+      opener = null;
+    }
+    close.addEventListener('click', closeReader);
+    dialog.addEventListener('cancel', event => {
+      event.preventDefault();
+      closeReader();
+    });
+    async function load(source, path) {
+      const request = {}; activeRequest = request;
+      const article = path === source.api_url ? source.article : null;
+      const setTitle = name => { title.textContent = article ? `${name} · ${article}` : name; };
+      setTitle(source.title);
+      details.textContent = source.revision_id ? revisionLabel(source) : '';
+      content.replaceChildren(stateBlock(t('loadingSource'), '', { pending: true }));
+      content.scrollTop = 0;
+      if (!dialog.open) dialog.showModal();
+      close.focus();
+      try {
+        const data = await API.officialSource(path);
+        if (activeRequest !== request || !dialog.open) return;
+        if (typeof data?.title !== 'string' || !data.title.trim() ||
+            typeof data.text !== 'string' || !data.text.trim() ||
+            data.revision?.api_url !== path.split('/articles/')[0] ||
+            (article && data.article?.api_url !== path)) throw new API.ServiceError('invalid_response', 502);
+        setTitle(data.title);
+        details.textContent = revisionLabel(data.revision);
+        content.replaceChildren(node('p', 'official-source-copy', data.text));
+      } catch (error) {
+        if (activeRequest !== request || !dialog.open) return;
+        const message = errorBlock(error, 'official', () => load(source, path));
+        message.setAttribute('role', 'alert');
+        content.replaceChildren(message);
+      }
+    }
+    return (source, path, label, className = 'text-link') => {
+      const control = button(label, className, () => {
+        opener = control;
+        links.replaceChildren();
+        if (source.url) links.append(externalLink(source.url, t('officialOriginal')));
+        return load(source, path);
+      });
+      control.setAttribute('aria-haspopup', 'dialog');
+      control.append(icon('book-open'));
+      return control;
+    };
   }
   function conflictScope(scope) {
     const section = node('section', 'conflict-scope');
@@ -146,9 +194,10 @@
       const path = regulationPath(item.regulation_id), revision = text(item.revision_id);
       const [revisionRegulation, revisionHistory] = revision.split(':');
       const history = revision ? (revisionRegulation === item.regulation_id ? revisionHistory : '') : /&SEQ_HISTORY=([1-9][0-9]{0,9})$/.exec(item.url)?.[1];
+      const revisionPath = path && /^[1-9][0-9]{0,9}$/.test(history) ? `${path}/revisions/${history}` : '';
       return { kind: 'official', title: text(item.title) || text(item.name), chapter, code: text(item.code), dept: text(item.dept),
         status: text(item.status), revision_id: revision, effective_date: text(item.effective_date),
-        api_url: path === item.api_url ? path : '', url: path && /^[1-9][0-9]{0,9}$/.test(history) ? schoolURL(item.url, item.regulation_id, history) : '' };
+        api_url: path === item.api_url ? revisionPath : '', url: revisionPath ? schoolURL(item.url, item.regulation_id, history) : '' };
     }
     return { id: API.validId(item.id) ? item.id : '', title: text(item.title) || text(item.name), filename: text(item.filename), chapter, page_count: Number.isInteger(item.page_count) && item.page_count > 0 ? item.page_count : null, visibility: ['public', 'private'].includes(item.visibility) ? item.visibility : '', status: text(item.status), index_status: text(item.index_status), warnings: Array.isArray(item.warnings) ? item.warnings.filter(warning => typeof warning === 'string') : typeof item.warnings === 'string' ? [item.warnings] : [], url: safeURL(item.url) };
   }
@@ -169,7 +218,7 @@
     control.append(icon('external')); control.disabled = !record.id && !record.document_id && (!record.url || record.visibility === 'private');
     if (control.disabled) control.title = t('originalUnavailable'); return control;
   }
-  function officialRow(item) {
+  function officialRow(item, sourceControl) {
     const name = node('td'), title = node('div', 'document-title');
     title.append(icon('file'), node('span', '', item.title)); name.append(title);
     const details = [item.code, item.dept, item.chapter].filter(Boolean).join(' · ');
@@ -179,7 +228,7 @@
     const statusKey = { in_force: 'officialInForce', abolition_scheduled: 'officialAbolitionScheduled', abolished: 'officialAbolished' };
     const status = node('td', '', t(statusKey[item.status] || 'unknownStatus'));
     const actions = node('td'), controls = node('div', 'row-actions');
-    if (item.api_url) controls.append(externalLink(item.api_url, t('regulationDetails'), 'button'));
+    if (item.api_url) controls.append(sourceControl(item, item.api_url, t('regulationDetails'), 'button'));
     if (item.url) controls.append(externalLink(item.url, t('officialOriginal'), 'button'));
     if (!controls.children.length) controls.append(node('span', '', t('originalUnavailable')));
     actions.append(controls);
@@ -189,13 +238,13 @@
     ['indexed', 'searchIndexed'], ['pending', 'searchPending'], ['not_connected', 'searchNotConnected']
   ]);
 
-  function documentTable(documents, admin = false, onDelete) {
+  function documentTable(documents, { admin = false, onDelete, sourceControl } = {}) {
     const table = node('table', `document-table${admin ? ' admin-table' : ''}`); table.append(node('caption', 'sr-only', t(admin ? 'storedDocuments' : 'pdfDocuments')));
     const head = node('thead'), heading = node('tr'); const columns = ['titleColumn', admin ? 'visibility' : 'materialColumn', admin ? 'pagesColumn' : 'detailsColumn', 'statusColumn', admin ? 'manageColumn' : 'actionsColumn'];
     columns.forEach(key => { const th = node('th', '', t(key)); th.scope = 'col'; heading.append(th); }); head.append(heading); table.append(head);
     const body = node('tbody'); documents.forEach((item, index) => {
       const row = node('tr'); row.setAttribute('data-od-id', `${admin ? 'admin' : 'library'}-document-${item.id || index}`);
-      if (item.kind === 'official') { row.append(...officialRow(item)); body.append(row); return; }
+      if (item.kind === 'official') { row.append(...officialRow(item, sourceControl)); body.append(row); return; }
       const name = node('td'), title = node('div', 'document-title'); title.append(icon('file'), node('span', '', item.title || item.filename || t('documentUntitled'))); name.append(title);
       if (item.filename && item.title && item.filename !== item.title) name.append(node('p', 'document-filename', item.filename));
       if (item.chapter) name.append(node('p', 'document-filename', item.chapter));
@@ -228,6 +277,7 @@
   }
   function initWorkspace() {
     const form = $('#question-form'), input = $('#question-input'), submit = $('#question-submit');
+    const sourceControl = initOfficialReader();
     const coarsePointer = matchMedia('(pointer: coarse)');
     const updateKeyboardHint = () => { $('#question-hint').textContent = t(coarsePointer.matches ? 'touchKeyboardHint' : 'keyboardHint'); };
     coarsePointer.addEventListener?.('change', updateKeyboardHint);
@@ -294,7 +344,7 @@
           if (data.sources.length) { const citations = node('div', 'answer-citations'); data.sources.forEach((source, number) => {
             const official = source.kind === 'official_html';
             const label = `[${number + 1}] ${source.title} · ${official ? officialPosition(source) : pageLabel(source)}`;
-            if (official) citations.append(externalLink(source.api_url, label, 'citation-button'));
+            if (official) citations.append(sourceControl(source, source.api_url, label, 'citation-button'));
             else { const control = originalButton({ ...source, visibility: 'public' }, 'citation-button', 'openPdf', source.page_start); control.replaceChildren(document.createTextNode(label), icon('external')); citations.append(control); }
           }); answer.append(citations); }
           const actions = node('div', 'answer-actions'); actions.append(node('span', '', t('exportLabel')));
@@ -310,7 +360,7 @@
       data.sources.forEach((source, index) => {
         const reference = node('article', 'reference'); reference.setAttribute('data-od-id', `reference-${index + 1}`);
         reference.append(node('span', 'reference-number', `[${String(index + 1).padStart(2, '0')}]`), node('h3', '', source.title));
-        if (source.kind === 'official_html') reference.append(node('p', '', `${officialPosition(source)} · ${revisionLabel(source)}`), officialLinks(source));
+        if (source.kind === 'official_html') reference.append(node('p', '', `${officialPosition(source)} · ${revisionLabel(source)}`), officialLinks(source, (path, label) => sourceControl(source, path, label)));
         else reference.append(node('p', '', pageLabel(source)), originalButton({ ...source, visibility: 'public' }, 'button button-quiet', 'openPdf', source.page_start));
         target.append(reference);
       });
@@ -342,7 +392,7 @@
       }
       if (uploadListing?.available === false) target.append(node('p', 'library-note', t('uploadsListUnavailable')));
       const term = $('#library-search').value.trim().toLocaleLowerCase(); const filtered = documents.filter(item => (selectedChapter === 'all' || item.chapterId === selectedChapter) && [item.title, item.filename, item.code, item.dept].join(' ').toLocaleLowerCase().includes(term)); count.textContent = t('countShowing', { shown: filtered.length, total: documents.length });
-      if (filtered.length) target.append(documentTable(filtered)); else { const block = node('div', 'table-state'); block.append(stateBlock(t(documents.length ? 'noMatches' : 'libraryEmpty'), t(documents.length ? 'noMatchesBody' : 'libraryEmptyBody'))); target.append(block); }
+      if (filtered.length) target.append(documentTable(filtered, { sourceControl })); else { const block = node('div', 'table-state'); block.append(stateBlock(t(documents.length ? 'noMatches' : 'libraryEmpty'), t(documents.length ? 'noMatchesBody' : 'libraryEmptyBody'))); target.append(block); }
     }
     async function loadLibrary() {
       if (libraryState === 'pending') return; libraryState = 'pending'; $('#refresh-library').disabled = true; renderLibrary();
@@ -616,7 +666,7 @@
       if (documentState === 'error') { count.textContent = '—'; const block = node('div', 'table-state'); block.append(errorBlock(documentError, 'management')); target.append(block); return; }
       const term = $('#document-search').value.trim().toLocaleLowerCase(), visibility = $('#visibility-filter').value;
       const filtered = documents.filter(item => `${item.title} ${item.filename}`.toLocaleLowerCase().includes(term) && (visibility === 'all' || item.visibility === visibility)); count.textContent = t('countShowing', { shown: filtered.length, total: documents.length });
-      if (filtered.length) target.append(documentTable(filtered, true, openDelete)); else { const block = node('div', 'table-state'); block.append(stateBlock(t(documents.length ? 'noMatches' : 'storedEmpty'), t(documents.length ? 'noMatchesBody' : 'storedEmptyBody'))); target.append(block); }
+      if (filtered.length) target.append(documentTable(filtered, { admin: true, onDelete: openDelete })); else { const block = node('div', 'table-state'); block.append(stateBlock(t(documents.length ? 'noMatches' : 'storedEmpty'), t(documents.length ? 'noMatchesBody' : 'storedEmptyBody'))); target.append(block); }
     }
     async function loadDocuments() {
       if (!API.authenticated() || documentState === 'pending') return; documentState = 'pending'; documentError = null; renderAuth(); renderDocuments();
@@ -681,7 +731,14 @@
       block.append(node('p', '', `${evidence.title} · ${officialPosition(evidence)} · ${revisionLabel(evidence)}`));
       if (evidence.regulation_excerpt) block.append(node('p', 'evidence-label', t('regulationExcerpt')), node('blockquote', 'source-excerpt', evidence.regulation_excerpt));
       if (evidence.document_excerpt) block.append(node('p', 'evidence-label', t('documentExcerpt', { passage: text(evidence.document_passage) })), node('blockquote', 'source-excerpt', evidence.document_excerpt));
-      block.append(officialLinks(evidence, path => readConflictSource(evidence, path)));
+      block.append(officialLinks(evidence, (path, label) => {
+        const link = externalLink(path, label);
+        link.addEventListener('click', event => {
+          if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+          event.preventDefault(); return readConflictSource(evidence, path);
+        });
+        return link;
+      }));
       return block;
     }
     function renderConflict() {

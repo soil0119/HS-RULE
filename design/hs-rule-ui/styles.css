@@ -134,6 +134,7 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.65; stroke-linecap: roun
 .reference p { font-size: 13px; margin-top: 6px; color: var(--muted); }
 .reference .text-link { font-size: 13px; }
 .source-links { display: flex; flex-wrap: wrap; gap: 0 14px; }
+.source-links button.text-link { padding: 0; border: 0; background: transparent; text-align: left; }
 .reference-number { font-size: 11px; color: var(--muted); display: block; margin-bottom: 5px; }
 .reference-note { font-size: 12px; color: var(--muted); line-height: 1.7; margin-top: 13px; }
 .inline-state { display: flex; align-items: flex-start; gap: 10px; padding: 14px 0; }
@@ -241,6 +242,13 @@ fieldset:disabled .file-picker { opacity: .5; }
 .source-excerpt { margin: 7px 0; padding-left: 12px; border-left: 2px solid var(--border); white-space: pre-wrap; font-size: 14px; }
 .conflict-results .conflict-recommendations { margin-top: 0; }
 .source-dialog { width: 640px; }
+.official-source-dialog .dialog-content { display: flex; flex-direction: column; max-height: min(42rem, calc(100dvh - 34px)); }
+.official-source-dialog .dialog-heading { margin-bottom: 4px; }
+.official-source-details { margin-bottom: 12px; color: var(--muted); font-size: 13px; }
+.official-source-details:empty, .official-source-dialog .source-links:empty { display: none; }
+.official-source-text { overflow: auto; overscroll-behavior: contain; border-block: 1px solid var(--border); padding: 14px 2px; }
+.official-source-copy { white-space: pre-wrap; line-height: 1.75; }
+.official-source-dialog .source-links { margin-top: 6px; }
 .documents-heading { display: flex; justify-content: space-between; gap: 15px; align-items: center; margin-bottom: 14px; }
 .documents-heading > div { display: flex; align-items: baseline; gap: 10px; }
 .documents-heading span { font-size: 12px; color: var(--muted); }
