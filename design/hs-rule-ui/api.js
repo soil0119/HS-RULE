@@ -77,7 +77,7 @@
     const history = Array.isArray(messages) ? messages.filter(message => message && ['user', 'assistant'].includes(message.role) && typeof message.content === 'string').slice(-12).map(({ role, content }) => ({ role, content })) : [];
     return request('/query', { method: 'POST', timeout: RAG_TIMEOUT, json: { question: question.trim(), messages: history, language: language === 'en' ? 'en' : 'ko' } });
   }
-  async function conflict(file, language = 'ko') { await validatePDF(file); const body = new FormData(); body.append('file', file); body.append('language', language === 'en' ? 'en' : 'ko'); return request('/conflict/', { method: 'POST', body, admin: true, timeout: RAG_TIMEOUT }); }
+  async function conflict(file, language = 'ko') { await validatePDF(file); const body = new FormData(); body.append('file', file); body.append('language', language === 'en' ? 'en' : 'ko'); return request('/conflict/', { method: 'POST', body, admin: true, timeout: 120000 }); }
   async function conflictSource(path) {
     if (typeof path !== 'string' || !/^\/official\/regulations\/[1-9][0-9]*\/revisions\/[1-9][0-9]*(?:\/articles\/(?:[A-Za-z0-9_.~-]|%[A-F0-9]{2})+)?$/.test(path)) throw new ServiceError('invalid_response');
     if (new URL(path, location.origin).pathname !== path) throw new ServiceError('invalid_response');
