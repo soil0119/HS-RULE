@@ -34,12 +34,13 @@ class EvaluationReport(BaseModel):
     profile: str
     settings_revision: int
     snapshot_id: str
+    index_run_id: int
     cases: list[EvaluationCase]
     ran_at: datetime
 
 
 router = APIRouter(dependencies=[Depends(require_admin)])
-COLUMNS = "id, profile, settings_revision, snapshot_id, cases, ran_at"
+COLUMNS = "id, profile, settings_revision, snapshot_id, index_run_id, cases, ran_at"
 
 
 def evaluation_store(request: Request):
@@ -49,10 +50,35 @@ def evaluation_store(request: Request):
     return store
 
 
-def current_snapshot(cursor) -> str | None:
-    cursor.execute("SELECT run_id FROM src_snapshots ORDER BY generated_at DESC LIMIT 1")
+def current_generation(cursor) -> tuple[str, int] | None:
+    cursor.execute("""
+        WITH snapshot AS (SELECT run_id FROM src_snapshots ORDER BY generated_at DESC LIMIT 1),
+        expected AS (
+            SELECT s.revision_id
+            FROM src_regulations g JOIN src_revisions s USING (regulation_id)
+            JOIN snapshot ON g.listed_run_id = snapshot.run_id
+            WHERE g.visibility = 'public' AND s.status = 'current'
+        ),
+        indexed AS (
+            SELECT r.revision_id
+            FROM hs_reg_revisions r
+            WHERE r.is_current AND r.visibility = 'public'
+            AND EXISTS (
+                SELECT 1 FROM hs_reg_chunks c
+                WHERE c.revision_id = r.revision_id AND c.source_kind = 'official_html'
+                AND c.searchable AND NOT c.deleted
+            )
+        ),
+        last_run AS (SELECT id, status FROM hs_reg_index_runs ORDER BY id DESC LIMIT 1)
+        SELECT snapshot.run_id, last_run.id FROM snapshot CROSS JOIN last_run
+        WHERE last_run.status = 'succeeded' AND EXISTS (SELECT 1 FROM expected)
+        AND NOT EXISTS (
+            SELECT 1 FROM expected FULL JOIN indexed USING (revision_id)
+            WHERE expected.revision_id IS NULL OR indexed.revision_id IS NULL
+        )
+    """)
     row = cursor.fetchone()
-    return row["run_id"] if row else None
+    return (row["run_id"], row["id"]) if row else None
 
 
 @router.get(EVALUATION_PATH, response_model=EvaluationReport | None)
@@ -75,9 +101,10 @@ def run_evaluation(request: Request):
         cursor.execute("SELECT 1 FROM web_rag_evaluations WHERE ran_at > now() - interval '30 seconds' LIMIT 1")
         if cursor.fetchone():
             raise APIError(429, "request_limit", "잠시 후 평가를 다시 실행해 주세요.", {"Retry-After": "30"})
-        snapshot = current_snapshot(cursor)
-        if snapshot is None:
-            raise APIError(503, "rag_index_not_ready", "공식 규정 스냅샷이 준비되지 않았습니다.")
+        generation = current_generation(cursor)
+        if generation is None:
+            raise APIError(503, "rag_index_not_ready", "공개 규정과 같은 개정의 색인이 준비되지 않았습니다.")
+        snapshot, index_run = generation
         results = []
         try:
             for case_id, question, regulation, article in CASES:
@@ -90,10 +117,10 @@ def run_evaluation(request: Request):
                 ))
         except Exception:
             raise APIError(503, "rag_evaluation_unavailable", "규정 검색 평가를 실행할 수 없습니다.") from None
-        if current_snapshot(cursor) != snapshot:
-            raise APIError(409, "rag_evaluation_snapshot_changed", "평가 중 규정 스냅샷이 변경됐습니다.")
+        if current_generation(cursor) != generation:
+            raise APIError(409, "rag_evaluation_snapshot_changed", "평가 중 규정 스냅샷 또는 색인이 변경됐습니다.")
         cursor.execute(f"""
-            INSERT INTO web_rag_evaluations (id, profile, settings_revision, snapshot_id, cases)
-            VALUES (%s, %s, %s, %s, %s) RETURNING {COLUMNS}
-        """, (uuid4().hex, PROFILE, active.revision, snapshot, Json([row.model_dump() for row in results])))
+            INSERT INTO web_rag_evaluations (id, profile, settings_revision, snapshot_id, index_run_id, cases)
+            VALUES (%s, %s, %s, %s, %s, %s) RETURNING {COLUMNS}
+        """, (uuid4().hex, PROFILE, active.revision, snapshot, index_run, Json([row.model_dump() for row in results])))
         return cursor.fetchone()

@@ -291,12 +291,13 @@ async function checkRetrievalEvaluation() {
   await latest.click();
   ok(panel.textContent.includes('No saved check') && view.fetchCalls.at(-1).method === 'GET', 'empty evaluation result state');
   view.responses.push(json({ id: 'b'.repeat(32), profile: 'official-retrieval-smoke-v1', settings_revision: 1,
-    snapshot_id: 'batch-a', ran_at: '2026-12-04T02:00:00Z',
+    snapshot_id: 'batch-a', index_run_id: 2, ran_at: '2026-12-04T02:00:00Z',
     cases: [{ id: 'term-structure', regulation_id: '20', article: '제9조', rank: 1, elapsed_ms: 45 }] }, 201));
   await run.click();
   ok(view.fetchCalls.at(-1).path === '/admin/rag-evaluations' &&
     view.fetchCalls.at(-1).method === 'POST' && view.fetchCalls.at(-1).headers.Authorization === 'Bearer test-only-session', 'evaluation run is authenticated');
   ok(panel.textContent.includes('batch-a') && panel.textContent.includes('version 1') &&
+    panel.textContent.includes('Index run 2') &&
     panel.textContent.includes('Rank 1'), 'result shows the tested snapshot, setting version and rank');
 }
 (async()=>{

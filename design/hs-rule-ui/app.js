@@ -537,7 +537,7 @@
       if (evalResult === null && !evalLoading && !evalError) panel.append(node('p', '', t('ragEvaluationEmpty')));
       if (!evalResult) return;
       panel.append(node('p', '', t('ragEvaluationVersion', {
-        revision: evalResult.settings_revision, snapshot: evalResult.snapshot_id,
+        revision: evalResult.settings_revision, snapshot: evalResult.snapshot_id, index: evalResult.index_run_id,
       })), node('p', 'form-hint', new Date(evalResult.ran_at).toLocaleString(I.language)));
       const rows = node('ul');
       for (const item of evalResult.cases) {
@@ -555,7 +555,8 @@
         if (!verified) return;
         if (data !== null && (data?.profile !== 'official-retrieval-smoke-v1' ||
           !Number.isSafeInteger(data.settings_revision) || data.settings_revision < 0 ||
-          typeof data.snapshot_id !== 'string' || !Number.isFinite(Date.parse(data.ran_at)) ||
+          typeof data.snapshot_id !== 'string' || !Number.isSafeInteger(data.index_run_id) || data.index_run_id < 1 ||
+          !Number.isFinite(Date.parse(data.ran_at)) ||
           !Array.isArray(data.cases) || data.cases.length > caseLabels.size || data.cases.some(item =>
             !caseLabels.has(item?.id) || typeof item.article !== 'string' || !Number.isSafeInteger(item.elapsed_ms) ||
             (item.rank !== null && (!Number.isSafeInteger(item.rank) || item.rank < 1))))) {

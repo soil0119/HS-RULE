@@ -17,6 +17,7 @@ def main() -> int:
         with index.cursor() as cursor:
             # Only these index relations are read by retrieval and API readiness.
             cursor.execute("GRANT SELECT ON TABLE hs_reg_revisions, hs_reg_chunks TO hsrule_web")
+            cursor.execute("GRANT SELECT (id, status) ON TABLE hs_reg_index_runs TO hsrule_web")
     except Exception:
         print("RAG setup failed; check DB access, migrations and the web app role.", file=sys.stderr)
         return 1
