@@ -3,8 +3,9 @@ import json
 import unittest
 
 from hsrule.answering import CitedAnswerer
-from hsrule.chains import RegulationChain, preserve_terms
+from hsrule.chains import MAX_QUESTION_CHARS, RegulationChain, preserve_terms
 from hsrule.conditions import attach_questions, check_grounding, clarification, detect_conditions, numbers_in
+from hsrule.official_retrieval import query_articles
 from tests.test_chains import StubSearcher, hit, llm
 
 CREDIT_MAIN = hit(1, "제34조", "①본 대학교의 졸업에 필요한 학점은 130학점 이상으로 한다. (2016. 2. 3)")
@@ -43,6 +44,11 @@ class ConditionDetectionTests(unittest.TestCase):
         self.assertEqual(detect_conditions(["졸업하려면 몇 학점 필요해요?", "무슨 학과든 같나요?"]), {})
         self.assertNotIn("admission_year", detect_conditions(["2026년 3월부터 적용되나요?"]))
 
+    def test_effective_date_preserves_month_and_day(self):
+        for date in ("2026년 3월 1일", "2026-03-01"):
+            with self.subTest(date=date):
+                self.assertEqual(detect_conditions([f"As of {date}, what applies?"])["effective_date"], [date])
+
 
 class ClarificationTests(unittest.TestCase):
     def test_personal_info_questions_are_dropped(self):
@@ -54,6 +60,12 @@ class ClarificationTests(unittest.TestCase):
         result = clarification(True, ["입학년도가 언제인가요?"], ["admission_year"], {"admission_year": ["2014"]}, "ko")
         self.assertFalse(result["needed"])
         self.assertEqual(result["questions"], [])
+
+    def test_mixed_clarification_keeps_only_the_missing_conditions(self):
+        result = clarification(True, ["입학년도와 과정이 어떻게 되시나요?"],
+                               ["admission_year", "program"], {"admission_year": ["2014"]}, "ko")
+        self.assertEqual(result["missing"], ["program"])
+        self.assertEqual(result["questions"], ["학부·대학원·학석사연계과정 중 어느 과정인가요?"])
 
     def test_default_question_when_model_gave_none(self):
         result = clarification(True, [], ["program", "unknown"], {}, "en")
@@ -117,6 +129,16 @@ class AnswerFlowTests(unittest.TestCase):
         self.assertFalse(result["clarification"]["needed"])
         self.assertNotIn("입학년도가 언제인가요?", result["answer"])
 
+    def test_condition_summary_uses_only_visible_history_and_prefers_the_latest_user(self):
+        model = llm("현재 조건의 졸업학점", reply("140학점입니다(부칙 제2조).", ["S2"]))
+        answerer = CitedAnswerer(model, StubSearcher([CREDIT_MAIN, CREDIT_ADDENDUM]), history_limit=2)
+        history = [{"role": "user", "content": "저는 학부생이에요."},
+                   {"role": "user", "content": "저는 2013학번이에요."},
+                   {"role": "assistant", "content": "2013학번이시군요."}]
+        answerer.answer("정정합니다. 저는 2014학번입니다.", history)
+        conditions_line = str(model.seen[-1][0].content).split("\n\n[사용자가 밝힌 조건]", 1)[1].splitlines()[0]
+        self.assertEqual(conditions_line.strip(), "입학년도: 2014")
+
     def test_unsupported_figure_is_repaired_once(self):
         answerer, model = self.answerer(reply("졸업에는 120학점이 필요합니다(제34조).", ["S1"]),
                                         reply("졸업에는 130학점 이상이 필요합니다(제34조).", ["S1"]))
@@ -172,9 +194,21 @@ class SearchQueryPreservationTests(unittest.TestCase):
         self.assertIn("학석사연계", query)
         self.assertEqual(preserve_terms("제40조 조기졸업", "제40조 조기졸업 요건"), "제40조 조기졸업 요건")
 
-    def test_english_article_reference_gets_korean_form(self):
-        self.assertEqual(preserve_terms("What does Article 40 say?", "What does Article 40 say?"),
-                         "What does Article 40 say? 제40조")
+    def test_exact_article_references_are_recognized_in_both_languages(self):
+        self.assertEqual(preserve_terms("What does Art. 40 say?", "제40조 내용"), "제40조 내용")
+        self.assertEqual(preserve_terms("제40조 내용을 알려줘", "What does Article 40 say?"),
+                         "What does Article 40 say?")
+        self.assertEqual(query_articles(preserve_terms("Art. 40", "제40조의2 내용")), ["제40조의2", "제40조"])
+
+    def test_same_year_in_rewrite_does_not_count_as_admission_condition(self):
+        query = preserve_terms("2014학번에 적용되는 졸업학점?", "2014년 개정 졸업학점")
+        self.assertEqual(detect_conditions([query])["admission_year"], ["2014"])
+
+    def test_preserved_terms_fit_the_effective_search_limit(self):
+        query = preserve_terms("2026-03-01 기준 Art. 34?", "졸업학점 " * MAX_QUESTION_CHARS)
+        self.assertLessEqual(len(query), MAX_QUESTION_CHARS)
+        self.assertEqual(query_articles(query), ["제34조"])
+        self.assertIn("2026-03-01", query)
 
     def test_followup_condition_survives_rewrite(self):
         searcher = StubSearcher([CREDIT_MAIN])
@@ -183,6 +217,20 @@ class SearchQueryPreservationTests(unittest.TestCase):
                    {"role": "assistant", "content": "130학점 이상입니다."}]
         RegulationChain(model, searcher).invoke("저는 2014학번이에요", history)
         self.assertEqual(searcher.calls[0]["query"], "졸업학점 기준 2014학년도 입학")
+
+    def test_explicit_continuation_reuses_the_latest_user_condition_only(self):
+        history = [{"role": "user", "content": "2012학번 졸업학점은?"},
+                   {"role": "user", "content": "정정합니다. 저는 2014학번입니다."},
+                   {"role": "assistant", "content": "2015학번이군요."}]
+        cases = (("그 조건에서는 학기당 상한은요?", ["2014"]),
+                 ("In that case, what is the maximum per semester?", ["2014"]),
+                 ("In that case, what if I was admitted in 2020?", ["2020"]),
+                 ("수강신청은 언제 하나요?", []))
+        for question, expected in cases:
+            with self.subTest(question=question):
+                searcher = StubSearcher([CREDIT_MAIN])
+                RegulationChain(llm("학기당 기준", "답"), searcher).invoke(question, history)
+                self.assertEqual(detect_conditions([searcher.calls[0]["query"]]).get("admission_year", []), expected)
 
     def test_first_question_without_conditions_is_unchanged(self):
         searcher = StubSearcher()

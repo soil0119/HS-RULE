@@ -11,6 +11,7 @@ from langchain_core.runnables import RunnableLambda, RunnablePassthrough
 
 from hsrule import prompts
 from hsrule.conditions import detect_conditions
+from hsrule.official_retrieval import MAX_LEXICAL_QUERY_CHARS, query_articles
 from hsrule.rag_config import message_text
 
 LANGUAGES = ("ko", "en")
@@ -188,33 +189,26 @@ def fit_history(history: list, budget: int, count) -> tuple[list, int]:
     return kept, used
 
 
-_ARTICLE_KO = re.compile(r"제\s*(\d+)\s*조(?:\s*의\s*(\d+))?")
-_ARTICLE_EN = re.compile(r"\bArticle\s+(\d+)(?:\s*-\s*(\d+))?", re.I)
+_CONTINUATION = re.compile(r"^(?:그\s*조건\s*(?:에서는|이라면)|in\s+that\s+case\b)", re.I)
 
 
-def preserve_terms(question: str, query: str) -> str:
-    """검색 질문에서 빠진 조 번호와 사용자 조건을 덧붙인다(#78).
-
-    질문 재작성이 '제40조', '2014학번', '학석사연계' 같은 조건을 잃으면 검색이 다른 조항으로 흐른다.
-    영어 'Article 40'은 한국어 조 번호(제40조)로 덧붙여 조항 일치 검색이 되게 한다.
-    """
-    compact = re.sub(r"\s", "", query)
-    extra = []
-    for match in list(_ARTICLE_KO.finditer(question)) + list(_ARTICLE_EN.finditer(question)):
-        article = f"제{match.group(1)}조" + (f"의{match.group(2)}" if match.group(2) else "")
-        if article not in compact and article not in extra:
-            extra.append(article)
-    asked, kept = detect_conditions([question]), detect_conditions([query])
-    for year in asked.get("admission_year", []):
-        if year not in compact:
-            extra.append(f"{year}학년도 입학")
-    for key in ("program", "student_status", "department"):
-        for value in asked.get(key, []):
-            if value not in kept.get(key, []) and re.sub(r"\s", "", value) not in compact:
-                extra.append(value)
+def preserve_terms(question: str, query: str, previous_question: str = "") -> str:
+    """검색기가 인식하는 조 번호와 사용자 조건을 재작성 뒤에도 유지한다(#78)."""
+    lexical_query = query[:MAX_LEXICAL_QUERY_CHARS]
+    articles = set(query_articles(lexical_query))
+    extra = [article for article in query_articles(question) if article not in articles]
+    asked = detect_conditions([previous_question]) | detect_conditions([question])
+    kept = detect_conditions([lexical_query])
+    for key, values in asked.items():
+        for value in values:
+            if value not in kept.get(key, []):
+                extra.append(f"{value}학년도 입학" if key == "admission_year" else value)
     if not extra:
-        return query
-    return f"{query} {' '.join(extra)}".strip()[:MAX_QUESTION_CHARS]
+        return query[:MAX_QUESTION_CHARS]
+    terms = " ".join(extra)
+    if len(query) + len(terms) + 1 <= MAX_LEXICAL_QUERY_CHARS:
+        return f"{query} {terms}".strip()
+    return f"{terms} {query}"[:MAX_QUESTION_CHARS]
 
 
 class ChainTimeout(RuntimeError):
@@ -403,11 +397,16 @@ class RegulationChain:
         )
 
     def _search_query(self, inputs: dict) -> str:
-        if not inputs["history"]:
-            return preserve_terms(inputs["question"], inputs["question"])
-        messages = self._condense_prompt.format_messages(history=inputs["history"], question=inputs["question"])
+        question, history = inputs["question"], inputs["history"]
+        if not history:
+            return preserve_terms(question, question)
+        messages = self._condense_prompt.format_messages(history=history, question=question)
         rewritten = self.call_model(inputs, messages).strip()
-        return preserve_terms(inputs["question"], rewritten or inputs["question"])
+        previous_question = ""
+        if _CONTINUATION.match(question):
+            previous_question = next((message.content for message in reversed(history)
+                                      if isinstance(message, HumanMessage)), "")
+        return preserve_terms(question, rewritten or question, previous_question)
 
     def _retrieve(self, inputs: dict) -> list[Document]:
         # 재작성이 마감을 거의 다 썼으면 검색을 시작하지 않는다(#51). DB 질의 상한도 남은 시간에 맞춘다.

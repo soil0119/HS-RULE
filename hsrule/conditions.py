@@ -46,8 +46,10 @@ STATUS_PATTERN = re.compile(r"편입(?:생|학)?|재입학|휴학(?:생|\s*중)?
 DEPARTMENT_PATTERN = re.compile(r"([가-힣A-Za-z·ㆍ]{2,20}(?:학과|학부|전공))")
 GENERIC_DEPARTMENTS = {"학과", "학부", "전공", "계약학과", "모든학과", "해당학과", "소속학과", "어느학과", "무슨학과", "무슨전공",
                        "어느전공", "타학과", "본학과", "학부또는학과", "주전공", "복수전공", "부전공", "연계전공", "대학원학과"}
-EFFECTIVE_PATTERN = re.compile(rf"({_YEAR})\s*(?:년|학년도)(?!\s*(?:에\s*)?입학)(?:\s*\d\s*학기)?|이번\s*학기|올해|현재\s*기준|지금\s*기준"
-                               r"|this\s+semester|this\s+year|as\s+of\s+now", re.I)
+EFFECTIVE_PATTERN = re.compile(
+    rf"(?<!\d)({_YEAR})(?:\s*(?:학년도|년)(?!\s*(?:에\s*)?(?:입학|신입))"
+    r"(?:\s*(?:\d{1,2}\s*월(?:\s*\d{1,2}\s*일)?|\d\s*학기))?|-\d{2}-\d{2}\b)"
+    r"|이번\s*학기|올해|현재\s*기준|지금\s*기준|this\s+semester|this\s+year|as\s+of\s+now", re.I)
 PERSONAL_INFO = re.compile(r"이름|성명|연락처|전화|휴대폰|핸드폰|주민|주소|이메일|e-?mail|비밀번호|계좌|학번\s*전체|학번\s*\d+\s*자리"
                            r"|password|phone|address|full\s+student\s+id|student\s+id\s+number", re.I)
 
@@ -100,18 +102,20 @@ def format_conditions(found: dict, language: str) -> str:
 def clarification(needs: bool, questions, missing, provided: dict, language: str) -> dict:
     """모델의 추가 질문 요청을 정리한다.
 
-    - 이미 밝힌 조건과 알 수 없는 조건 이름은 missing에서 뺀다.
+    - 이미 밝힌 조건과 알 수 없는 조건 이름은 missing에서 뺀다. 이미 밝힌 조건이 같이 요청됐으면
+      남은 조건에 대한 기본 질문만 만든다.
     - 개인정보(이름·연락처·학번 전체 등)를 묻는 질문은 버린다. 입학년도 질문은 허용한다.
     - 질문이 비었으면 남은 조건으로 기본 질문을 만든다. 남은 것이 없으면 추가 질문이 필요 없다.
     """
-    missing = [key for key in dict.fromkeys(missing or []) if key in CONDITIONS and key not in provided]
+    requested = [key for key in dict.fromkeys(missing or []) if key in CONDITIONS]
+    missing = [key for key in requested if key not in provided]
     kept, dropped = [], []
     for question in questions or []:
         question = str(question).strip()
         if not question:
             continue
         (dropped if PERSONAL_INFO.search(question) else kept).append(question[:300])
-    if needs and not kept:
+    if needs and (not kept or len(missing) < len(requested)):
         kept = [DEFAULT_QUESTIONS[language][key] for key in missing]
     needed = bool(needs and kept and (missing or not provided))
     return {"needed": needed, "questions": kept[:MAX_CLARIFYING_QUESTIONS] if needed else [],

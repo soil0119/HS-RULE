@@ -17,11 +17,12 @@ SUFFIXES = ("에서는", "으로는", "에게는", "입니까", "인가요", "�
             "부터", "라고", "이란", "이며", "하는", "하면", "해요", "은", "는", "이", "가", "을", "를", "의", "에",
             "로", "과", "와", "도", "만", "인", "란", "나요", "요", "죠")
 STOPWORDS = {"어떻게", "무엇", "뭐", "언제", "어디", "있나요", "되나요", "알려줘", "알려주세요", "대해", "관련", "규정", "학칙"}
+MAX_LEXICAL_QUERY_CHARS = 1024
 
 
 def query_terms(query: str) -> list[str]:
     terms = []
-    for word in HANGUL_OR_WORD.findall(query[:1024]):
+    for word in HANGUL_OR_WORD.findall(query[:MAX_LEXICAL_QUERY_CHARS]):
         for suffix in SUFFIXES:
             if word.endswith(suffix) and len(word) - len(suffix) >= 2:
                 word = word[:-len(suffix)]
@@ -35,7 +36,7 @@ def query_terms(query: str) -> list[str]:
 
 def query_articles(query: str) -> list[str]:
     """질의 속 조 번호(제32조, 32조, 제3조의2, Article 34, Art. 3-2)를 조항 ID 형식으로 정규화한다."""
-    text = query[:1024]
+    text = query[:MAX_LEXICAL_QUERY_CHARS]
     matches = sorted(list(ARTICLE_QUERY.finditer(text)) + list(ARTICLE_QUERY_EN.finditer(text)), key=lambda m: m.start())
     return list(dict.fromkeys(
         f"제{m.group(1)}조" + (f"의{m.group(2)}" if m.group(2) else "") for m in matches
@@ -68,7 +69,7 @@ def _named_regulation(query: str, revisions: list[dict]) -> str | None:
     if main_rules:
         names.setdefault("hansunguniversityacademicregulations", main_rules)
         names.setdefault("academicregulationsofhansunguniversity", main_rules)
-    query = normalize_search_text(query[:1024])
+    query = normalize_search_text(query[:MAX_LEXICAL_QUERY_CHARS])
     named = set()
     for pattern in (ARTICLE_QUERY, ARTICLE_QUERY_EN):
         for match in pattern.finditer(query):
