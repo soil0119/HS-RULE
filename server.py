@@ -445,7 +445,7 @@ class RequestAdmission:
                 raise APIError(400, "invalid_host", "허용되지 않은 호스트입니다.")
             path = scope["path"]
             limited = (request.method in ("POST", "DELETE") or path in ("/health", "/rules", "/uploaded-rules", RAG_SETTINGS_PATH)
-                       or path.startswith(("/documents/", "/official/")))
+                       or path.startswith(("/documents/", "/official/", RAG_SETTINGS_PATH + "/")))
             if limited and not self.slots.acquire(blocking=False):
                 raise APIError(429, "request_limit", "요청이 많습니다. 잠시 후 다시 시도해 주세요.",
                                {"Retry-After": "1"})
