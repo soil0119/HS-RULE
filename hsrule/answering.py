@@ -180,8 +180,12 @@ class CitedAnswerer:
                 raise RagError("rag_invalid_response", "질문 재작성 모델의 출력 형식 오류가 반복됐습니다.", "json") from exc
             raise RagError("rag_backend_error", "검색 단계에서 오류가 발생했습니다.", "provider") from exc
         docs = state["docs"]
-        user_texts = [question] + [m.get("content", "") for m in messages or [] if m.get("role") == "user"]
-        provided = detect_conditions(user_texts)
+        user_texts = [state["question"], *(message.content for message in reversed(state["history"])
+                                          if isinstance(message, HumanMessage))]
+        provided = {}
+        for text in user_texts:
+            for key, values in detect_conditions([text]).items():
+                provided.setdefault(key, values)
         interpreted_question = state["search_query"] if state["history"] else state["question"]
         which_regulation = ask_which_regulation(interpreted_question, docs, language, include_private)
         if not docs or which_regulation:
