@@ -31,6 +31,7 @@ hsrule_web/**
 !hsrule_web/errors.py
 !hsrule_web/file_response.py
 !hsrule_web/official.py
+!hsrule_web/query_budget.py
 !hsrule_web/rag_settings.py
 !hsrule_web/rag_evaluations.py
 !hsrule_web/settings.py
