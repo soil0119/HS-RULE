@@ -6,6 +6,7 @@
 import hashlib
 import re
 import time
+import unicodedata
 
 from langchain_core.messages import HumanMessage, SystemMessage
 from pydantic import BaseModel, Field, ValidationError
@@ -13,6 +14,8 @@ from pydantic import BaseModel, Field, ValidationError
 from hsrule.answering import RagError, extract_json
 from hsrule.chains import (MIN_CALL_SECONDS, DeadlineReached, invoke_within, is_generation_failure, is_rate_limited,
                            is_timeout_error)
+from hsrule.conditions import detect_conditions
+from hsrule.official_retrieval import query_articles
 from hsrule.pdf_index import is_pdf_regulation
 
 MAX_TEXT_CHARS = 100_000   # 웹 API의 추출 텍스트 한도와 같다
@@ -24,6 +27,10 @@ SEVERITY = {"ko": {"high": "높음", "medium": "보통", "low": "낮음"},
             "en": {"high": "high", "medium": "medium", "low": "low"}}
 SEVERITY_ALIASES = {"높음": "high", "상": "high", "high": "high", "보통": "medium", "중": "medium",
                     "medium": "medium", "낮음": "low", "하": "low", "low": "low"}
+_EARLY_GRADUATION = re.compile(r"조기\s*졸업|\b(?:graduate\s+early|early\s+graduation)\b", re.I)
+_APPLICATION = re.compile(r"신청서|기한|제출|\b(?:application forms?|submit|deadline)\b", re.I)
+_GRADE_LABEL = re.compile(r"\b[A-DF][+＋⁺]", re.I)
+_GRADE_SCALE = re.compile(r"\d\s*점|평점|환산|\b(?:score|gpa|grade\s+points?)\b", re.I)
 SYSTEM = {
     "ko": ("너는 대학 규정 준수 검토자다. [문서 문단]이 [규정 후보]와 명백히 충돌하는지만 판단한다. "
            "모호하거나 규정에 없는 내용은 충돌로 보지 않는다. 한국어로 쓴다."),
@@ -92,6 +99,19 @@ def _excerpt(text: str, limit: int = 300) -> str:
     return text if len(text) <= limit else text[:limit] + "…"
 
 
+def _topic_query(passage: str) -> str:
+    """초안이 제시한 수치 대신 비교할 공식 기준의 주제로 검색하는 실험(#29)."""
+    if query_articles(passage) or set(detect_conditions([passage]).get("program", [])) - {"학부"}:
+        return passage
+    if _EARLY_GRADUATION.search(passage):
+        return "조기졸업 신청 기한" if _APPLICATION.search(passage) else "조기졸업 이수 학기"
+    grade = _GRADE_LABEL.search(passage)
+    if grade and _GRADE_SCALE.search(passage):
+        label = unicodedata.normalize("NFKC", grade.group()).upper()
+        return f"{label} 과목 성적 분류 표"
+    return passage
+
+
 class _DeadlineExceeded(Exception):
     """충돌 분석 전체 마감을 넘겨 새 검색·모델 호출을 시작하지 않는다(#51)."""
 
@@ -99,11 +119,13 @@ class _DeadlineExceeded(Exception):
 class ConflictAnalyzer:
     def __init__(self, llm, searcher, *, per_passage: int = 3, max_batches: int = MAX_BATCHES,
                  batch_chars: int = BATCH_CHARS, max_parse_attempts: int = 2,
-                 max_total_seconds: float = MAX_TOTAL_SECONDS, clock=time.monotonic, sleep=time.sleep):
+                 max_total_seconds: float = MAX_TOTAL_SECONDS, clock=time.monotonic, sleep=time.sleep,
+                 topic_queries: bool = False):
         self.llm, self.searcher = llm, searcher
         self.per_passage, self.max_batches = per_passage, max_batches
         self.batch_chars, self.max_parse_attempts = batch_chars, max_parse_attempts
         self.max_total_seconds, self.clock, self.sleep = max_total_seconds, clock, sleep
+        self.topic_queries = topic_queries
 
     @property
     def limits(self) -> dict:
@@ -202,7 +224,10 @@ class ConflictAnalyzer:
             options["timeout_ms"] = max(1, int(remaining * 1000))
         if accepts(self.searcher.search, "official_only"):
             options["official_only"] = True
-        hits = self.searcher.search(passage[:500], include_private=include_private, k=self.per_passage, **options)
+        query = passage[:500]
+        if self.topic_queries:
+            query = _topic_query(query)
+        hits = self.searcher.search(query, include_private=include_private, k=self.per_passage, **options)
         return [hit for hit in hits if hit.get("source_kind", "official_html") == "official_html"
                 and not is_pdf_regulation(hit.get("regulation_id", ""))]
 
