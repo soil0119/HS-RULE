@@ -25,6 +25,7 @@ hsrule_web/**
 !hsrule_web/__init__.py
 !hsrule_web/auth.py
 !hsrule_web/backup.py
+!hsrule_web/collection_jobs.py
 !hsrule_web/contracts.py
 !hsrule_web/documents.py
 !hsrule_web/errors.py

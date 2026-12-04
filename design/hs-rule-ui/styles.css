@@ -249,6 +249,10 @@ fieldset:disabled .file-picker { opacity: .5; }
 .official-source-text { overflow: auto; overscroll-behavior: contain; border-block: 1px solid var(--border); padding: 14px 2px; }
 .official-source-copy { white-space: pre-wrap; line-height: 1.75; }
 .official-source-dialog .source-links { margin-top: 6px; }
+.collection-jobs { border-top: 1px solid var(--border); margin-top: 18px; padding-top: 12px; }
+.collection-jobs .rag-settings-heading { flex-wrap: wrap; align-items: center; margin-bottom: 4px; }
+.collection-jobs h3 { font-size: 16px; }
+.collection-jobs [role="status"] { margin: 8px 0; font-size: 14px; }
 .documents-heading { display: flex; justify-content: space-between; gap: 15px; align-items: center; margin-bottom: 14px; }
 .documents-heading > div { display: flex; align-items: baseline; gap: 10px; }
 .documents-heading span { font-size: 12px; color: var(--muted); }

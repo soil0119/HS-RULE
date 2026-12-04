@@ -433,6 +433,8 @@
     let ragSettings = null, ragLoading = false, ragSaving = false, ragError = null, ragStale = false;
     let ragHistory = null, ragHistoryLoading = false, ragHistoryError = null, ragHistoryDraft = null;
     let overviewLoading = false, overviewResult = null;
+    const collectionStart = $('#start-collection-job'), collectionMessage = $('#collection-job-status');
+    let collectionStatus, collectionError, collectionRequest, collectionTimer;
     const busy = () => uploading || selecting || conflictBusy || deleting || ragSaving;
     const activeAdminSection = () => adminSections.find(link => '#' + link.dataset.adminSection === location.hash)?.dataset.adminSection || 'stored-documents';
 
@@ -583,6 +585,53 @@
     ragHistoryRefresh.addEventListener('click', () => loadRagHistory());
     ragHistoryMore.addEventListener('click', () => loadRagHistory(ragHistory?.next_before));
 
+    const collectionActive = job => ['queued', 'running'].includes(job?.status);
+    const collectionStates = {
+      queued: 'collectionQueued', running: 'collectionRunning', succeeded: 'collectionSucceeded',
+      partial: 'collectionPartial', failed: 'collectionFailed',
+    };
+    function renderCollectionJobs() {
+      const job = collectionStatus?.latest;
+      const online = collectionStatus?.worker_online === true;
+      collectionStart.disabled = !verified || !online || !!collectionError || !!collectionRequest || collectionActive(job);
+      const date = new Date(job?.finished_at || job?.started_at || job?.requested_at || '');
+      const error = {
+        collection_job_in_progress: 'collectionBusy', collection_worker_offline: 'collectionOffline',
+      }[collectionError?.code];
+      const jobError = { interrupted: 'collectionInterrupted', timeout: 'collectionTimeout' }[job?.error];
+      const outcome = job && collectionStates[job.status] ? [
+        t(jobError || collectionStates[job.status]),
+        job.run_id && t('collectionRun', { id: job.run_id }),
+        Number.isFinite(date.valueOf()) && date.toLocaleString(I.language),
+        [job.targets, job.succeeded, job.failed].every(Number.isInteger) && t('collectionCounts', job),
+      ] : [];
+      const conditions = collectionRequest?.start ? t('collectionSending') : collectionError ? t(error || 'collectionUnavailable') :
+        !collectionStatus ? t('overviewLoading') : !online ? t('collectionOffline') : !job ? t('collectionIdle') : '';
+      const requestId = collectionError?.requestId && t('requestId', { id: collectionError.requestId });
+      const copy = verified ? [conditions, ...outcome, requestId].filter(Boolean).join(' · ') : '';
+      if (collectionMessage.textContent !== copy) collectionMessage.textContent = copy;
+    }
+    async function loadCollectionJobs(start = false) {
+      if (!verified || collectionRequest || (start && collectionStart.disabled)) return;
+      clearTimeout(collectionTimer);
+      const request = { start }; collectionRequest = request;
+      collectionError = null; renderCollectionJobs();
+      try {
+        const result = await (start ? API.startCollectionJob() : API.collectionJobs());
+        if (collectionRequest === request) collectionStatus = result;
+      } catch (error) {
+        if (collectionRequest === request && !handleAuthError(error)) collectionError = error;
+      } finally {
+        if (collectionRequest === request) {
+          collectionRequest = null; renderCollectionJobs();
+          if (!overview.hidden && (collectionActive(collectionStatus?.latest) || collectionError?.code === 'collection_job_in_progress')) {
+            collectionTimer = setTimeout(loadCollectionJobs, 5000);
+          }
+        }
+      }
+    }
+    collectionStart.addEventListener('click', () => loadCollectionJobs(true));
+
     function renderAdminOverview() {
       overview.hidden = !verified || activeAdminSection() !== 'admin-overview';
       $('#refresh-overview').disabled = !verified || overviewLoading;
@@ -599,19 +648,19 @@
         ['overviewOfficialStore', loading || t(official?.available === true ? 'overviewAvailable' : official?.available === false ? 'overviewUnavailable' : 'unknown')],
         ['overviewSearchReadiness', loading || ready],
         ['overviewDocumentStore', t(documentState === 'loaded' ? 'overviewAvailable' : documentState === 'error' ? 'overviewUnavailable' : 'unknown')],
-        ['overviewCollectionJobs', t('overviewNotConnected')],
         ['overviewEvaluation', t('overviewNotConnected')]
       ];
       const status = $('#admin-overview-status'); status.replaceChildren();
       for (const [label, value] of rows) {
         const item = node('div'); item.append(node('dt', '', t(label)), node('dd', '', value)); status.append(item);
       }
+      renderCollectionJobs();
     }
     async function loadAdminOverview() {
       if (!verified || overviewLoading) return;
       overviewLoading = true; renderAdminOverview();
       try {
-        const [rules, health] = await Promise.allSettled([API.rules(), API.readiness()]);
+        const [rules, health] = await Promise.allSettled([API.rules(), API.readiness(), loadCollectionJobs()]);
         if (!verified) return;
         overviewResult = {
           official: rules.status === 'fulfilled' ? rules.value?.official : null,
@@ -629,10 +678,12 @@
         else link.removeAttribute('aria-current');
       }
       renderRagSettings(); renderAdminOverview();
+      if (section !== 'admin-overview') clearTimeout(collectionTimer);
       if (!verified) return;
       if (focus && location.hash) $('#' + section).focus({ preventScroll: true });
       if (section === 'rag-settings' && !ragSettings && !ragError) return loadRagSettings();
       if (section === 'admin-overview' && !overviewResult) return loadAdminOverview();
+      if (section === 'admin-overview' && focus) return loadCollectionJobs();
     }
     window.addEventListener('hashchange', () => updateAdminNavigation(true));
 
@@ -650,6 +701,7 @@
       fileInput.value = ''; $('#upload-title').value = ''; $('#upload-visibility').value = 'private'; $('#conflict-file').value = '';
       ragSettings = null; ragError = null; ragStale = false; overviewResult = null; setRagDraft(ragDefaults);
       ragHistory = null; ragHistoryDraft = null; ragHistoryError = null;
+      clearTimeout(collectionTimer); collectionStatus = collectionError = collectionRequest = null;
       $('#delete-filename').textContent = ''; deleteError = null;
       if (deleteDialog.open) deleteDialog.close();
       if (sourceDialog.open) sourceDialog.close();

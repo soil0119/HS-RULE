@@ -17,6 +17,7 @@ from starlette.exceptions import HTTPException
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from hsrule_web.auth import LoginLimiter, LoginRequest, LoginResponse, issue_token, optional_admin, require_admin
+from hsrule_web.collection_jobs import COLLECTION_PATH, router as collection_jobs_router
 from hsrule_web.contracts import (
     MAX_JSON_BODY, MAX_MULTIPART_BODY, AdminRulesResponse, DeleteResponse, HealthResponse, OfficialArticleDetail,
     OfficialListing, OfficialRegulationDetail, UploadListing, OfficialRegulationsResponse, OfficialRevisionDetail, OfficialRuleItem,
@@ -100,6 +101,7 @@ def create_app(
     )
     app.include_router(teacher_router)
     app.include_router(rag_settings_router)
+    app.include_router(collection_jobs_router)
 
     @app.middleware("http")
     async def request_boundary(request: Request, call_next):
@@ -452,7 +454,7 @@ class RequestAdmission:
             if not valid_host(request.headers.get("host", ""), self.allowed_hosts):
                 raise APIError(400, "invalid_host", "허용되지 않은 호스트입니다.")
             path = scope["path"]
-            limited = (request.method in ("POST", "DELETE") or path in ("/health", "/rules", "/uploaded-rules", RAG_SETTINGS_PATH)
+            limited = (request.method in ("POST", "DELETE") or path in ("/health", "/rules", "/uploaded-rules", RAG_SETTINGS_PATH, COLLECTION_PATH)
                        or path.startswith(("/documents/", "/official/", RAG_SETTINGS_PATH + "/")))
             if limited and not self.slots.acquire(blocking=False):
                 raise APIError(429, "request_limit", "요청이 많습니다. 잠시 후 다시 시도해 주세요.",

@@ -91,6 +91,8 @@
   window.HSRuleAPI = Object.freeze({ ServiceError, PDF_LIMIT, validId, validatePDF, authenticated, saveToken, clearToken, query, upload, conflict, officialSource, removeUploaded, exportAnswer,
     conflictSource: path => officialSource(path, true),
     rules: () => request('/rules'), readiness: () => request('/health'), uploaded: () => request('/uploaded-rules', { admin: true }),
+    collectionJobs: () => request('/admin/collection/jobs', { admin: true }),
+    startCollectionJob: () => request('/admin/collection/jobs', { method: 'POST', admin: true }),
     ragSettings: () => request('/admin/rag-settings', { admin: true }),
     saveRagSettings: json => request('/admin/rag-settings', { method: 'PUT', json, admin: true }),
     ragSettingsHistory: before => request('/admin/rag-settings/history' + (before ? '?before=' + before : ''), { admin: true }),

@@ -56,6 +56,19 @@ API 오류 응답에는 문자열 `detail`, 안정적인 `code`, `request_id`가
 - PostgreSQL은 버전별 변경값과 저장 시각, 관리자 역할을 기록합니다. 응답에는 실제 관리자 계정명이나 제공자 키가 포함되지 않습니다. 이전 값으로 되돌릴 때는 현재 버전에서 이전 값으로 새 변경을 저장합니다.
 - 관리자 `GET /admin/rag-settings/history`는 `{items,next_before}`를 반환합니다. `items`는 버전·저장 시각·역할·설정값을 담은 최신순 최대 10개입니다. 다음 페이지는 `?before=<next_before>`를 사용하고, 마지막 페이지와 빈 이력의 `next_before`는 `null`입니다. 관리자 화면에서 이전 값을 불러와 확인한 뒤 저장하면 새 버전이 만들어지고, 변경 내역은 보존됩니다.
 
+## 관리자 공식 규정 수집 작업 (#75)
+
+`GET /admin/collection/jobs`와 본문 없는 `POST /admin/collection/jobs`는 관리자 Bearer 토큰을 요구합니다. GET은 작업자의 최근 응답 여부와 가장 최근 작업을 반환합니다. POST는 고정된 전체 수집 작업 한 건을 접수하고 같은 응답 형식으로 202를 반환합니다.
+
+| 필드·상태 | 의미 |
+|---|---|
+| `worker_online`, `latest` | 30초 이내 작업자 신호 여부와 최근 작업 객체. 실행 이력이 없으면 `latest: null`입니다. |
+| `latest.id`, `latest.status` | 작업 ID와 `queued`, `running`, `succeeded`, `partial`, `failed` 중 하나입니다. `succeeded`와 `partial`은 검토용 후보 저장 결과입니다. |
+| `requested_at`, `started_at`, `finished_at` | 작업 시각입니다. 이후 단계의 시각은 해당 단계에 도달할 때까지 `null`입니다. |
+| `run_id`, `targets`, `succeeded`, `failed`, `error` | 후보 저장 후 수집 실행 번호와 대상·성공·실패 건수를 반환합니다. 작업 자체의 실패 사유는 `interrupted`, `timeout`, `collection_failed` 중 하나입니다. |
+
+활성 작업이 있으면 `409 collection_job_in_progress`, 작업자가 연결되지 않았으면 `503 collection_worker_offline`, 작업 상태 저장소 장애는 `503 collection_status_unavailable`입니다. `GET /rules`의 반영된 스냅샷과 `GET /health`의 검색 준비 상태는 별도로 조회합니다. [수집 작업자 운영](admin-deployment.md#공식-규정-수집-작업자)
+
 ## 문서 보관과 원본 열기
 
 | 요청 | 권한 | 성공 응답 |
