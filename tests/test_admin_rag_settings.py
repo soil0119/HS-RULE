@@ -6,12 +6,13 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 from unittest.mock import patch
 from uuid import uuid4
 
 import psycopg2
 from fastapi.testclient import TestClient
-from psycopg2.extensions import make_dsn
+from psycopg2.extensions import make_dsn, parse_dsn
 
 from hsrule_web.documents import DocumentStore
 from server import create_app
@@ -159,3 +160,61 @@ class AdminRagSettingsTests(unittest.TestCase):
         self.assertEqual(client.put(SETTINGS_PATH, headers=headers, content=body).status_code, 413)
         chunks = (body[index:index + 1024] for index in range(0, len(body), 1024))
         self.assertEqual(client.put(SETTINGS_PATH, headers=headers, content=chunks).status_code, 413)
+
+    def test_retrieval_evaluation_records_effective_settings_and_snapshot(self):
+        from hsrule.official_indexer import sync_snapshot
+        from hsrule.official_repository import OfficialRepository
+        from hsrule_crawler.store import SourceStore
+        from tests.fakes import FakeEmbeddings
+        from test_official_source_store import fixture_item
+
+        client, auth = self.build_client()
+        path = "/admin/rag-evaluations"
+        self.assertEqual(client.get(path).status_code, 401)
+        self.assertEqual(client.post(path).status_code, 401)
+        self.assertIsNone(client.get(path, headers=auth).json())
+        source = SourceStore(self.dsn)
+        source.initialize()
+        item = fixture_item(1647, "2026-12-03T00:00:00+00:00")
+        source.save_item(item)
+        self.admin_sql("CREATE EXTENSION IF NOT EXISTS vector WITH SCHEMA public")
+        self.admin_sql("CREATE EXTENSION IF NOT EXISTS pg_trgm WITH SCHEMA public")
+        index_dsn = make_dsn(self.dsn, options=parse_dsn(self.dsn)["options"] + ",public")
+        repository = OfficialRepository(index_dsn)
+        repository.initialize()
+        with closing(psycopg2.connect(self.dsn)) as conn, conn, conn.cursor() as cursor:
+            cursor.execute("""
+                INSERT INTO src_snapshots (run_id, generated_at, today, complete, regulation_count)
+                VALUES ('eval-fixture', now(), current_date, true, 285)
+            """)
+            cursor.execute("UPDATE src_regulations SET listed_run_id = 'eval-fixture'")
+        client.put(SETTINGS_PATH, headers=auth, json=REQUEST).raise_for_status()
+
+        def search(question):
+            return [("20", "제9조")] if "제9조" in question else []
+
+        client.app.state.rag_backend = SimpleNamespace(search_official_for_evaluation=search)
+        missing_index = client.post(path, headers=auth)
+        self.assertEqual((missing_index.status_code, missing_index.json()["code"]), (503, "rag_index_not_ready"))
+        sync_snapshot([item], repository, FakeEmbeddings(item["text"]), preflight=False)
+
+        def changing_index(question):
+            repository.start_run("test", [item["revision_id"]])
+            return search(question)
+
+        client.app.state.rag_backend.search_official_for_evaluation = changing_index
+        changed = client.post(path, headers=auth)
+        self.assertEqual((changed.status_code, changed.json()["code"]), (409, "rag_evaluation_snapshot_changed"))
+        self.assertIsNone(client.get(path, headers=auth).json())
+        client.app.state.rag_backend.search_official_for_evaluation = search
+        sync_snapshot([item], repository, FakeEmbeddings(item["text"]), preflight=False)
+        created = client.post(path, headers=auth)
+        self.assertEqual(created.status_code, 201, created.text)
+        result = created.json()
+        self.assertEqual(result["settings_revision"], 0)  # 새 저장 버전은 재시작 전이다.
+        self.assertEqual(result["snapshot_id"], "eval-fixture")
+        self.assertEqual(result["index_run_id"], repository.last_run()["id"])
+        self.assertEqual(result["profile"], "official-retrieval-smoke-v1")
+        self.assertEqual([row["rank"] for row in result["cases"]], [1, None, None])
+        self.assertEqual(client.get(path, headers=auth).json(), result)
+        self.assertEqual(client.post(path, headers=auth).status_code, 429)

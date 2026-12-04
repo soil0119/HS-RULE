@@ -435,6 +435,7 @@
     let overviewLoading = false, overviewResult = null;
     const collectionStart = $('#start-collection-job'), collectionMessage = $('#collection-job-status');
     let collectionStatus, collectionError, collectionRequest, collectionTimer;
+    let evalResult, evalError = null, evalLoading = false;
     const busy = () => uploading || selecting || conflictBusy || deleting || ragSaving;
     const activeAdminSection = () => adminSections.find(link => '#' + link.dataset.adminSection === location.hash)?.dataset.adminSection || 'stored-documents';
 
@@ -555,7 +556,7 @@
         else if (supportsTemperature() && !ragTemperature.value) ragTemperature.value = String(ragBase().temperature);
       } catch (error) {
         if (!handleAuthError(error) && verified) { ragError = error; ragStale = true; }
-      } finally { ragLoading = false; renderRagSettings(); }
+      } finally { ragLoading = false; renderRagSettings(); renderEvaluation(); }
     }
     async function saveRagSettings() {
       if (ragSave.disabled || !verified || ragLoading || ragSaving || ragStale) return;
@@ -670,6 +671,53 @@
       } finally { overviewLoading = false; renderAdminOverview(); }
     }
     $('#refresh-overview').addEventListener('click', loadAdminOverview);
+    const caseLabels = new Map([
+      ['term-structure', 'ragEvaluationTerm'], ['grade-table', 'ragEvaluationGrade'], ['course-limit', 'ragEvaluationCourse'],
+    ]);
+    function renderEvaluation() {
+      $('#load-rag-evaluation').disabled = !verified || evalLoading;
+      $('#run-rag-evaluation').disabled = !verified || !ragSettings || evalLoading;
+      const panel = $('#rag-evaluation-result');
+      panel.replaceChildren();
+      panel.setAttribute('aria-busy', String(evalLoading));
+      if (evalLoading) panel.append(node('p', '', t('ragLoading')));
+      if (evalError) panel.append(node('p', '', evalError.code === 'rag_evaluation_snapshot_changed' ?
+        t('ragEvaluationSnapshotChanged') : errorText(evalError, 'rag-settings')));
+      if (evalResult === null && !evalLoading && !evalError) panel.append(node('p', '', t('ragEvaluationEmpty')));
+      if (!evalResult) return;
+      panel.append(node('p', '', t('ragEvaluationVersion', {
+        revision: evalResult.settings_revision, snapshot: evalResult.snapshot_id, index: evalResult.index_run_id,
+      })), node('p', 'form-hint', new Date(evalResult.ran_at).toLocaleString(I.language)));
+      const rows = node('ul');
+      for (const item of evalResult.cases) {
+        rows.append(node('li', '', t(caseLabels.get(item.id)) + ' · ' + t(item.rank === null ? 'ragEvaluationMiss' : 'ragEvaluationRank', {
+          article: item.article, rank: item.rank, ms: item.elapsed_ms,
+        })));
+      }
+      panel.append(rows);
+    }
+    async function loadEvaluation(run) {
+      if (!verified || evalLoading) return;
+      evalLoading = true; evalError = null; renderEvaluation();
+      try {
+        const data = await API.ragEvaluation(run);
+        if (!verified) return;
+        if (data !== null && (data?.profile !== 'official-retrieval-smoke-v1' ||
+          !Number.isSafeInteger(data.settings_revision) || data.settings_revision < 0 ||
+          typeof data.snapshot_id !== 'string' || !Number.isSafeInteger(data.index_run_id) || data.index_run_id < 1 ||
+          !Number.isFinite(Date.parse(data.ran_at)) ||
+          !Array.isArray(data.cases) || data.cases.length > caseLabels.size || data.cases.some(item =>
+            !caseLabels.has(item?.id) || typeof item.article !== 'string' || !Number.isSafeInteger(item.elapsed_ms) ||
+            (item.rank !== null && (!Number.isSafeInteger(item.rank) || item.rank < 1))))) {
+          throw new API.ServiceError('invalid_response', 502);
+        }
+        evalResult = data;
+      } catch (error) {
+        if (!handleAuthError(error) && verified) evalError = error;
+      } finally { evalLoading = false; renderEvaluation(); }
+    }
+    $('#load-rag-evaluation').addEventListener('click', () => loadEvaluation(false));
+    $('#run-rag-evaluation').addEventListener('click', () => loadEvaluation(true));
     function updateAdminNavigation(focus = false) {
       const section = activeAdminSection();
       nav.hidden = !verified;
@@ -677,7 +725,7 @@
         if (link.dataset.adminSection === section) link.setAttribute('aria-current', 'location');
         else link.removeAttribute('aria-current');
       }
-      renderRagSettings(); renderAdminOverview();
+      renderRagSettings(); renderAdminOverview(); renderEvaluation();
       if (section !== 'admin-overview') clearTimeout(collectionTimer);
       if (!verified) return;
       if (focus && location.hash) $('#' + section).focus({ preventScroll: true });
@@ -703,6 +751,7 @@
       ragHistory = null; ragHistoryDraft = null; ragHistoryError = null;
       clearTimeout(collectionTimer); collectionStatus = collectionError = collectionRequest = null;
       $('#delete-filename').textContent = ''; deleteError = null;
+      evalResult = undefined; evalError = null;
       if (deleteDialog.open) deleteDialog.close();
       if (sourceDialog.open) sourceDialog.close();
       renderAll();

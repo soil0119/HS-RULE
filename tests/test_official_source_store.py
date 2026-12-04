@@ -203,7 +203,7 @@ class SourceStoreTests(unittest.TestCase):
             cur.execute("SELECT id FROM web_documents")
             self.assertEqual(cur.fetchall(), [("a" * 32,)])
             cur.execute("SELECT name FROM web_migrations ORDER BY name")
-            self.assertEqual(cur.fetchall(), [("0001_web_documents.sql",), ("0002_rag_settings.sql",)])
+            self.assertEqual(cur.fetchall(), [("0001_web_documents.sql",), ("0002_rag_settings.sql",), ("0003_rag_evaluations.sql",)])
 
     def test_concurrent_initialize_applies_once(self):
         schema = "src_race_" + uuid4().hex

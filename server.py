@@ -33,6 +33,7 @@ from hsrule_web.official import (
     regulation_summary, require_official, revision_meta, session_dsn, snapshot_info, verify_citation,
 )
 from hsrule_web.query_budget import QueryBudget
+from hsrule_web.rag_evaluations import EVALUATION_PATH, router as rag_evaluations_router
 from hsrule_web.rag_settings import (
     ActiveRagSettings, RAG_SETTINGS_BODY_LIMIT, RAG_SETTINGS_PATH, RagSettingsStore, RagSettingsValues,
     router as rag_settings_router,
@@ -49,6 +50,7 @@ CONFLICT_REQUEST_SECONDS = 105  # 120초 UI / 125초 운영 프록시 전에 근
 BODY_LIMITS = {
     "/login": LOGIN_BODY,
     RAG_SETTINGS_PATH: RAG_SETTINGS_BODY_LIMIT,
+    EVALUATION_PATH: 1024,
     "/query": MAX_JSON_BODY,
     "/export/pdf": MAX_JSON_BODY,
     "/export/docx": MAX_JSON_BODY,
@@ -102,6 +104,7 @@ def create_app(
     app.include_router(teacher_router)
     app.include_router(rag_settings_router)
     app.include_router(collection_jobs_router)
+    app.include_router(rag_evaluations_router)
 
     @app.middleware("http")
     async def request_boundary(request: Request, call_next):
@@ -454,7 +457,8 @@ class RequestAdmission:
             if not valid_host(request.headers.get("host", ""), self.allowed_hosts):
                 raise APIError(400, "invalid_host", "허용되지 않은 호스트입니다.")
             path = scope["path"]
-            limited = (request.method in ("POST", "DELETE") or path in ("/health", "/rules", "/uploaded-rules", RAG_SETTINGS_PATH, COLLECTION_PATH)
+            limited = (request.method in ("POST", "DELETE") or path in ("/health", "/rules", "/uploaded-rules",
+                       RAG_SETTINGS_PATH, COLLECTION_PATH, EVALUATION_PATH)
                        or path.startswith(("/documents/", "/official/", RAG_SETTINGS_PATH + "/")))
             if limited and not self.slots.acquire(blocking=False):
                 raise APIError(429, "request_limit", "요청이 많습니다. 잠시 후 다시 시도해 주세요.",

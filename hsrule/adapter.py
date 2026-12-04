@@ -37,6 +37,10 @@ class RegulationAdapter:
                 "max_context_tokens": MAX_CONTEXT_TOKENS, "history_share": HISTORY_SHARE,
                 "max_total_seconds": MAX_TOTAL_SECONDS}
 
+    def search_official_for_evaluation(self, question: str) -> list[tuple[str, str]]:
+        hits = self._searcher.search(question, k=self._k, official_only=True, timeout_ms=2000)
+        return [(hit["regulation_id"], hit["article_id"]) for hit in hits]
+
     def analyze_conflict(self, text, filename, include_private=True, *, language="ko", deadline=None) -> dict:
         result = self._conflicts.analyze(text, filename, include_private=include_private, language=language,
                                          deadline=deadline)
