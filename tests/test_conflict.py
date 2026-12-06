@@ -38,6 +38,105 @@ FOUND = {"summary": "충돌 1건",
 
 
 class ConflictTests(unittest.TestCase):
+    def test_approval_only_conflict_requires_exclusion_in_the_document(self):
+        payload = {"conflicts": [{"passage": "P1", "candidate": "C1", "severity": "high",
+                                  "issue": "초안은 담당교수 사전 승인만으로 추가시험을 허용함"}],
+                   "recommendations": [{"candidate": "C1", "text": "증빙서류 제출 절차를 명시"}]}
+        for clause, expected in (("담당교수의 사전 승인을 받아 추가시험에 응할 수 있다.", 0),
+                                 ("담당교수의 사전 승인만으로 추가시험에 응할 수 있다.", 1)):
+            with self.subTest(clause=clause):
+                result = analyzer(payload).analyze(clause, "sample.pdf")
+                self.assertEqual(len(result["conflicts"]), expected)
+                self.assertEqual(result["scope"]["dropped_findings"], 1 - expected)
+                self.assertEqual(len(result["recommendations"]), 1)
+
+    def test_omitted_procedure_is_presented_to_model_as_recommendation(self):
+        instructions = []
+
+        class Model(GenericFakeChatModel):
+            def _generate(self, messages, *args, **kwargs):
+                instructions.append(messages[0].content)
+                return super()._generate(messages, *args, **kwargs)
+
+        for language, contract, recommendation in (
+            ("ko", "절차를 단순히 언급하지 않은 경우", "표지나 배경 설명에 규정상 절차를 덧붙이는 권고는 생략한다"),
+            ("en", "When a passage merely omits a procedure", "Leave cover pages and background text without recommendations"),
+        ):
+            model = Model(messages=iter([AIMessage('{"conflicts":[],"recommendations":[]}')]))
+            ConflictAnalyzer(model, Searcher()).analyze(
+                "담당교수의 사전 승인을 받아 추가시험에 응할 수 있다.", "sample.pdf", language=language)
+            self.assertIn(contract, instructions[-1])
+            self.assertIn(recommendation, instructions[-1])
+
+    def test_mixed_early_graduation_passage_keeps_both_criteria_as_evidence(self):
+        passage = ("6학기만에 전과정을 이수하고 평점평균이 3.0 이상인 학생은 조기졸업을 할 수 있다. "
+                   "조기졸업신청서는 학과장 승인만으로 처리하며 별도 제출 기한을 두지 않는다.")
+        eligibility = dict(HIT, content="7학기 이수 및 총 평점평균 4.0 이상")
+        redundant = dict(HIT, id="20:1:4", content="조기졸업 자격의 예외")
+        application = dict(HIT, id="20:1:5", content="조기졸업신청서는 7학기 종료 후 별도 기한 내에 제출한다.")
+
+        class CriteriaSearcher(Searcher):
+            def search(self, query, *, include_private, k, **kw):
+                return {"조기졸업 이수 학기": [eligibility, redundant],
+                        "조기졸업 신청 기한": [application, eligibility]}.get(query, [])
+
+        payload = {"conflicts": [
+            dict(FOUND["conflicts"][0], candidate="C1", issue="자격 상이"),
+            dict(FOUND["conflicts"][0], candidate="C2", issue="제출 기한 상이"),
+        ], "recommendations": [{"candidate": "C2", "text": "신청 기한 명시"}]}
+        result = analyzer(payload, searcher=CriteriaSearcher()).analyze(passage, "초안.pdf")
+
+        self.assertEqual([finding["evidence"]["chunk_id"] for finding in result["conflicts"]], ["20:1:3", "20:1:5"])
+        self.assertEqual([finding["evidence"]["document_excerpt"] for finding in result["conflicts"]], [passage] * 2)
+        self.assertEqual(result["recommendations"][0]["evidence"]["chunk_id"], "20:1:5")
+
+    def test_plus_grade_search_finds_the_official_conversion_table(self):
+        rows = {"A+ 과목 성적 분류 표": "A⁺ | 95-100 | 4.5", "D+ 환산 분류 평점": "D⁺ | 65-69 | 1.5"}
+
+        class GradeSearcher(Searcher):
+            def search(self, query, *, include_private, k, **kw):
+                if query in rows and kw.get("official_only"):
+                    return [dict(HIT, article_id="제32조", content=rows[query])]
+                return []
+
+        payload = {"conflicts": [{"passage": "P1", "candidate": "C1", "issue": "점수 범위 및 평점 상이", "severity": "high"}]}
+        cases = (("A⁺ 등급은 90점 이상이고 평점 4.3이다.", "A⁺ | 95-100 | 4.5"),
+                 ("A+ is awarded for a score of 92 and a GPA of 4.25.", "A⁺ | 95-100 | 4.5"),
+                 ("D＋ 등급은 70점 이상이고 평점은 2.0이다.", "D⁺ | 65-69 | 1.5"))
+        for text, expected in cases:
+            with self.subTest(text=text):
+                result = analyzer(payload, searcher=GradeSearcher()).analyze(text, "draft.pdf", include_private=False)
+                self.assertEqual([item["article"] for item in result["conflicts"]], ["제32조"])
+                self.assertEqual(result["conflicts"][0]["evidence"]["regulation_excerpt"], expected)
+
+    def test_explicit_articles_scoped_rules_and_unrelated_text_keep_their_search(self):
+        passages = ["학칙 제32조에서 A+ 평점을 정한다.", "A+ grade points follow Article 32 of the Academic Regulations.",
+                    "대학원생은 5학기 이후 조기졸업 신청서를 제출한다.",
+                    "미래플러스대학 학생은 6학기에 조기졸업할 수 있다.", "교내 주차 요금은 최초 30분 무료다."]
+        searcher = Searcher(hits=())
+        result = analyzer(searcher=searcher).analyze("\n\n".join(passages), "초안.pdf", include_private=False)
+
+        self.assertEqual([query for query, _, _ in searcher.queries], passages)
+        self.assertEqual(result["conflicts"], [])
+        self.assertEqual(result["scope"]["passages_without_candidates"], len(passages))
+
+    def test_mixed_early_graduation_does_not_start_second_search_after_deadline(self):
+        now = [0.0]
+
+        class SlowSearcher(Searcher):
+            def search(self, *args, **kwargs):
+                result = super().search(*args, **kwargs)
+                now[0] = 11.0
+                return result
+
+        searcher = SlowSearcher(hits=())
+        result = analyzer(searcher=searcher, max_total_seconds=10, clock=lambda: now[0]).analyze(
+            "6학기에 조기졸업할 수 있다. 조기졸업 신청서를 2월에 제출한다.", "초안.pdf")
+
+        self.assertEqual(len(searcher.queries), 1)
+        self.assertTrue(result["scope"]["stopped_for_time"])
+        self.assertEqual(result["scope"]["passages_analyzed"], 0)
+
     def test_conflict_has_evidence_and_scope(self):
         result = analyzer(FOUND).analyze(DOC, "지침.txt")
         conflict = result["conflicts"][0]
