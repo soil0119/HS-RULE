@@ -155,11 +155,19 @@ class TuningDatabaseTests(unittest.TestCase):
         self.assertEqual(self.search("What does Article 34 say?")[0], "제34조")
 
     def test_amending_addendum_is_linked_only_when_enabled(self):
-        question = "졸업학점 130학점 규정은 언제부터 시행됐나요?"
+        question = "학칙 제34조에서 졸업학점을 어떻게 정하나요?"
         self.assertNotIn("부칙(2016.2.3공포)제1조", self.search(question))
         linked = self.search(question, expand_addenda=True)
         self.assertIn("부칙(2016.2.3공포)제1조", linked)  # 제34조의 '(2016. 2. 3)' 주석 → 같은 날 공포된 부칙
         self.assertNotIn("부칙(2025.4.11.공포)제1조", linked)  # 날짜가 다른 부칙은 잇지 않는다
+
+    def test_credit_effective_date_prefers_the_relevant_addendum(self):
+        result = self.search("졸업학점 130학점 규정은 언제부터 시행됐나요?", k=2)
+        self.assertEqual(result[:2], ["제34조", "부칙(2016.2.3공포)제1조"])
+
+    def test_admission_year_followup_keeps_the_transition_with_the_named_article(self):
+        result = self.search("한성대학교 학칙 제34조의 2014학번 졸업학점 기준은?", k=2)
+        self.assertEqual(result[:2], ["제34조", "부칙(2016.2.3공포)제2조"])
 
     def test_addendum_dates_compare_as_numbers(self):
         rows = self.repo.addendum_candidates("20", "20:1623", "2016.2.3")

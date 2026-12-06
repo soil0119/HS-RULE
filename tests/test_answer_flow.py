@@ -10,7 +10,9 @@ from tests.test_chains import StubSearcher, hit, llm
 
 CREDIT_MAIN = hit(1, "제34조", "①본 대학교의 졸업에 필요한 학점은 130학점 이상으로 한다. (2016. 2. 3)")
 CREDIT_ADDENDUM = hit(2, "부칙(2016.2.3공포)제2조",
-                      "제2조 (졸업학점 변경에 따른 경과조치) ① 2015학년도 이전에 입학한 자의 졸업에 필요한 학점은 140 학점이상으로 한다.")
+                      "제2조 (졸업학점 변경에 따른 경과조치) ① 2015학년도 이전에 입학한 자의 졸업에 필요한 학점은 140 학점이상으로 한다. "
+                      "② 2015학년도 이전에 입학한 자의 학기당 최대 취득가능 학점은 20학점으로 한다.")
+SEMESTER_CREDIT_MAIN = hit(4, "제33조", "① 매 학기별 6학점에서 18학점까지 취득함을 원칙으로 한다.")
 EARLY = hit(3, "제40조", "① 7학기만에 4학년 전과정을 이수하고 전체 성적 총 평점평균이 4.0이상이며 ... "
                          "② 학·석사연계과정생의 조기졸업인정은 ... 총 평점평균이 3.5이상인자")
 
@@ -119,6 +121,40 @@ class AnswerFlowTests(unittest.TestCase):
         self.assertIn("몇 학년도에 입학하셨나요?", result["answer"])
         self.assertTrue(result["grounding"]["verified"])
         self.assertIn("needs_clarification", model.seen[0][0].content)  # 프롬프트에 조건 확인 규칙이 들어간다
+
+    def test_matching_credit_branches_restore_admission_question_the_model_omitted(self):
+        cases = (("졸업에 필요한 학점이 궁금합니다.", CREDIT_MAIN, "130학점 이상입니다(제34조)."),
+                 ("학기당 수강할 수 있는 학점 상한이 궁금합니다.", SEMESTER_CREDIT_MAIN, "18학점이 원칙입니다(제33조)."))
+        for question, main, answer in cases:
+            with self.subTest(question=question):
+                answerer, model = self.answerer(reply(answer, ["S1"]), hits=(main, CREDIT_ADDENDUM))
+                result = answerer.answer(question)
+                self.assertTrue(result["found"])
+                self.assertEqual(result["clarification"]["missing"], ["admission_year"])
+                self.assertIn("몇 학년도에 입학하셨나요?", result["answer"])
+                self.assertTrue(result["grounding"]["verified"])
+                self.assertEqual(len(model.seen), 1)
+
+    def test_credit_fallback_preserves_dropped_personal_question_count(self):
+        answerer, _ = self.answerer(reply("130학점 이상입니다(제34조).", ["S1"], needs=True,
+                                        questions=["연락처를 알려 주세요."]))
+        result = answerer.answer("졸업 학점은?")
+        self.assertEqual(result["clarification"]["dropped_personal_questions"], 1)
+        self.assertEqual(result["clarification"]["missing"], ["admission_year"])
+        self.assertNotIn("연락처", result["answer"])
+
+    def test_credit_question_without_a_relevant_distinct_cohort_rule_does_not_ask(self):
+        cases = (("졸업 학점은?", (CREDIT_MAIN,)),
+                 ("조기졸업에 필요한 학점은?", (CREDIT_MAIN, CREDIT_ADDENDUM)),
+                 ("졸업 학점은?", (CREDIT_MAIN, dict(CREDIT_ADDENDUM, revision_id="20:2"))),
+                 ("졸업 학점은?", (CREDIT_MAIN, dict(CREDIT_ADDENDUM, visibility="private"))),
+                 ("졸업 학점은?", (CREDIT_MAIN, dict(CREDIT_ADDENDUM, content=CREDIT_ADDENDUM["content"].replace("140", "130")))),
+                 ("2015학년도 이전 입학생의 졸업 학점은?", (CREDIT_MAIN, CREDIT_ADDENDUM)),
+                 ("저는 14학번인데 졸업 학점은?", (CREDIT_MAIN, CREDIT_ADDENDUM)))
+        for question, hits in cases:
+            with self.subTest(question=question, hits=hits):
+                answerer, _ = self.answerer(reply("130학점 이상입니다(제34조).", ["S1"]), hits=hits)
+                self.assertFalse(answerer.answer(question)["clarification"]["needed"])
 
     def test_stated_condition_reaches_the_prompt_and_is_not_asked(self):
         answerer, model = self.answerer(reply(

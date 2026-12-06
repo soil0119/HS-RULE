@@ -1,10 +1,13 @@
 """한국어 키워드·벡터 결합 검색과 권한·개정 필터 (#26)."""
 import re
 
+from hsrule.conditions import detect_conditions
 from hsrule.official_chunking import title_catalog
 from hsrule.official_repository import normalize_search_text
+from hsrule_crawler.catalog import body_title_variant
 
-ARTICLE_QUERY = re.compile(r"제?\s*(\d+)\s*조(?:\s*의\s*(\d+))?")
+# '제34조의 2014학번'의 2014는 부조 번호가 아니라 뒤 문구의 연도다.
+ARTICLE_QUERY = re.compile(r"제?\s*(\d+)\s*조(?:\s*의\s*(\d+)(?!\d|\s*(?:학년도|학번|학점|년)))?")
 # 영어 질의의 조 번호(Article 34, Art. 3-2)도 조항 ID로 맞춘다(#77, 실제 평가 english-article-34 실패).
 ARTICLE_QUERY_EN = re.compile(r"\bArt(?:icle|\.)?\s*(\d+)(?:\s*-\s*(\d+))?\b", re.I)
 # 본칙 조문 끝의 개정 날짜 주석('(2016. 2. 3)', '(2015.12.10)')과 같은 날 공포된 부칙 라벨을 잇는다(#77).
@@ -64,7 +67,9 @@ def _title_at_edge(fragment: str, catalog: dict[str, str], *, before: bool) -> s
 
 
 def _named_regulation(query: str, revisions: list[dict]) -> str | None:
-    names = {normalize_search_text(name): rid for name, rid in title_catalog(revisions).items()}
+    aliases = [row | {"title": variant} for row in revisions
+               if (variant := body_title_variant(row.get("revision_id", ""), row["title"]))]
+    names = {normalize_search_text(name): rid for name, rid in title_catalog([*revisions, *aliases]).items()}
     main_rules = names.get("한성대학교학칙")
     if main_rules:
         names.setdefault("hansunguniversityacademicregulations", main_rules)
@@ -87,6 +92,37 @@ def _named_regulation(query: str, revisions: list[dict]) -> str | None:
 def amendment_dates(content: str) -> list[str]:
     """조문 본문의 개정 날짜 주석을 부칙 라벨 날짜 형식(2016.2.3)으로 돌려준다."""
     return list(dict.fromkeys(f"{int(y)}.{int(m)}.{int(d)}" for y, m, d in AMENDMENT_NOTE.findall(content)))
+
+
+def _academic_topic(query: str) -> tuple[str, str] | None:
+    """학교 공통 학칙의 주제와 질문에 필요한 부칙 종류를 고른다."""
+    text = normalize_search_text(query[:MAX_LEXICAL_QUERY_CHARS])
+    compact = "".join(text.split())
+    if re.search(r"대학원|학[·ㆍ]?석사연계|편입|장학|교환학생|생활관|graduate\s+(?:school|student|program)|exchange\s+student", text):
+        return None
+    if re.search(r"\b(?:early graduation|graduate early)\b", text):
+        return "제40조", ""
+    if "입학정원" in compact and re.search(r"별표|참조|모집단위", compact):
+        return "제3조", ""
+    if re.search(r"(?:과목|성적|등급).{0,24}(?:평점|환산)|평점.{0,24}(?:과목점수|성적환산)", compact):
+        return "제32조", ""
+    addendum_kind = "시행일" if re.search(r"언제부터|시행|\beffective\b", text) else "경과조치"
+    if re.search(r"졸업.{0,16}학점|학점.{0,16}졸업", compact) or (
+        "credits" in text and re.search(r"\bgraduat(?:e|ion)\b", text)
+    ):
+        return "제34조", addendum_kind
+    if re.search(r"(?:학기|수강신청).{0,14}(?:최대|몇)학점|학기.{0,14}학점까지", compact):
+        return "제33조", addendum_kind
+    return None
+
+
+_ACADEMIC_HEADINGS = {
+    "제3조": "입학정원",
+    "제32조": "성적분류",
+    "제33조": "학점취득",
+    "제34조": "졸업학점",
+    "제40조": "조기졸업",
+}
 
 
 def fuse(rankings: list[tuple[str, float, list[dict]]], rrf_k: int = 60) -> list[dict]:
@@ -168,12 +204,25 @@ class HybridRetriever:
         limit = min(k or self.k, MAX_K)
         rankings = []
         articles = query_articles(query)
-        if len(articles) == 1 and regulation_ids is None and revision_ids is None:
+        topic = _academic_topic(query)
+        if topic and articles and (articles != [topic[0]] or not topic[1] or (
+            topic[1] != "시행일" and not detect_conditions([query]).get("admission_year")
+        )):
+            topic = None
+        academic_rule = None
+        if (len(articles) == 1 or topic) and regulation_ids is None and revision_ids is None:
             titles = self.repository.searchable_regulation_titles(**step_scope(
                 {"include_private": include_private, "timeout_ms": timeout_ms}))
-            named = _named_regulation(query, titles)
-            if named:
-                scope["regulation_ids"] = [named]
+            if articles:
+                if named := _named_regulation(query, titles):
+                    scope["regulation_ids"] = [named]
+            if topic:
+                catalog = title_catalog(titles)
+                academic_rule = catalog.get("한성대학교학칙")
+                compact_query = "".join(normalize_search_text(query).split())
+                if any(rid != academic_rule and len(name) >= 4 and normalize_search_text(name) in compact_query
+                       for name, rid in catalog.items()):
+                    academic_rule = None
         if articles:
             rankings.append(("article", self.weights["article"],
                              self.repository.article_candidates(articles, limit=self.candidates, **step_scope(scope))))
@@ -185,11 +234,35 @@ class HybridRetriever:
         rankings.append(("vector", self.weights["vector"], self.repository.vector_candidates(
             self.embeddings.embed_query(query), limit=self.candidates, **step_scope(scope))))
         hits = [hit for hit in fuse(rankings) if self._supported(hit)][:limit]
+        if academic_rule:
+            preferred = self._academic_evidence(academic_rule, topic, expansion_scope, step_scope)
+            preferred_ids = {row["id"] for row in preferred}
+            hits = (preferred + [hit for hit in hits if hit["id"] not in preferred_ids])[:limit]
         if self.expand_references:
             hits += self._referenced(hits, expansion_scope, limit, step_scope)
         if self.expand_addenda:
             hits += self._amending_addenda(hits, expansion_scope, limit, step_scope)
         return hits
+
+    def _academic_evidence(self, regulation_id, topic, scope, step_scope) -> list[dict]:
+        article_id, addendum_kind = topic
+        rows = self.repository.article_candidates(
+            [article_id], limit=2, regulation_ids=[regulation_id], **step_scope(scope))
+        # 개정으로 조 번호가 다른 주제에 배정된 경우에는 기존 조 번호만으로 우선시키지 않는다.
+        anchor = next((row for row in rows if _ACADEMIC_HEADINGS[article_id] in
+                       "".join(row["content"][:130].split())), None)
+        if not anchor:
+            return []
+        preferred = [anchor]
+        if addendum_kind:
+            for date in amendment_dates(anchor["content"])[:2]:
+                rows = self.repository.addendum_candidates(
+                    regulation_id, anchor["revision_id"], date, limit=6, **step_scope(scope))
+                matching = next((row for row in rows if addendum_kind in row["content"][:150]), None)
+                if matching:
+                    preferred.append(matching)
+                    break
+        return fuse([("academic_topic", 1.0, preferred)])
 
     def _amending_addenda(self, hits: list[dict], scope: dict, k: int, step_scope) -> list[dict]:
         """상위 본칙 조문을 개정한 부칙(시행일·경과조치)을 같은 개정 안에서 덧붙인다(#77 실험, 기본 꺼짐).

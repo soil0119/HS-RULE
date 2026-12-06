@@ -329,7 +329,7 @@ class OfficialRepository:
         """현재의 공식 규정 제목만 질의 범위 해석에 사용한다."""
         with self._search_cursor(timeout_ms) as cursor:
             cursor.execute("""
-                SELECT regulation_id, title FROM hs_reg_revisions
+                SELECT regulation_id, revision_id, title FROM hs_reg_revisions
                 WHERE is_current AND regulation_id NOT LIKE 'pdf-%%'
                   AND (%s OR visibility = 'public')
             """, (include_private,))

@@ -11,7 +11,7 @@ import sys
 from datetime import date, datetime, timezone
 from urllib.parse import urlencode
 
-from .catalog import CatalogEntry, parse_catalog, parse_detail, same_title, select_revision
+from .catalog import CatalogEntry, body_title_variant, parse_catalog, parse_detail, same_title, select_revision
 from .client import LAW_PATH, FetchError, OfficialClient
 from .pages import BASE_URL, PageError
 from .parser import parse_content
@@ -27,11 +27,6 @@ def official_url(seq: int, history: int) -> str:
 _IDENTITY = re.compile(r"/lmxsrv/[\w/]+\.do\?SEQ=(\d+)&(?:amp;)?SEQ_HISTORY=(\d+)")
 _ADDENDUM_DATE = re.compile(r"(\d{4})\.(\d{1,2})\.(\d{1,2})")
 _EFFECTIVE_CLAUSE = re.compile(r"\(시행일\) 이 개정 규정은 (\d{4})년 (\d{1,2})월 (\d{1,2})일부터 시행한다\.")
-# 공식 목록·상세가 예전 이름이나 약칭을 유지하는 경우. 확인한 개정과 제목 쌍에만 적용한다.
-_BODY_TITLE_VARIANTS = {
-    (253, 1045): ("산학협력단 부설 연구원 설립 및 운영에 관한 규정", "산학협력단 부설 연구기관 설립 및 운영에 관한 규정"),
-    (288, 963): ("한성대학교 특화산업 기업협업센터 규정", "한성대학교 특화산업 기업협업센터(ICC) 규정"),
-}
 
 
 def response_revisions(html: str) -> set[tuple[int, int]]:
@@ -95,8 +90,7 @@ def build_regulation(client: OfficialClient, entry: CatalogEntry, today: date, n
 
     def checked_content(history: int, promulgated: date) -> dict:
         html = client.content_html(entry.seq, history)
-        listed, shown = _BODY_TITLE_VARIANTS.get((entry.seq, history), ("", ""))
-        alternate = shown if same_title(entry.title, listed) else ""
+        alternate = body_title_variant(f"{entry.seq}:{history}", entry.title)
         parsed = parse_content(html, entry.title, alternate_title=alternate)
         check_revision_identity(html, parsed["articles"], entry.seq, history, promulgated)
         return parsed

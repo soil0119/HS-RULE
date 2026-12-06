@@ -4,8 +4,8 @@ from pathlib import Path
 
 from hsrule.official_indexer import index_regulation
 from hsrule.official_repository import OfficialRepository
-from hsrule.official_retrieval import (MAX_CANDIDATES, MAX_K, HybridRetriever, fuse, query_articles,
-                                       query_terms)
+from hsrule.official_retrieval import (MAX_CANDIDATES, MAX_K, HybridRetriever, _academic_topic, _named_regulation,
+                                       fuse, query_articles, query_terms)
 from tests.fakes import FakeEmbeddings
 
 URL = os.getenv("HSRULE_TEST_DATABASE_URL")
@@ -19,8 +19,46 @@ def reg(reg_id="20", rev="20:1", text=TEXT, visibility="public"):
 
 
 class QueryParsingTests(unittest.TestCase):
+    def test_academic_topics_match_requests_with_distinct_official_evidence(self):
+        cases = {
+            "과목 점수를 평점으로 어떻게 환산하나요?": ("제32조", ""),
+            "평점이 3.5가 되려면 과목 점수가 몇 점이어야 해요?": ("제32조", ""),
+            "입학정원은 어떤 별표를 참고하나요?": ("제3조", ""),
+            "How many semesters are required for early graduation?": ("제40조", ""),
+            "2014학번인데 졸업하려면 몇 학점이 필요한가요?": ("제34조", "경과조치"),
+            "한 학기에 최대 몇 학점까지 들을 수 있어요?": ("제33조", "경과조치"),
+            "졸업학점 130학점 규정은 언제부터 시행됐나요?": ("제34조", "시행일"),
+            "대학원 장학금 평점이 몇 점인가요?": None,
+            "What GPA do I need as an exchange student?": None,
+            "학생생활관의 별표는 무엇인가요?": None,
+        }
+        for question, expectation in cases.items():
+            with self.subTest(question=question):
+                self.assertEqual(_academic_topic(question), expectation)
+
+    def test_named_article_accepts_verified_body_headings_for_their_current_revision(self):
+        rows = [
+            {"regulation_id": "253", "revision_id": "253:1045",
+             "title": "산학협력단 부설 연구원 설립 및 운영에 관한 규정"},
+            {"regulation_id": "288", "revision_id": "288:963",
+             "title": "한성대학교 특화산업 기업협업센터 규정"},
+        ]
+        for question, expected in (
+            ("한성대학교 산학협력단 부설 연구기관 설립 및 운영에 관한 규정 제5조", "253"),
+            ("한성대학교 특화산업 기업협업센터(ICC) 규정 제2조", "288"),
+        ):
+            with self.subTest(question=question):
+                self.assertEqual(_named_regulation(question, rows), expected)
+                self.assertIsNone(_named_regulation(question, [r | {"revision_id": "unknown"} for r in rows]))
+                title = question.rsplit(" ", 1)[0]
+                if expected == "253":
+                    title = title.removeprefix("한성대학교 ")
+                colliding_name = {"regulation_id": "999", "revision_id": "999:1", "title": title}
+                self.assertIsNone(_named_regulation(question, rows + [colliding_name]))
+
     def test_articles_and_terms(self):
         self.assertEqual(query_articles("제 32 조와 제3조의2, 40조는?"), ["제32조", "제3조의2", "제40조"])
+        self.assertEqual(query_articles("제34조의 2014학번 기준과 제3조의 2에 따른 절차"), ["제34조", "제3조의2"])
         self.assertEqual(query_articles("휴학은 어떻게 하나요"), [])
         self.assertIn("조기졸업", query_terms("조기졸업은 어떻게 신청하나요?"))
         self.assertNotIn("어떻게", query_terms("조기졸업은 어떻게 신청하나요?"))

@@ -54,10 +54,39 @@ ANSWER_V2_EXTRA = {
     ),
 }
 
+ANSWER_V3_EXTRA = {
+    "ko": (
+        " 질문이 다른 규정 이름을 말해도 [근거]가 질문에 답하면 실제 규정 이름을 밝히고 답한다. 시행일·적용 시점을 "
+        "물으면 그 내용을 정한 부칙을 함께 인용한다. "
+        "답변을 쓰기 전에 질문에 답하는 원칙과 결과를 바꾸는 조항을 함께 확인한다. '다만', '단', '에도 불구하고'로 "
+        "시작하는 단서뿐 아니라 다른 항의 별도 기준, 부칙의 경과조치, 표의 적용 조건도 확인한다. 질문에 해당하는 "
+        "예외는 답변에서 원칙과 구분해 누구에게 어떤 조건으로 적용되는지 적고 해당 조항 라벨을 함께 인용한다. "
+        "예를 들어 상한이 원칙이고 조건을 충족하면 초과할 수 있다면, 원칙 상한과 초과 요건·범위를 함께 적는다. "
+        "이미 확인된 사용자 조건에서 적용되지 않는 예외와 질문에 관계없는 단서는 생략한다. 관련 기준이 조건에 "
+        "따라 달라지고 사용자 조건이 없으면, 조건별 결과를 먼저 설명하고 그 조건을 추가 질문으로 남긴다. "
+        "같은 조건에 적용되는 근거가 서로 상충하면 두 조항을 모두 밝히고 담당 부서 확인을 안내한다."
+    ),
+    "en": (
+        " If the question names a different regulation but the evidence answers it, answer and name the actual "
+        "regulation. Cite the relevant addendum when asked about an effective date or how a rule applies. "
+        "Before writing the answer, check the general rule and any clauses that change the outcome for the "
+        "question. Look for provisos ('다만', '단', '에도 불구하고'), rules for separate groups in other paragraphs, "
+        "transitional rules in addenda, and conditions in tables. State applicable exceptions separately from "
+        "the general rule, explain who qualifies and under what conditions, and cite their evidence labels. "
+        "For example, if qualifying students can exceed a standard limit, state the standard limit, the "
+        "requirements and the amount by which they can exceed it. Omit unrelated exceptions and those ruled "
+        "out by the user's stated circumstances. If a missing user condition changes the applicable rule, "
+        "explain the outcomes for the different groups and ask for the missing condition. If evidence applicable "
+        "to the same circumstances conflicts, cite both clauses and suggest confirming with the relevant office."
+    ),
+}
+
 VERSIONS = {
     "2026-11-27": {"condense": CONDENSE_V1, "answer": ANSWER_V1},
     "2026-12-03": {"condense": CONDENSE_V1,
                    "answer": {lang: ANSWER_V1[lang] + ANSWER_V2_EXTRA[lang] for lang in ("ko", "en")}},
+    "2026-12-07": {"condense": CONDENSE_V1,
+                   "answer": {lang: ANSWER_V1[lang] + ANSWER_V3_EXTRA[lang] for lang in ("ko", "en")}},
 }
 # 실제 모델 비교(scripts/compare_eval.py)가 통과 기준을 넘기 전까지 기존 버전을 기본으로 둔다.
 DEFAULT_VERSION = "2026-11-27"

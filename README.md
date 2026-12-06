@@ -28,10 +28,10 @@ HS-RULE은 한성대학교 학생과 교직원이 여러 규정에 흩어진 적
 
 | 범위 | 확인 내용 |
 |---|---|
-| 공개 운영 | 2026-12-04 운영 기록에서 공개 UI, 공식 목록·조문, 상태 점검, 관리자 로그인과 문서 관리를 확인했습니다. 실제 Groq 한국어 질문과 영어 후속 질문의 학칙 제9조 인용, 인증된 테스트 PDF 충돌 분석도 확인했습니다. 초기 확인은 `1a5b471`에서 진행했고, `4244e84`로 갱신한 공개 환경에서 Groq 응답과 PDF 분석을 재검증했습니다. [운영 #8](https://github.com/soil0119/HS-RULE/issues/8) · [통합 검증 #32](https://github.com/soil0119/HS-RULE/issues/32) |
-| 저장소 | `develop`에는 [관리자 서버 #98](https://github.com/soil0119/HS-RULE/pull/98), [수집·복구 #97](https://github.com/soil0119/HS-RULE/pull/97)·[#99](https://github.com/soil0119/HS-RULE/pull/99), [원천 조회 #100](https://github.com/soil0119/HS-RULE/pull/100), [공식 인용 #101](https://github.com/soil0119/HS-RULE/pull/101), [기본 앱의 RAG 주입 #118](https://github.com/soil0119/HS-RULE/pull/118)이 병합됐습니다. `main`은 운영·백업 기준으로 별도 관리합니다. |
-| 검토 중인 PR | [규정명과 조문 번호 검색 #121](https://github.com/soil0119/HS-RULE/pull/121)과 [자동 회귀 검사 #122](https://github.com/soil0119/HS-RULE/pull/122)가 `develop` 반영을 기다리고 있습니다. |
-| 후속 통합 | 서버에 적용한 이미지와 실행 설정을 저장소에서 재현하는 작업 [#120](https://github.com/soil0119/HS-RULE/issues/120), 긴 분석 시간 제한 [#119](https://github.com/soil0119/HS-RULE/issues/119), PC·모바일 한영 종단 검증 [#32](https://github.com/soil0119/HS-RULE/issues/32)를 추적합니다. |
+| 공개 운영 | 2026-12-04 배포에서 공식 규정 323건을 반영했습니다. 현행 289건에 검색 가능한 색인이 있고 폐지 규정 34건은 상태와 이력을 제공합니다. 253·288·318·333의 조문과 실제 Groq 답변의 인용을 공개 도메인에서 대조했습니다. [복구·배포 #147](https://github.com/soil0119/HS-RULE/pull/147) · [운영 #8](https://github.com/soil0119/HS-RULE/issues/8) |
+| 관리자 전체 수집 | 2026-12-07 관리자 API에서 전체 수집을 접수했습니다. 후보 실행 `20261206T190916195236Z`는 323건 성공, 0건 실패로 완료됐고 운영 스냅샷과 개정 ID·본문 해시가 일치했습니다. |
+| 저장소 | 팀 작업 PR은 `develop`에 병합합니다. `main`은 운영 백업 기준으로 관리합니다. [PC·모바일 한영 통합 검증 #32](https://github.com/soil0119/HS-RULE/issues/32) · [운영 이미지·Compose #120](https://github.com/soil0119/HS-RULE/issues/120) |
+| 품질 검증 | 검색과 인용 평가는 [#11](https://github.com/soil0119/HS-RULE/issues/11)·[#77](https://github.com/soil0119/HS-RULE/issues/77), 답변 조건과 예외는 [#78](https://github.com/soil0119/HS-RULE/issues/78), 문서 충돌 분석은 [#29](https://github.com/soil0119/HS-RULE/issues/29)에서 추적합니다. |
 
 공개 환경에는 `PUBLIC_ORIGIN=https://hs.officeworkkit.com`을 설정합니다. FastAPI는 이 출처의 호스트와 루프백 개발 주소를 허용합니다. [정적 UI 배포 이력](docs/deployment.md) · [공개 관리자 서버 배포](docs/admin-deployment.md)
 
@@ -52,10 +52,10 @@ source .venv/bin/activate
 python -m http.server 8080 --bind 127.0.0.1 --directory design/hs-rule-ui
 ```
 
-FastAPI 화면과 `/health/live`만 확인할 때는 웹 의존성을 설치합니다. 웹 의존성 수정이 반영되기 전에도 앱을 시작할 수 있도록 공식 출처 파서가 사용하는 라이브러리 버전을 명시합니다. [웹 의존성 수정 #122](https://github.com/soil0119/HS-RULE/pull/122)
+FastAPI 화면과 `/health/live`만 확인할 때는 웹 의존성을 설치합니다.
 
 ```sh
-python -m pip install -r requirements-web.txt 'requests==2.34.2' 'beautifulsoup4==4.15.0'
+python -m pip install -r requirements-web.txt
 uvicorn server:create_app --factory --host 127.0.0.1 --port 8000
 ```
 

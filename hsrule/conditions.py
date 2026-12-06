@@ -53,6 +53,44 @@ EFFECTIVE_PATTERN = re.compile(
 PERSONAL_INFO = re.compile(r"이름|성명|연락처|전화|휴대폰|핸드폰|주민|주소|이메일|e-?mail|비밀번호|계좌|학번\s*전체|학번\s*\d+\s*자리"
                            r"|password|phone|address|full\s+student\s+id|student\s+id\s+number", re.I)
 
+_ADMISSION_COHORT = rf"{_YEAR}\s*학년도\s*(?:이전|이후|부터)\s*(?:에\s*)?입학(?:한\s*자|생)"
+_GRADUATION_CREDITS = r"졸업에\s*필요한\s*학점은\s*(\d+)\s*학점\s*이상"
+_SEMESTER_CREDIT_LIMIT = r"학기당\s*최대\s*(?:취득\s*가능\s*)?학점은\s*(\d+)\s*학점"
+_REGULAR_SEMESTER = re.compile(r"(?:한|매|이번|정규)\s*학기|학기\s*(?:당|별|마다)")
+
+
+def has_admission_credit_branches(query: str, docs, cited_labels) -> bool:
+    """인용한 학점 기준이 같은 규정·개정의 입학생 경과조치에서 달라지는지 확인한다."""
+    if ("학점" not in query or re.search(r"조기\s*졸업|계절\s*(?:학기|수업)", query)
+            or re.search(_ADMISSION_COHORT, query)):
+        return False
+    if "졸업" in query:
+        regular_rule = _GRADUATION_CREDITS
+        cohort_rule = _GRADUATION_CREDITS
+    elif _REGULAR_SEMESTER.search(query) and re.search(r"최대|상한|한도|까지", query):
+        regular_rule = r"학기(?:당|별)\s*(?:\d+\s*학점에서\s*)?(\d+)\s*학점까지[^.\n]*원칙"
+        cohort_rule = _SEMESTER_CREDIT_LIMIT
+    else:
+        return False
+
+    # 본칙과 부칙의 두 수치 규칙이 모두 문맥에 남은 경우만 다룬다.
+    for main in docs:
+        if not re.fullmatch(r"제\d+조(?:의\d+)?", main.metadata["article_id"]):
+            continue
+        regular = re.search(regular_rule, main.page_content)
+        if not regular:
+            continue
+        for addendum in docs:
+            if (not addendum.metadata["article_id"].startswith("부칙")
+                    or addendum.metadata["revision_id"] != main.metadata["revision_id"]
+                    or addendum.metadata["regulation_id"] != main.metadata["regulation_id"]
+                    or not {main.metadata["label"], addendum.metadata["label"]}.intersection(cited_labels)):
+                continue
+            for alternative in re.finditer(_ADMISSION_COHORT + r"(?:의|은)\s*" + cohort_rule, addendum.page_content):
+                if int(alternative.group(1)) != int(regular.group(1)):
+                    return True
+    return False
+
 
 def _admission_year(match_text: str) -> str:
     return match_text if len(match_text) == 4 else (f"20{match_text}" if int(match_text) <= 69 else f"19{match_text}")
