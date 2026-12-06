@@ -11,8 +11,8 @@ from langchain_core.messages import AIMessage, HumanMessage
 from pydantic import BaseModel, Field, ValidationError
 
 from hsrule.chains import RegulationChain, is_generation_failure, is_rate_limited, is_timeout_error
-from hsrule.conditions import (GROUNDING_NOTICE, attach_questions, check_grounding, clarification,
-                               detect_conditions, format_conditions)
+from hsrule.conditions import (DEFAULT_QUESTIONS, GROUNDING_NOTICE, attach_questions, check_grounding, clarification,
+                               detect_conditions, format_conditions, has_admission_credit_branches)
 from hsrule.official_retrieval import query_articles
 
 REFUSAL = {
@@ -212,6 +212,12 @@ class CitedAnswerer:
                                                             messages_used, include_private)
         asked = clarification(parsed.needs_clarification, parsed.clarifying_questions, parsed.missing_conditions,
                               provided, language)
+        if (parsed.found and not asked["needed"] and "admission_year" not in provided
+                and has_admission_credit_branches(interpreted_question, [
+                    doc for doc in docs if doc.metadata["source_kind"] == "official_html"
+                    and (include_private or doc.metadata["visibility"] == "public")
+                ], kept)):
+            asked.update(needed=True, missing=["admission_year"], questions=[DEFAULT_QUESTIONS[language]["admission_year"]])
         text = parsed.answer
         if asked["needed"]:
             text = attach_questions(text, asked["questions"], language)

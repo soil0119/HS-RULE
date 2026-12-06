@@ -79,6 +79,19 @@ def same_title(left: str, right: str) -> bool:
     return bool(key(left)) and key(left) == key(right)
 
 
+# 공식 목록·상세와 본문에서 확인한 개정별 제목 차이.
+_BODY_TITLE_VARIANTS = {
+    "253:1045": ("산학협력단 부설 연구원 설립 및 운영에 관한 규정", "산학협력단 부설 연구기관 설립 및 운영에 관한 규정"),
+    "288:963": ("한성대학교 특화산업 기업협업센터 규정", "한성대학교 특화산업 기업협업센터(ICC) 규정"),
+}
+
+
+def body_title_variant(revision_id: str, listed_title: str) -> str:
+    """같은 개정과 목록 제목에 대해 검증한 본문 제목 표기를 돌려준다."""
+    listed, body = _BODY_TITLE_VARIANTS.get(revision_id, ("", ""))
+    return body if same_title(listed_title, listed) else ""
+
+
 def parse_catalog(html: str) -> tuple[list[CatalogEntry], list[dict]]:
     """규정 트리에서 본문이 있는 규정과, 본문이 없어 제외한 항목(사유 포함)을 돌려준다."""
     service_soup(html)
