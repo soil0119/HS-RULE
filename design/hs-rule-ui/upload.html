@@ -117,27 +117,37 @@
     <section id="stored-documents" tabindex="-1" data-od-id="stored-documents"><div class="documents-heading"><div><h2 data-i18n="storedDocuments">저장된 문서</h2><span id="uploaded-count">—</span></div><button class="button refresh-button" id="refresh-uploaded" type="button" disabled aria-label="목록 새로고침" data-i18n-label="refresh" data-od-id="refresh-documents"><svg class="icon" aria-hidden="true"><use href="icons.svg#refresh"></use></svg><span data-i18n="refresh">새로고침</span></button></div><div class="toolbar"><div class="search-field"><svg class="icon" aria-hidden="true"><use href="icons.svg#search"></use></svg><label class="sr-only" for="document-search" data-i18n="librarySearch">제목 또는 파일명 검색</label><input id="document-search" type="search" placeholder="제목 또는 파일명으로 검색" data-i18n-placeholder="librarySearchPlaceholder" data-od-id="document-search"></div><label class="sr-only" for="visibility-filter" data-i18n="visibility">공개 범위</label><select class="filter-select" id="visibility-filter" data-od-id="visibility-filter"><option value="all" data-i18n="allVisibility">모든 공개 범위</option><option value="private" data-i18n="private">비공개</option><option value="public" data-i18n="public">공개</option></select></div><div id="uploaded-list" data-od-id="uploaded-documents"></div><p class="library-note" data-i18n="storedNote">저장 완료는 PDF 원본의 보관을 뜻합니다. 답변 검색이나 분석 연결 상태는 별도로 표시합니다.</p></section>
 </main>
 <footer class="site-footer" data-od-id="site-footer">
-    <div class="footer-inner">
-        <div class="footer-columns">
-            <section class="footer-column" aria-labelledby="footer-guide-title">
-                <h2 id="footer-guide-title" data-i18n="footerGuide">이용 안내</h2>
-                <p data-i18n="guideQuestionBody">규정명이나 확인하고 싶은 절차를 함께 적어 주세요.</p>
-                <button class="footer-link" type="button" data-open-help data-i18n="help" data-od-id="footer-help">이용 안내</button>
-            </section>
-            <section class="footer-column" aria-labelledby="footer-sources-title">
-                <h2 id="footer-sources-title" data-i18n="footerSources">규정 원문</h2>
-                <p data-i18n="guideSourceShortBody">공식 규정의 개정일과 해당 조항을 원문에서 확인하세요.</p>
-                <a class="footer-link" href="index.html#library" data-route="library" data-nav="library" data-i18n="browseLibrary" data-od-id="nav-regulations">규정 문서 열람</a>
-                <a class="footer-link" href="https://rule.hansung.ac.kr/" target="_blank" rel="noopener noreferrer" data-i18n="officialSite" data-od-id="official-regulations">학교 규정관리시스템</a>
-            </section>
-            <section class="footer-column" aria-labelledby="footer-admin-title">
-                <h2 id="footer-admin-title" data-i18n="account">관리자 도구</h2>
-                <p data-i18n="footerAdminDescription">보조자료 등록과 공개 범위 관리는 관리자 계정으로 이용하세요.</p>
-                <a class="footer-link" href="login.html?next=upload" data-admin-entry data-od-id="footer-admin"><span>관리자 로그인</span></a>
-            </section>
+  <div class="footer-inner">
+    <div class="footer-columns">
+      <section class="footer-column" aria-labelledby="footer-guide-title">
+        <h2 id="footer-guide-title" data-i18n="footerGuide">이용 안내</h2>
+        <div class="footer-links">
+          <button class="footer-link" type="button" data-open-help data-i18n="footerHowTo" data-od-id="footer-help">서비스 이용 방법</button>
         </div>
-        <p class="footer-note" data-i18n="referenceDisclaimer">안내는 참고용입니다. 최종 판단은 규정 원문과 담당 부서에 확인하세요.</p>
+      </section>
+      <section class="footer-column" aria-labelledby="footer-sources-title">
+        <h2 id="footer-sources-title" data-i18n="footerSources">규정 원문</h2>
+        <div class="footer-links">
+          <a class="footer-link" href="index.html#library" data-route="library" data-nav="library" data-i18n="browseLibrary" data-od-id="nav-regulations">규정 문서 열람</a>
+          <a class="footer-link" href="https://rule.hansung.ac.kr/" target="_blank" rel="noopener noreferrer" data-i18n="officialSite" data-od-id="official-regulations">학교 규정관리시스템</a>
+          <a class="footer-link" href="https://www.hansung.ac.kr/hansung/index.do" target="_blank" rel="noopener noreferrer" data-i18n="universityWebsite">한성대학교 홈페이지</a>
+          <a class="footer-link" href="https://hsportal.hansung.ac.kr/" target="_blank" rel="noopener noreferrer" data-i18n="studentPortal">스마트자기관리시스템</a>
+          <a class="footer-link" href="https://info.hansung.ac.kr/" target="_blank" rel="noopener noreferrer" data-i18n="universityInformationSystem">종합정보시스템</a>
+        </div>
+      </section>
+      <section class="footer-column" aria-labelledby="footer-admin-title">
+        <h2 id="footer-admin-title" data-i18n="account">관리자 도구</h2>
+        <div class="footer-links">
+          <a class="footer-link" href="login.html?next=upload" data-admin-entry data-od-id="footer-admin"><span>관리자 로그인</span></a>
+          <a class="footer-link" href="https://github.com/soil0119/HS-RULE" target="_blank" rel="noopener noreferrer">
+            <svg class="icon github-footer-icon" aria-hidden="true"><use href="icons.svg#github"></use></svg>
+            <span data-i18n="githubRepository">HS-RULE GitHub 저장소</span>
+          </a>
+        </div>
+      </section>
     </div>
+    <p class="footer-note" data-i18n="referenceDisclaimer">안내는 참고용입니다. 최종 판단은 규정 원문과 담당 부서에 확인하세요.</p>
+  </div>
 </footer>
 <dialog class="source-dialog" id="conflict-source-dialog" aria-labelledby="conflict-source-title"><div class="dialog-content"><div class="dialog-heading"><h2 id="conflict-source-title"></h2><button class="icon-button" type="button" id="close-conflict-source" data-close-dialog aria-label="닫기" data-i18n-label="close"><svg class="icon" aria-hidden="true"><use href="icons.svg#x"></use></svg></button></div><div id="conflict-source-text" aria-live="polite"></div></div></dialog>
 <dialog class="confirm-dialog" id="delete-dialog" aria-labelledby="delete-title" data-od-id="delete-dialog"><div class="dialog-content"><div class="dialog-heading"><h2 id="delete-title" data-i18n="deleteTitle">PDF를 삭제할까요?</h2></div><p class="delete-filename" id="delete-filename"></p><p data-i18n="deleteWarning">원본과 문서 등록 정보가 삭제됩니다. 파일명을 확인하세요.</p><p class="field-error" id="delete-error" role="alert" hidden></p><div class="dialog-actions"><button class="button" type="button" id="cancel-delete" data-i18n="cancel" data-od-id="cancel-delete">취소</button><button class="button button-danger" type="button" id="confirm-delete" data-i18n="deleteDocument" data-od-id="confirm-delete">문서 삭제</button></div></div></dialog>
