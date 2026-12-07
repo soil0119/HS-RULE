@@ -98,18 +98,16 @@ def _academic_topic(query: str) -> tuple[str, str] | None:
     """학교 공통 학칙의 주제와 질문에 필요한 부칙 종류를 고른다."""
     text = normalize_search_text(query[:MAX_LEXICAL_QUERY_CHARS])
     compact = "".join(text.split())
-    if re.search(r"대학원|학[·ㆍ]?석사연계|편입|장학|교환학생|생활관|미래\s*플러스\s*대학"
-                 r"|graduate\s+(?:school|student|program)|exchange\s+student|mirae\s+plus", text):
+    if re.search(r"대학원|학[·ㆍ.]?석사연계|편입|장학|교환학생|계약학과|생활관|미래플러스대학", compact) or re.search(
+        r"\b(?:graduate\s+(?:school|student|program)|(?:exchange|transfer)\s+student"
+        r"|contract\s+department|mirae\s+plus|combined\s+degree)\b", text
+    ):
         return None
     if "조기졸업" in compact or re.search(r"\b(?:early graduation|graduate early)\b", text):
         return "제40조", ""
     if "입학정원" in compact and re.search(r"별표|참조|모집단위", compact):
         return "제3조", ""
     if re.search(r"(?:과목|성적|등급).{0,24}(?:평점|환산)|평점.{0,24}(?:과목점수|성적환산)", compact):
-        return "제32조", ""
-    if re.search(r"(?<![a-z0-9+])[a-d]\+(?![a-z0-9+])", text) and re.search(
-        r"평점|성적|학점|등급|점수|\b(?:grades?|scores?)\b", text
-    ):
         return "제32조", ""
     addendum_kind = "시행일" if re.search(r"언제부터|시행|\beffective\b", text) else "경과조치"
     if re.search(r"졸업.{0,16}학점|학점.{0,16}졸업", compact) or (
@@ -118,6 +116,10 @@ def _academic_topic(query: str) -> tuple[str, str] | None:
         return "제34조", addendum_kind
     if re.search(r"(?:학기|수강신청).{0,14}(?:최대|몇)학점|학기.{0,14}학점까지", compact):
         return "제33조", addendum_kind
+    if re.search(r"(?<![a-z0-9+])[a-d]\+(?![a-z0-9+])", text) and re.search(
+        r"평점|성적|학점|등급|점수|\b(?:grades?|scores?)\b", text
+    ):
+        return "제32조", ""
     return None
 
 
