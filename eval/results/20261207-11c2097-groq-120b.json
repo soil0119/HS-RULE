@@ -1,0 +1,876 @@
+{
+  "versions": {
+    "git_commit": "11c20975f3b7e31c4fe611e7a4a58bdc040fbf25",
+    "snapshot": "20261204T064347827482Z",
+    "regulations": 323,
+    "current_revisions": 289,
+    "corpus_sha256": "68b915ffd83093b5026208dc93d8127448b9e858912c7ae10937a349c57046a8",
+    "eval_set_sha256": "23db406143a3c89e512d0b82ea0460eed5fe6b73a5669b23a6c55b62f8a8cce5",
+    "embedding_version": {
+      "dim": 384,
+      "model": "paraphrase-multilingual-MiniLM-L12-v2",
+      "revision": "e8f8c211226b894fcb81acc59f3b34ba3efd5f42",
+      "tokenizer_sha256": "3ac88aa911e7561aa12ebbc171a9cbffc8b88a6ac24d2c26d6bdc139da38b939"
+    },
+    "llm_provider": "groq",
+    "llm_model": "openai/gpt-oss-120b",
+    "prompt_version": "2026-11-27",
+    "temperature": 0.0,
+    "rag_settings_revision": 3,
+    "search_config": {
+      "k": 6,
+      "candidates": 20,
+      "weights": {
+        "article": 3.0,
+        "keyword": 1.0,
+        "vector": 1.0
+      },
+      "min_cosine": 0.25,
+      "expand_addenda": false,
+      "expand_references": true
+    },
+    "read_only": true
+  },
+  "conflicts": {
+    "summary": {
+      "analyzed": 7,
+      "errors": 0,
+      "detection_rate": 1.0,
+      "false_positive_rate": 0.3333333333333333,
+      "summary_language_rate": 1.0,
+      "complete_scope_rate": 1.0,
+      "comparison_coverage": 1.0,
+      "recommendations_with_evidence_rate": 1.0,
+      "denominators": {
+        "should_flag": 4,
+        "should_not_flag": 3
+      }
+    },
+    "per_case": [
+      {
+        "id": "conflict-early-grad",
+        "type": "conflict",
+        "expected": [
+          "20:제40조"
+        ],
+        "required": [
+          "20:제40조"
+        ],
+        "candidate_recall": 1.0,
+        "candidate_matches_by_passage": {
+          "P1": [
+            {
+              "article": "20:제40조",
+              "chunk_id": "20:1717:83"
+            }
+          ],
+          "P2": [
+            {
+              "article": "20:제40조",
+              "chunk_id": "20:1717:85"
+            }
+          ]
+        },
+        "flagged": [
+          "20:제40조"
+        ],
+        "expected_found": [
+          "20:제40조"
+        ],
+        "summary": "문단 2개 중 2개를 검토했고 충돌 가능성 1건을 찾았습니다. 한성대학교 학칙 제40조: 조기졸업 신청을 학과장 승인만으로 처리하고 제출 기한을 두지 않는 것은 C4에서 요구하는 ‘중간고사 전 일정 기간 내 조기졸업신청서를 학과(과)장 또는 전공주임교수를 경유하여 학사운영팀에 제출하고 승인을 얻어야 한다’는 절차와 상충한다.",
+        "false_positives": [],
+        "finding_evidence": [
+          {
+            "article_id": "제40조",
+            "regulation_id": "20",
+            "revision_id": "20:1717",
+            "url": "https://rule.hansung.ac.kr/lmxsrv/law/lawFullView.do?SEQ=20&SEQ_HISTORY=1717",
+            "chunk_id": "20:1717:85",
+            "document_passage": "P2"
+          }
+        ],
+        "recommendation_evidence": [
+          {
+            "article_id": "제40조",
+            "regulation_id": "20",
+            "revision_id": "20:1717",
+            "url": "https://rule.hansung.ac.kr/lmxsrv/law/lawFullView.do?SEQ=20&SEQ_HISTORY=1717",
+            "chunk_id": "20:1717:85",
+            "document_passage": null
+          }
+        ],
+        "recommendations_with_evidence": true,
+        "scope": {
+          "characters_total": 86,
+          "passages_total": 2,
+          "passages_analyzed": 2,
+          "passages_without_candidates": 0,
+          "batches_total": 1,
+          "batches_analyzed": 1,
+          "truncated": false,
+          "dropped_findings": 0,
+          "excluded_findings": [],
+          "dropped_recommendations": 0,
+          "stopped_for_time": false,
+          "stopped_for_rate_limit": false,
+          "limits": {
+            "max_text_chars": 100000,
+            "passage_chars": 600,
+            "batch_chars": 5000,
+            "max_batches": 8,
+            "candidates_per_passage": 3,
+            "max_total_seconds": 300.0
+          },
+          "characters_analyzed": 84
+        },
+        "seconds": 3.539
+      },
+      {
+        "id": "conflict-grade-scale",
+        "type": "conflict",
+        "expected": [
+          "20:제32조"
+        ],
+        "required": [
+          "20:제32조"
+        ],
+        "candidate_recall": 1.0,
+        "candidate_matches_by_passage": {
+          "P1": [
+            {
+              "article": "20:제32조",
+              "chunk_id": "20:1717:61"
+            }
+          ],
+          "P2": [
+            {
+              "article": "20:제32조",
+              "chunk_id": "20:1717:61"
+            },
+            {
+              "article": "20:제32조",
+              "chunk_id": "20:1717:62"
+            }
+          ]
+        },
+        "flagged": [
+          "20:제32조"
+        ],
+        "expected_found": [
+          "20:제32조"
+        ],
+        "summary": "문단 2개 중 2개를 검토했고 충돌 가능성 1건을 찾았습니다. 지적 1건은 근거를 확인할 수 없어 제외했습니다. 한성대학교 학칙 제32조: 규정 C1은 A+를 95‑100점, 평점 4.5로 정의하지만 문단은 90점 이상에 A+를 부여하고 평점 4.3으로 환산한다",
+        "false_positives": [],
+        "finding_evidence": [
+          {
+            "article_id": "제32조",
+            "regulation_id": "20",
+            "revision_id": "20:1717",
+            "url": "https://rule.hansung.ac.kr/lmxsrv/law/lawFullView.do?SEQ=20&SEQ_HISTORY=1717",
+            "chunk_id": "20:1717:61",
+            "document_passage": "P1"
+          }
+        ],
+        "recommendation_evidence": [
+          {
+            "article_id": "제32조",
+            "regulation_id": "20",
+            "revision_id": "20:1717",
+            "url": "https://rule.hansung.ac.kr/lmxsrv/law/lawFullView.do?SEQ=20&SEQ_HISTORY=1717",
+            "chunk_id": "20:1717:62",
+            "document_passage": null
+          }
+        ],
+        "recommendations_with_evidence": true,
+        "scope": {
+          "characters_total": 64,
+          "passages_total": 2,
+          "passages_analyzed": 2,
+          "passages_without_candidates": 0,
+          "batches_total": 1,
+          "batches_analyzed": 1,
+          "truncated": false,
+          "dropped_findings": 1,
+          "excluded_findings": [
+            {
+              "document_passage": "P1",
+              "reason": "unmatched_regulation"
+            }
+          ],
+          "dropped_recommendations": 0,
+          "stopped_for_time": false,
+          "stopped_for_rate_limit": false,
+          "limits": {
+            "max_text_chars": 100000,
+            "passage_chars": 600,
+            "batch_chars": 5000,
+            "max_batches": 8,
+            "candidates_per_passage": 3,
+            "max_total_seconds": 300.0
+          },
+          "characters_analyzed": 62
+        },
+        "seconds": 3.622
+      },
+      {
+        "id": "compliant-early-grad",
+        "type": "compliant",
+        "expected": [],
+        "required": [],
+        "candidate_recall": null,
+        "candidate_matches_by_passage": {},
+        "flagged": [
+          "제30조의2",
+          "제40조"
+        ],
+        "expected_found": [],
+        "summary": "문단 1개 중 1개를 검토했고 충돌 가능성 2건을 찾았습니다. 학사운영규정 제30조의2: P1은 조기졸업을 7학기만에 제한하고 있어 미래플러스대학 소속 학생이 6학기만에 조기졸업할 수 있다는 C1 규정(6학기 또는 7학기)과 상충함 한성대학교 학칙 제40조: P1은 조기졸업을 7학기만에 제한하고 있어 미래플러스대학 소속 학생이 6학기만에 조기졸업할 수 있다는 C2 규정과 상충함",
+        "false_positives": [
+          "제30조의2",
+          "제40조"
+        ],
+        "finding_evidence": [
+          {
+            "article_id": "제30조의2",
+            "regulation_id": "104",
+            "revision_id": "104:1711",
+            "url": "https://rule.hansung.ac.kr/lmxsrv/law/lawFullView.do?SEQ=104&SEQ_HISTORY=1711",
+            "chunk_id": "104:1711:78",
+            "document_passage": "P1"
+          },
+          {
+            "article_id": "제40조",
+            "regulation_id": "20",
+            "revision_id": "20:1717",
+            "url": "https://rule.hansung.ac.kr/lmxsrv/law/lawFullView.do?SEQ=20&SEQ_HISTORY=1717",
+            "chunk_id": "20:1717:83",
+            "document_passage": "P1"
+          }
+        ],
+        "recommendation_evidence": [
+          {
+            "article_id": "제30조의2",
+            "regulation_id": "104",
+            "revision_id": "104:1711",
+            "url": "https://rule.hansung.ac.kr/lmxsrv/law/lawFullView.do?SEQ=104&SEQ_HISTORY=1711",
+            "chunk_id": "104:1711:78",
+            "document_passage": null
+          },
+          {
+            "article_id": "제40조",
+            "regulation_id": "20",
+            "revision_id": "20:1717",
+            "url": "https://rule.hansung.ac.kr/lmxsrv/law/lawFullView.do?SEQ=20&SEQ_HISTORY=1717",
+            "chunk_id": "20:1717:83",
+            "document_passage": null
+          }
+        ],
+        "recommendations_with_evidence": true,
+        "scope": {
+          "characters_total": 65,
+          "passages_total": 1,
+          "passages_analyzed": 1,
+          "passages_without_candidates": 0,
+          "batches_total": 1,
+          "batches_analyzed": 1,
+          "truncated": false,
+          "dropped_findings": 0,
+          "excluded_findings": [],
+          "dropped_recommendations": 0,
+          "stopped_for_time": false,
+          "stopped_for_rate_limit": false,
+          "limits": {
+            "max_text_chars": 100000,
+            "passage_chars": 600,
+            "batch_chars": 5000,
+            "max_batches": 8,
+            "candidates_per_passage": 3,
+            "max_total_seconds": 300.0
+          },
+          "characters_analyzed": 65
+        },
+        "seconds": 4.178
+      },
+      {
+        "id": "unrelated-parking",
+        "type": "unrelated",
+        "expected": [],
+        "required": [],
+        "candidate_recall": null,
+        "candidate_matches_by_passage": {},
+        "flagged": [],
+        "expected_found": [],
+        "summary": "문단 1개 중 1개를 검토했고 충돌 가능성 0건을 찾았습니다.",
+        "false_positives": [],
+        "finding_evidence": [],
+        "recommendation_evidence": [],
+        "recommendations_with_evidence": null,
+        "scope": {
+          "characters_total": 41,
+          "passages_total": 1,
+          "passages_analyzed": 1,
+          "passages_without_candidates": 0,
+          "batches_total": 1,
+          "batches_analyzed": 1,
+          "truncated": false,
+          "dropped_findings": 0,
+          "excluded_findings": [],
+          "dropped_recommendations": 0,
+          "stopped_for_time": false,
+          "stopped_for_rate_limit": false,
+          "limits": {
+            "max_text_chars": 100000,
+            "passage_chars": 600,
+            "batch_chars": 5000,
+            "max_batches": 8,
+            "candidates_per_passage": 3,
+            "max_total_seconds": 300.0
+          },
+          "characters_analyzed": 41
+        },
+        "seconds": 2.112
+      },
+      {
+        "id": "long-document",
+        "type": "long_document",
+        "expected": [
+          "20:제40조"
+        ],
+        "required": [
+          "20:제40조"
+        ],
+        "candidate_recall": 1.0,
+        "candidate_matches_by_passage": {
+          "P1": [],
+          "P2": [],
+          "P3": [],
+          "P4": [],
+          "P5": [],
+          "P6": [],
+          "P7": [],
+          "P8": [],
+          "P9": [],
+          "P10": [],
+          "P11": [],
+          "P12": [],
+          "P13": [],
+          "P14": [],
+          "P15": [],
+          "P16": [],
+          "P17": [],
+          "P18": [],
+          "P19": [],
+          "P20": [],
+          "P21": [],
+          "P22": [],
+          "P23": [],
+          "P24": [],
+          "P25": [],
+          "P26": [],
+          "P27": [],
+          "P28": [],
+          "P29": [],
+          "P30": [],
+          "P31": [],
+          "P32": [],
+          "P33": [],
+          "P34": [],
+          "P35": [],
+          "P36": [],
+          "P37": [],
+          "P38": [],
+          "P39": [],
+          "P40": [],
+          "P41": [
+            {
+              "article": "20:제40조",
+              "chunk_id": "20:1717:83"
+            }
+          ]
+        },
+        "flagged": [
+          "104:제30조의2",
+          "20:제40조"
+        ],
+        "expected_found": [
+          "20:제40조"
+        ],
+        "summary": "문단 41개 중 41개를 검토했고 충돌 가능성 2건을 찾았습니다. 한성대학교 학칙 제40조: 조기졸업을 5학기에 허용한다는 내용이 C28(7학기, 미래플러스대학은 6학기)과 직접 모순됨 학사운영규정 제30조의2: 조기졸업 조건을 5학기로 제한한다는 것이 C27(조기졸업은 7학기, 미래플러스대학은 6학기)과 상충함",
+        "false_positives": [
+          "104:제30조의2"
+        ],
+        "finding_evidence": [
+          {
+            "article_id": "제40조",
+            "regulation_id": "20",
+            "revision_id": "20:1717",
+            "url": "https://rule.hansung.ac.kr/lmxsrv/law/lawFullView.do?SEQ=20&SEQ_HISTORY=1717",
+            "chunk_id": "20:1717:83",
+            "document_passage": "P41"
+          },
+          {
+            "article_id": "제30조의2",
+            "regulation_id": "104",
+            "revision_id": "104:1711",
+            "url": "https://rule.hansung.ac.kr/lmxsrv/law/lawFullView.do?SEQ=104&SEQ_HISTORY=1711",
+            "chunk_id": "104:1711:78",
+            "document_passage": "P41"
+          }
+        ],
+        "recommendation_evidence": [
+          {
+            "article_id": "제40조",
+            "regulation_id": "20",
+            "revision_id": "20:1717",
+            "url": "https://rule.hansung.ac.kr/lmxsrv/law/lawFullView.do?SEQ=20&SEQ_HISTORY=1717",
+            "chunk_id": "20:1717:83",
+            "document_passage": null
+          },
+          {
+            "article_id": "제30조의2",
+            "regulation_id": "104",
+            "revision_id": "104:1711",
+            "url": "https://rule.hansung.ac.kr/lmxsrv/law/lawFullView.do?SEQ=104&SEQ_HISTORY=1711",
+            "chunk_id": "104:1711:78",
+            "document_passage": null
+          }
+        ],
+        "recommendations_with_evidence": true,
+        "scope": {
+          "characters_total": 1253,
+          "passages_total": 41,
+          "passages_analyzed": 41,
+          "passages_without_candidates": 0,
+          "batches_total": 1,
+          "batches_analyzed": 1,
+          "truncated": false,
+          "dropped_findings": 0,
+          "excluded_findings": [],
+          "dropped_recommendations": 0,
+          "stopped_for_time": false,
+          "stopped_for_rate_limit": false,
+          "limits": {
+            "max_text_chars": 100000,
+            "passage_chars": 600,
+            "batch_chars": 5000,
+            "max_batches": 8,
+            "candidates_per_passage": 3,
+            "max_total_seconds": 300.0
+          },
+          "characters_analyzed": 1173
+        },
+        "seconds": 12.667
+      },
+      {
+        "id": "conflict-early-grad-en",
+        "type": "conflict",
+        "expected": [
+          "104:제30조의2",
+          "20:제40조",
+          "20:제6조"
+        ],
+        "required": [],
+        "candidate_recall": 1.0,
+        "candidate_matches_by_passage": {
+          "P1": [
+            {
+              "article": "104:제30조의2",
+              "chunk_id": "104:1711:78"
+            },
+            {
+              "article": "20:제40조",
+              "chunk_id": "20:1717:83"
+            }
+          ]
+        },
+        "flagged": [
+          "104:제30조의2",
+          "20:제40조"
+        ],
+        "expected_found": [
+          "104:제30조의2",
+          "20:제40조"
+        ],
+        "summary": "Reviewed 1 of 1 passages and found 2 possible conflict(s). 학사운영규정 제30조의2: C1 requires completion of the 4th‑year curriculum in 7 semesters (or 6 for 미래플러스대학) with GPA ≥4.0, no F grades, and ≤3 seasonal terms; the passage allows early graduation after only 5 semesters, directly violating the minimum semester requirement. 한성대학교 학칙 제40조: C2 also mandates 7 semesters (or 6 for 미래플러스대학) for early graduation with GPA ≥4.0, no F grades, and ≤3 seasonal terms; the passage’s 5‑semester rule conflicts wit",
+        "false_positives": [],
+        "finding_evidence": [
+          {
+            "article_id": "제30조의2",
+            "regulation_id": "104",
+            "revision_id": "104:1711",
+            "url": "https://rule.hansung.ac.kr/lmxsrv/law/lawFullView.do?SEQ=104&SEQ_HISTORY=1711",
+            "chunk_id": "104:1711:78",
+            "document_passage": "P1"
+          },
+          {
+            "article_id": "제40조",
+            "regulation_id": "20",
+            "revision_id": "20:1717",
+            "url": "https://rule.hansung.ac.kr/lmxsrv/law/lawFullView.do?SEQ=20&SEQ_HISTORY=1717",
+            "chunk_id": "20:1717:83",
+            "document_passage": "P1"
+          }
+        ],
+        "recommendation_evidence": [
+          {
+            "article_id": "제30조의2",
+            "regulation_id": "104",
+            "revision_id": "104:1711",
+            "url": "https://rule.hansung.ac.kr/lmxsrv/law/lawFullView.do?SEQ=104&SEQ_HISTORY=1711",
+            "chunk_id": "104:1711:78",
+            "document_passage": null
+          },
+          {
+            "article_id": "제40조",
+            "regulation_id": "20",
+            "revision_id": "20:1717",
+            "url": "https://rule.hansung.ac.kr/lmxsrv/law/lawFullView.do?SEQ=20&SEQ_HISTORY=1717",
+            "chunk_id": "20:1717:83",
+            "document_passage": null
+          }
+        ],
+        "recommendations_with_evidence": true,
+        "scope": {
+          "characters_total": 94,
+          "passages_total": 1,
+          "passages_analyzed": 1,
+          "passages_without_candidates": 0,
+          "batches_total": 1,
+          "batches_analyzed": 1,
+          "truncated": false,
+          "dropped_findings": 0,
+          "excluded_findings": [],
+          "dropped_recommendations": 0,
+          "stopped_for_time": false,
+          "stopped_for_rate_limit": false,
+          "limits": {
+            "max_text_chars": 100000,
+            "passage_chars": 600,
+            "batch_chars": 5000,
+            "max_batches": 8,
+            "candidates_per_passage": 3,
+            "max_total_seconds": 300.0
+          },
+          "characters_analyzed": 94
+        },
+        "seconds": 2.223
+      },
+      {
+        "id": "compliant-credit-en",
+        "type": "compliant",
+        "expected": [],
+        "required": [],
+        "candidate_recall": null,
+        "candidate_matches_by_passage": {},
+        "flagged": [],
+        "expected_found": [],
+        "summary": "Reviewed 1 of 1 passages and found 0 possible conflict(s).",
+        "false_positives": [],
+        "finding_evidence": [],
+        "recommendation_evidence": [],
+        "recommendations_with_evidence": null,
+        "scope": {
+          "characters_total": 73,
+          "passages_total": 1,
+          "passages_analyzed": 1,
+          "passages_without_candidates": 0,
+          "batches_total": 1,
+          "batches_analyzed": 1,
+          "truncated": false,
+          "dropped_findings": 0,
+          "excluded_findings": [],
+          "dropped_recommendations": 0,
+          "stopped_for_time": false,
+          "stopped_for_rate_limit": false,
+          "limits": {
+            "max_text_chars": 100000,
+            "passage_chars": 600,
+            "batch_chars": 5000,
+            "max_batches": 8,
+            "candidates_per_passage": 3,
+            "max_total_seconds": 300.0
+          },
+          "characters_analyzed": 73
+        },
+        "seconds": 1.77
+      }
+    ]
+  },
+  "attached_pdf": {
+    "pages": 6,
+    "scope": {
+      "characters_total": 467,
+      "characters_analyzed": 452,
+      "passages_total": 6,
+      "passages_analyzed": 6,
+      "passages_without_candidates": 0,
+      "batches_total": 1,
+      "batches_analyzed": 1,
+      "truncated": false,
+      "stopped_for_time": false,
+      "stopped_for_rate_limit": false,
+      "dropped_findings": 0,
+      "excluded_findings": [],
+      "dropped_recommendations": 0,
+      "limits": {
+        "max_text_chars": 100000,
+        "passage_chars": 600,
+        "batch_chars": 5000,
+        "max_batches": 8,
+        "candidates_per_passage": 3,
+        "max_total_seconds": 104.99999484047294
+      },
+      "complete": true
+    },
+    "findings": [
+      {
+        "passage": "P2",
+        "revision": "20:1717",
+        "article": "제33조",
+        "url": "/official/regulations/20/revisions/1717/articles/%EC%A0%9C33%EC%A1%B0"
+      },
+      {
+        "passage": "P2",
+        "revision": "20:1717",
+        "article": "부칙(2016.2.3공포)",
+        "url": "/official/regulations/20/revisions/1717/articles/%EB%B6%80%EC%B9%99%282016.2.3%EA%B3%B5%ED%8F%AC%29"
+      },
+      {
+        "passage": "P3",
+        "revision": "20:1717",
+        "article": "제32조",
+        "url": "/official/regulations/20/revisions/1717/articles/%EC%A0%9C32%EC%A1%B0"
+      },
+      {
+        "passage": "P4",
+        "revision": "20:1717",
+        "article": "제34조",
+        "url": "/official/regulations/20/revisions/1717/articles/%EC%A0%9C34%EC%A1%B0"
+      },
+      {
+        "passage": "P5",
+        "revision": "20:1717",
+        "article": "제40조",
+        "url": "/official/regulations/20/revisions/1717/articles/%EC%A0%9C40%EC%A1%B0"
+      }
+    ],
+    "recommendation_evidence": [
+      {
+        "revision": "20:1717",
+        "article": "제40조",
+        "url": "/official/regulations/20/revisions/1717/articles/%EC%A0%9C40%EC%A1%B0"
+      },
+      {
+        "revision": "128:1487",
+        "article": "제6조",
+        "url": "/official/regulations/128/revisions/1487/articles/%EC%A0%9C6%EC%A1%B0"
+      }
+    ],
+    "sha256": "7297a2356f33c8f5c273ccbb5ceb4efe78ba44d49423d905c1836c5c25facdae"
+  },
+  "answers": {
+    "required": 52,
+    "status": "blocked_by_daily_token_quota",
+    "attempted_cases": [
+      {
+        "id": "exact-32",
+        "type": "exact_article",
+        "split": "tune",
+        "error": {
+          "code": "rag_backend_error",
+          "reason": "rate_limit"
+        },
+        "seconds": 0.369,
+        "usage": null,
+        "clarification_asked": null,
+        "expected_clarification": null,
+        "grounding_verified": null,
+        "grounding_repaired": null,
+        "found": null,
+        "cited": [],
+        "cited_chunks": [],
+        "citation_match": false,
+        "expected_found": true,
+        "url_ok": true,
+        "regulation_match": null,
+        "revision_match": null,
+        "url_match": null,
+        "language_ok": null,
+        "faithfulness": null,
+        "answer_text": null
+      },
+      {
+        "id": "exact-3-2",
+        "type": "exact_article",
+        "split": "tune",
+        "error": {
+          "code": "rag_backend_error",
+          "reason": "rate_limit"
+        },
+        "seconds": 0.435,
+        "usage": null,
+        "clarification_asked": null,
+        "expected_clarification": null,
+        "grounding_verified": null,
+        "grounding_repaired": null,
+        "found": null,
+        "cited": [],
+        "cited_chunks": [],
+        "citation_match": false,
+        "expected_found": true,
+        "url_ok": true,
+        "regulation_match": null,
+        "revision_match": null,
+        "url_match": null,
+        "language_ok": null,
+        "faithfulness": null,
+        "answer_text": null
+      },
+      {
+        "id": "keyword-early-grad",
+        "type": "keyword",
+        "split": "tune",
+        "error": {
+          "code": "rag_backend_error",
+          "reason": "rate_limit"
+        },
+        "seconds": 0.439,
+        "usage": null,
+        "clarification_asked": null,
+        "expected_clarification": null,
+        "grounding_verified": null,
+        "grounding_repaired": null,
+        "found": null,
+        "cited": [],
+        "cited_chunks": [],
+        "citation_match": false,
+        "expected_found": true,
+        "url_ok": true,
+        "regulation_match": null,
+        "revision_match": null,
+        "url_match": null,
+        "language_ok": null,
+        "faithfulness": null,
+        "answer_text": null
+      }
+    ],
+    "attempt_retries": [
+      {
+        "id": "exact-32",
+        "error": {
+          "code": "rag_backend_error",
+          "reason": "rate_limit"
+        },
+        "seconds": 0.389
+      },
+      {
+        "id": "exact-3-2",
+        "error": {
+          "code": "rag_backend_error",
+          "reason": "rate_limit"
+        },
+        "seconds": 0.384
+      },
+      {
+        "id": "keyword-early-grad",
+        "error": {
+          "code": "rag_backend_error",
+          "reason": "rate_limit"
+        },
+        "seconds": 0.422
+      },
+      {
+        "id": "short-early-grad",
+        "error": {
+          "code": "rag_backend_error",
+          "reason": "rate_limit"
+        },
+        "seconds": 0.298
+      }
+    ],
+    "provider_error": {
+      "http_status": 429,
+      "limit_type": "TPD",
+      "limit": 200000,
+      "used": 199630,
+      "requested": 1659,
+      "initial_retry_after_seconds": 557
+    },
+    "completed": 1,
+    "resume": {
+      "cases": [
+        {
+          "id": "exact-32",
+          "type": "exact_article",
+          "split": "tune",
+          "error": null,
+          "seconds": 1.723,
+          "usage": {
+            "calls": 1,
+            "retries": 0,
+            "input_tokens": 1262,
+            "output_tokens": 485
+          },
+          "clarification_asked": false,
+          "expected_clarification": null,
+          "grounding_verified": true,
+          "grounding_repaired": false,
+          "found": true,
+          "cited": [
+            "20:제32조"
+          ],
+          "cited_chunks": [
+            "20:1717:61"
+          ],
+          "citation_match": true,
+          "expected_found": true,
+          "url_ok": true,
+          "regulation_match": true,
+          "revision_match": true,
+          "url_match": true,
+          "language_ok": true,
+          "faithfulness": null
+        }
+      ],
+      "quota": {
+        "retry_after_seconds": "853",
+        "model": "openai/gpt-oss-120b"
+      }
+    },
+    "prompt_smoke": {
+      "prompt_version": "2026-12-07-focused",
+      "case": {
+        "id": "exact-32",
+        "type": "exact_article",
+        "split": "tune",
+        "error": null,
+        "seconds": 1.634,
+        "usage": {
+          "calls": 1,
+          "retries": 0,
+          "input_tokens": 1363,
+          "output_tokens": 311
+        },
+        "clarification_asked": false,
+        "expected_clarification": null,
+        "grounding_verified": true,
+        "grounding_repaired": false,
+        "found": true,
+        "cited": [
+          "20:제32조"
+        ],
+        "cited_chunks": [
+          "20:1717:61"
+        ],
+        "citation_match": true,
+        "expected_found": true,
+        "url_ok": true,
+        "regulation_match": true,
+        "revision_match": true,
+        "url_match": true,
+        "language_ok": true,
+        "faithfulness": null
+      }
+    }
+  }
+}
