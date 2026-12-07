@@ -99,7 +99,13 @@ class ConflictTests(unittest.TestCase):
     def test_mirae_plus_regulation_requires_that_audience_in_the_passage_or_heading(self):
         mirae = dict(HIT, id="137:1595:28", regulation_id="137", revision_id="137:1595",
                      title="미래플러스대학 학사운영 규정", article_id="제18조")
-        analysis = analyzer(searcher=Searcher(hits=(HIT, mirae)))
+
+        class AudienceSearcher(Searcher):
+            def search(self, query, **kwargs):
+                hits = super().search(query, **kwargs)
+                return hits if "미래플러스대학" in query or "Mirae Plus" in query or "학점" in query else hits[:1]
+
+        analysis = analyzer(searcher=AudienceSearcher(hits=(HIT, mirae)))
         cases = (
             ("A+ 학점은 90점 이상에 부여한다.", "", [HIT]),
             ("미래플러스대학 학생 A+ 평점은 4.3이다.", "", [HIT, mirae]),
