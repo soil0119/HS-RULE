@@ -1,5 +1,6 @@
-"""Versioned operator settings for the RAG adapter constructed at app startup."""
+"""Versioned operator settings for the running RAG adapter."""
 
+import logging
 from contextlib import closing, contextmanager
 from dataclasses import dataclass
 from datetime import datetime
@@ -13,6 +14,8 @@ from pydantic import BaseModel, ConfigDict, Field
 from hsrule_web.auth import require_admin
 from hsrule_web.errors import APIError
 from hsrule_web.official import session_dsn
+
+log = logging.getLogger("hsrule.web")
 
 RAG_SETTINGS_PATH = "/admin/rag-settings"
 RAG_SETTINGS_BODY_LIMIT = 4096
@@ -142,8 +145,9 @@ def response_for(active: ActiveRagSettings, saved: SavedRagSettings | None) -> R
 
 @router.get(RAG_SETTINGS_PATH, response_model=RagSettingsResponse)
 def read_rag_settings(request: Request):
-    store, active = configured_settings(request)
-    return response_for(active, store.latest())
+    with request.app.state.rag_settings_lock:
+        store, active = configured_settings(request)
+        return response_for(active, store.latest())
 
 
 @router.get(RAG_SETTINGS_PATH + "/history", response_model=RagSettingsHistory)
@@ -155,8 +159,31 @@ def read_rag_settings_history(
 
 
 @router.put(RAG_SETTINGS_PATH, response_model=RagSettingsResponse, max_body_size=RAG_SETTINGS_BODY_LIMIT)
-def update_rag_settings(request: Request, update: RagSettingsUpdate):
-    store, active = configured_settings(request)
-    if update.temperature is not None and not active.supports_temperature:
-        raise APIError(422, "invalid_input", "현재 모델은 온도 설정을 지원하지 않습니다.")
-    return response_for(active, store.save(update))
+def update_rag_settings(request: Request, update: RagSettingsUpdate, apply_now: bool = False):
+    state = request.app.state
+    with state.rag_settings_lock:
+        store, active = configured_settings(request)
+        if update.temperature is not None and not active.supports_temperature:
+            raise APIError(422, "invalid_input", "현재 모델은 온도 설정을 지원하지 않습니다.")
+        if not apply_now:
+            return response_for(active, store.save(update))
+
+        values = RagSettingsValues(
+            retrieval_k=update.retrieval_k,
+            min_cosine=update.min_cosine,
+            temperature=(update.temperature if update.temperature is not None else 0.0)
+            if active.supports_temperature else None,
+        )
+        retune = getattr(state.rag_backend, "with_tuning", None)
+        if retune is None:
+            raise unavailable()
+        try:
+            backend = retune(**values.model_dump())
+        except Exception as error:
+            log.warning("RAG 설정 적용 실패: %s", type(error).__name__)
+            raise unavailable() from None
+        saved = store.save(update)
+        active = ActiveRagSettings(saved.revision, values, active.supports_temperature)
+        state.rag_backend = backend
+        state.active_rag_settings = active
+        return response_for(active, saved)

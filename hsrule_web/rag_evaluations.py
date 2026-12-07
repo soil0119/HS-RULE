@@ -90,8 +90,9 @@ def latest_evaluation(request: Request):
 
 @router.post(EVALUATION_PATH, response_model=EvaluationReport, status_code=201, max_body_size=1024)
 def run_evaluation(request: Request):
-    active = request.app.state.active_rag_settings
-    search = getattr(request.app.state.rag_backend, "search_official_for_evaluation", None)
+    with request.app.state.rag_settings_lock:
+        active = request.app.state.active_rag_settings
+        search = getattr(request.app.state.rag_backend, "search_official_for_evaluation", None)
     if active is None or search is None:
         raise APIError(503, "rag_not_connected", "규정 검색 및 분석 서비스가 연결되지 않았습니다.")
     with evaluation_store(request)._cursor() as cursor:

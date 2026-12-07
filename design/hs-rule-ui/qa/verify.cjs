@@ -316,7 +316,7 @@ async function checkRagSettings() {
   view.responses.push(json(ragSettings(3, true))); await save.click();
   const write = view.fetchCalls.at(-1);
   assert.deepEqual(JSON.parse(write.body), { revision: 2, retrieval_k: 8, min_cosine: 0.27, temperature: 0.4 }); checks++;
-  ok(write.method === 'PUT' && write.path === '/admin/rag-settings' && write.headers.Authorization === 'Bearer test-only-session', 'save submits the current server revision and authenticated draft');
+  ok(write.method === 'PUT' && write.path === '/admin/rag-settings?apply_now=true' && write.headers.Authorization === 'Bearer test-only-session', 'save submits the current server revision and authenticated draft');
   ok(status.textContent.includes('재시작 후 적용') && view.$('#rag-effective').textContent.includes('6') && view.$('#rag-saved').textContent.includes('8'), 'saved pending values are separate from values currently in effect');
   await view.$('[data-od-id="menu-language-switch"]').click();
   ok(status.textContent.includes('restart') && view.$('#rag-settings-versions').textContent.includes('In effect'), 'server settings statuses translate in mobile settings');
@@ -338,6 +338,28 @@ async function checkRagSettings() {
     view.$('#rag-saved').textContent.includes('0.4'), 'provider capability disables temperature while preserving the recorded saved value');
   view.responses.push(json({ code: 'session_expired' }, 401)); await view.$('#refresh-rag-settings').click();
   ok(!view.memory.has('hsu_token') && view.$('#rag-settings').hidden && view.$('#admin-nav').hidden && save.disabled, 'settings expiry clears protected navigation and editing');
+}
+async function checkRagPresets() {
+  const view = environment('upload.html', 390, { hsu_token: 'test-only-session' });
+  const initial = ragSettings();
+  initial.effective = { retrieval_k: 6, min_cosine: 0.25, temperature: 0.35 };
+  view.context.location.hash = '#rag-settings';
+  view.responses.push(json({ rules: [] }), json(initial)); view.boot(); await flush();
+  const preview = view.$('#rag-preset-preview'), save = view.$('#save-rag-settings');
+  const options = view.all('[name="rag-preset"]');
+  ok(options.length === 5 && options[2].checked && save.disabled, 'default settings match the middle preset');
+  const calls = view.fetchCalls.length;
+  options[3].checked = true; await options[3].emit('change');
+  ok(view.fetchCalls.length === calls && !save.disabled && preview.textContent.includes('6 → 8') && preview.textContent.includes('0.25 → 0.2'), 'preset updates the preview without writing immediately');
+  const newValues = { retrieval_k: 8, min_cosine: 0.20, temperature: 0.35 };
+  view.responses.push(json({ ...ragSettings(1), effective: newValues, saved: newValues }));
+  await save.click();
+  const write = view.fetchCalls.at(-1);
+  ok(write.path === '/admin/rag-settings?apply_now=true' && save.disabled &&
+    view.$('#rag-effective').textContent.includes('8'), 'one save applies the draft and shows the effective settings');
+  assert.deepEqual(JSON.parse(write.body), { revision: 0, ...newValues }); checks++;
+  view.$('#rag-min-cosine').value = '0.22'; await view.$('#rag-min-cosine').emit('input');
+  ok(options.every(option => !option.checked) && preview.textContent.includes('수동 설정'), 'adjusting the advanced controls selects a custom draft');
 }
 async function checkAdminOverview() {
   const view = environment('upload.html', 390, { hsu_token: 'test-only-session', hsu_language: 'en' });
@@ -404,7 +426,8 @@ async function checkRetrievalEvaluation() {
   if(process.argv.includes('--animation-only')){await checkAnimatedExamples();console.log('Animated examples: PASS');return;}
   await checkLanguageSwitch();await checkLocalizedNavigation();await checkAnimatedExamples();
   if(process.argv.includes('--feedback-only')){console.log('Language switch and animated examples: PASS');return;}
-  await checkRagSettings();await checkAdminOverview();await checkRetrievalEvaluation();await checkOfficialSources();await checkConflictEvidence();
+  await checkRagSettings();
+  await checkRagPresets();await checkAdminOverview();await checkRetrievalEvaluation();await checkOfficialSources();await checkConflictEvidence();
   const e=environment(),api=e.context.HSRuleAPI;
   let deliverAnswer;
   e.responses.push(()=>new Promise(resolve=>{deliverAnswer=resolve;}));

@@ -532,6 +532,12 @@
     const ragStatus = $('#rag-settings-status'), ragRefresh = $('#refresh-rag-settings');
     const ragHistoryRefresh = $('#refresh-rag-history'), ragHistoryMore = $('#more-rag-history');
     const ragDefaults = { retrieval_k: 6, min_cosine: 0.25, temperature: 0 };
+    const presetInputs = $$('[name="rag-preset"]', ragControls);
+    const presets = new Map(presetInputs.map(control => {
+      const { k, cosine } = control.dataset;
+      $('small', control.parentNode).textContent = `${k} · ${cosine}`;
+      return [control.value, [$('[data-i18n]', control.parentNode).dataset.i18n, Number(k), Number(cosine)]];
+    }));
     let ragSettings = null, ragLoading = false, ragSaving = false, ragError = null, ragStale = false;
     let ragHistory = null, ragHistoryLoading = false, ragHistoryError = null, ragHistoryDraft = null;
     let overviewLoading = false, overviewResult = null;
@@ -577,6 +583,17 @@
         temperature: values.temperature ?? t(unavailable ? 'ragTemperatureUnavailable' : 'unknown')
       });
     }
+    function renderPresets(draft, valid) {
+      const selected = [...presets].find(([, [, k, cosine]]) => k === draft.retrieval_k && cosine === draft.min_cosine);
+      for (const control of presetInputs) control.checked = control.value === selected?.[0];
+      const effective = ragSettings?.effective;
+      const unchanged = effective && draft.retrieval_k === effective.retrieval_k && draft.min_cosine === effective.min_cosine;
+      $('#rag-preset-preview').textContent = effective && valid ? t(unchanged ? 'ragPresetCurrent' : 'ragPresetPreview', {
+        preset: t(selected?.[1][0] ?? 'ragPresetCustom'),
+        oldK: effective.retrieval_k, k: draft.retrieval_k,
+        oldCosine: effective.min_cosine, cosine: draft.min_cosine,
+      }) : '';
+    }
     function renderRagSettings() {
       ragSection.hidden = !verified || activeAdminSection() !== 'rag-settings';
       const draft = ragDraft(), base = ragBase();
@@ -584,6 +601,7 @@
       const valid = validRagValues(draft, supportsTemperature());
       ragControls.disabled = !verified || !ready;
       ragTemperature.disabled = !supportsTemperature();
+      renderPresets(draft, valid);
       ragRefresh.disabled = ragLoading || ragSaving || !verified;
       ragSave.disabled = !verified || !ready || ragStale || ragHistoryLoading || !valid || !changedRagDraft();
       ragSave.textContent = t(ragSaving ? 'ragSaving' : 'ragSave');
@@ -666,7 +684,7 @@
       if (!validRagValues(draft, supportsTemperature()) || !changedRagDraft()) return;
       ragSaving = true; ragError = null; renderRagSettings();
       try {
-        const data = await API.saveRagSettings({ revision: ragSettings.revision, ...draft });
+        const data = await API.saveRagSettings({ revision: ragSettings.revision, ...draft }, true);
         if (!verified) return;
         ragSettings = checkedRagSettings(data); setRagDraft(ragBase());
         ragHistory = null; ragHistoryDraft = null; ragHistoryError = null;
@@ -674,6 +692,14 @@
         if (!handleAuthError(error) && verified) { ragError = error; ragStale = error.code === 'rag_settings_conflict'; }
       } finally { ragSaving = false; renderRagSettings(); }
     }
+    for (const control of presetInputs) control.addEventListener('change', () => {
+      if (ragControls.disabled || !control.checked) return;
+      const [, retrieval_k, min_cosine] = presets.get(control.value);
+      setRagDraft({ ...ragDraft(), retrieval_k, min_cosine });
+      if (!ragStale) ragError = null;
+      ragHistoryDraft = null;
+      renderRagSettings();
+    });
     for (const control of [ragK, ragCosine, ragTemperature]) control.addEventListener('input', () => {
       if (!ragStale) ragError = null;
       ragHistoryDraft = null;

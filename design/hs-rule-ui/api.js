@@ -95,7 +95,7 @@
     startCollectionJob: () => request('/admin/collection/jobs', { method: 'POST', admin: true }),
     ragSettings: () => request('/admin/rag-settings', { admin: true }),
     ragEvaluation: run => request('/admin/rag-evaluations', { method: run ? 'POST' : 'GET', admin: true }),
-    saveRagSettings: json => request('/admin/rag-settings', { method: 'PUT', json, admin: true }),
+    saveRagSettings: (json, apply = false) => request('/admin/rag-settings' + (apply ? '?apply_now=true' : ''), { method: 'PUT', json, admin: true }),
     ragSettingsHistory: before => request('/admin/rag-settings/history' + (before ? '?before=' + before : ''), { admin: true }),
     login: (username, password) => request('/login', { method: 'POST', json: { username, password } }),
     documentFile: (id, admin = false) => request(documentPath(id), { admin, binary: 'pdf' })

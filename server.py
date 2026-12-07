@@ -2,7 +2,7 @@ import logging
 import re
 from dataclasses import replace
 from inspect import signature
-from threading import BoundedSemaphore
+from threading import BoundedSemaphore, Lock
 from time import monotonic
 from typing import Annotated, Literal
 from urllib.parse import urlsplit
@@ -90,6 +90,7 @@ def create_app(
     app.state.rag_backend = rag_backend
     app.state.rag_settings_store = rag_settings_store
     app.state.active_rag_settings = active_rag_settings
+    app.state.rag_settings_lock = Lock()
     app.state.official_source = official_source
     login_limiter = LoginLimiter()
 
@@ -351,7 +352,7 @@ def create_app(
 
     @app.post("/query", response_model=QueryResponse, response_model_exclude_none=True, max_body_size=MAX_JSON_BODY)
     def query(data: QueryRequest, request: Request):
-        backend = require_rag(rag_backend)
+        backend = require_rag(request.app.state.rag_backend)
         if document_store is None and official_source is None:
             get_store()  # 출처를 확인할 저장소가 없으면 모델을 부르기 전에 503
         budget = request.state.query_budget
