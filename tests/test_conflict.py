@@ -2,6 +2,7 @@ import json
 import os
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
 from langchain_core.messages import AIMessage
@@ -9,6 +10,7 @@ from langchain_core.messages import AIMessage
 from hsrule.answering import RagError
 from hsrule.conflict import ConflictAnalyzer, split_passages
 from tests.test_answering import ErrorLLM
+from tests.test_chains import RecordingLLM
 
 HIT = {"id": "20:1:3", "regulation_id": "20", "revision_id": "20:1", "title": "한성대학교 학칙",
        "article_id": "제40조", "official_url": "https://rule.example/20", "content": "조기졸업은 7학기에 할 수 있다.",
@@ -38,6 +40,44 @@ FOUND = {"summary": "충돌 1건",
 
 
 class ConflictTests(unittest.TestCase):
+    def test_specialized_candidates_require_the_matching_audience(self):
+        exchange = dict(HIT, id="117:1:5", regulation_id="117", title="교환학생제 시행세칙")
+        contract = dict(HIT, id="133:1:13", regulation_id="133", title="계약학과운영규정")
+        cases = (
+            ("본 학과의 졸업에는 120학점이 필요하다.", [HIT], [HIT]),
+            ("교환 학생의 학기당 상한은 24학점이다.", [exchange, HIT], [exchange, HIT]),
+            ("계약학과 학사 안내\n\n졸업에는 120학점이 필요하다.", [contract, HIT], [contract, HIT]),
+            ("Academic guide\n\nExchange students may take 24 credits.\n\nGraduation requires 120 credits.",
+             [HIT, exchange], [HIT]),
+            ("교환학생은 24학점까지 취득할 수 있다.\n\n졸업에는 120학점이 필요하다.", [exchange, HIT], [HIT]),
+        )
+        for text, expected_prompt, expected_findings in cases:
+            with self.subTest(text=text):
+                passage = f"P{len(split_passages(text))}"
+                reports = [dict(FOUND["conflicts"][0], passage=passage, candidate=f"C{i}") for i in range(1, 4)]
+                model = RecordingLLM(messages=iter([AIMessage(json.dumps({"conflicts": reports}))]))
+                model.seen = []
+                result = ConflictAnalyzer(model, Searcher(hits=(exchange, contract, HIT))).analyze(text, "draft.pdf")
+
+                prompt = model.seen[0][1].content
+                expected_titles = {row["title"] for row in expected_prompt}
+                self.assertEqual({row["title"] for row in (HIT, exchange, contract) if row["title"] in prompt},
+                                 expected_titles)
+                self.assertEqual([item["evidence"]["chunk_id"] for item in result["conflicts"]],
+                                 [row["id"] for row in expected_findings])
+
+    def test_groq_conflict_allows_more_output_for_reasoning_and_findings(self):
+        from hsrule.chains import OUTPUT_RESERVE_TOKENS
+        from hsrule.rag_config import RagSettings, create_llm
+
+        llm = create_llm(RagSettings("groq", "offline-key", "openai/gpt-oss-120b"))
+        analysis = ConflictAnalyzer(llm, Searcher())
+        with patch.object(llm.client, "create", side_effect=RuntimeError("stop before network")) as complete:
+            with self.assertRaises(RagError):
+                analysis.analyze(DOC, "draft.pdf")
+        self.assertEqual(llm.max_tokens, OUTPUT_RESERVE_TOKENS)
+        self.assertEqual(complete.call_args.kwargs["max_tokens"], 4096)
+
     def test_approval_only_conflict_requires_exclusion_in_the_document(self):
         payload = {"conflicts": [{"passage": "P1", "candidate": "C1", "severity": "high",
                                   "issue": "초안은 담당교수 사전 승인만으로 추가시험을 허용함"}],

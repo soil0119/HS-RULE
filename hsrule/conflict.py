@@ -9,6 +9,7 @@ import time
 from itertools import zip_longest
 
 from langchain_core.messages import HumanMessage, SystemMessage
+from langchain_groq import ChatGroq
 from pydantic import BaseModel, Field, ValidationError
 
 from hsrule.answering import RagError, extract_json
@@ -24,6 +25,7 @@ PASSAGE_CHARS = 600        # 문단 하나의 길이 상한
 BATCH_CHARS = 5000         # 한 번의 모델 호출에 넣는 문단 길이 합 상한
 MAX_BATCHES = 8            # 한 문서에 허용하는 모델 호출 수 상한
 MAX_TOTAL_SECONDS = 300    # 한 문서 분석에 허용하는 전체 시간
+GROQ_CONFLICT_OUTPUT_TOKENS = 4096  # 여러 문단의 추론과 JSON 결과가 같은 출력 예산을 쓴다.
 SEVERITY = {"ko": {"high": "높음", "medium": "보통", "low": "낮음"},
             "en": {"high": "high", "medium": "medium", "low": "low"}}
 SEVERITY_ALIASES = {"높음": "high", "상": "high", "high": "high", "보통": "medium", "중": "medium",
@@ -31,7 +33,12 @@ SEVERITY_ALIASES = {"높음": "high", "상": "high", "high": "high", "보통": "
 _EARLY_GRADUATION = re.compile(r"조기\s*졸업|\b(?:graduat(?:e|ing)\s+early|early\s+graduation)\b", re.I)
 _APPLICATION = re.compile(r"신청서|기한|제출|\b(?:application forms?|submit\w*|deadlines?)\b", re.I)
 _ELIGIBILITY = re.compile(r"(?:\d+\s*(?:개\s*)?|이수\s*)학기|전\s*과정|평점|자격|\b(?:semesters?|eligib\w*|gpa)\b", re.I)
-_SCOPED_PROGRAM = re.compile(r"미래\s*플러스\s*대학|mirae\s*plus|계약학과", re.I)
+_SCOPED_PROGRAM = re.compile(r"미래\s*플러스\s*대학|mirae\s*plus", re.I)
+_SPECIALIZED_AUDIENCES = (
+    re.compile(r"교환\s*학생|\b(?:exchange\s+students?|student\s+exchange)\b", re.I),
+    re.compile(r"계약\s*학과|\bcontract\s+departments?\b", re.I),
+)
+_HEADING_END = re.compile(r"(?:안내|지침|규정|세칙|요강|\bguide|\bpolicy|\bregulations?)(?:\s*\([^)]*\))?$", re.I)
 _GRADE_LABEL = re.compile(r"(?<![a-z])[a-d]\+(?!\+)")
 _GRADE_SCALE = re.compile(r"\d\s*점|평점|환산|\b(?:scores?|gpa|grade\s+points?)\b", re.I)
 _ONLY_PROCEDURE = re.compile(
@@ -126,6 +133,7 @@ def _topic_queries(passage: str) -> tuple[str, ...]:
     if not early and not (grade and _GRADE_SCALE.search(passage)):
         return ()
     if (query_articles(passage) or _SCOPED_PROGRAM.search(passage)
+            or any(audience.search(passage) for audience in _SPECIALIZED_AUDIENCES)
             or set(detect_conditions([passage]).get("program", [])) - {"학부"}):
         return ()
     if early:
@@ -148,7 +156,8 @@ class ConflictAnalyzer:
     def __init__(self, llm, searcher, *, per_passage: int = 3, max_batches: int = MAX_BATCHES,
                  batch_chars: int = BATCH_CHARS, max_parse_attempts: int = 2,
                  max_total_seconds: float = MAX_TOTAL_SECONDS, clock=time.monotonic, sleep=time.sleep):
-        self.llm, self.searcher = llm, searcher
+        self.llm = llm.bind(max_tokens=GROQ_CONFLICT_OUTPUT_TOKENS) if isinstance(llm, ChatGroq) else llm
+        self.searcher = searcher
         self.per_passage, self.max_batches = per_passage, max_batches
         self.batch_chars, self.max_parse_attempts = batch_chars, max_parse_attempts
         self.max_total_seconds, self.clock, self.sleep = max_total_seconds, clock, sleep
@@ -173,6 +182,9 @@ class ConflictAnalyzer:
         if len(text) > MAX_TEXT_CHARS:
             raise ValueError(f"문서 텍스트는 최대 {MAX_TEXT_CHARS:,}자까지 분석합니다.")
         passages = list(enumerate(split_passages(text), 1))
+        first_line = passages[0][1].splitlines()[0].strip()
+        # 첫 문장이 특정 학생을 언급해도 독립된 문서 제목일 때만 범위를 다른 문단에 적용한다.
+        heading = first_line if _HEADING_END.search(first_line) else ""
         batches = list(_batches(passages, self.batch_chars))
         scope = {"characters_total": len(text), "passages_total": len(passages), "passages_analyzed": 0,
                  "passages_without_candidates": 0, "batches_total": len(batches), "batches_analyzed": 0,
@@ -182,7 +194,7 @@ class ConflictAnalyzer:
         conflicts, recommendations = [], []
         for batch in batches[:self.max_batches]:
             try:
-                result = self._analyze_batch(batch, include_private, language, scope, finish_by)
+                result = self._analyze_batch(batch, include_private, language, scope, finish_by, heading)
             except _DeadlineExceeded:
                 scope["stopped_for_time"] = True
                 scope["truncated"] = True
@@ -206,11 +218,11 @@ class ConflictAnalyzer:
     def _remaining(self, deadline) -> float:
         return deadline - self.clock()
 
-    def _analyze_batch(self, batch, include_private, language, scope, deadline):
+    def _analyze_batch(self, batch, include_private, language, scope, deadline, heading):
         """배치 하나를 분석한다. 마감으로 중단되면 이 배치의 문단은 검토한 것으로 세지 않는다(#51)."""
         candidates, per_passage, without = {}, {}, 0
         for number, passage in batch:
-            hits = self._search(passage, include_private, deadline)
+            hits = self._search(passage, include_private, deadline, heading=heading)
             per_passage[number] = [hit["id"] for hit in hits]
             if not hits:
                 without += 1
@@ -236,9 +248,12 @@ class ConflictAnalyzer:
                     "pairs": {(f"P{n}", cand_labels[i]) for n, ids in per_passage.items() for i in ids}}
         return parsed, evidence
 
-    def _search(self, passage, include_private, deadline=None):
+    def _search(self, passage, include_private, deadline=None, *, heading=""):
         """검색 DB 질의도 문서 분석 마감 안에서 끝나게 남은 시간을 넘긴다(#51)."""
         from hsrule.chains import accepts
+
+        excluded_audiences = [audience for audience in _SPECIALIZED_AUDIENCES
+                              if not (audience.search(passage) or audience.search(heading))]
 
         def search(query):
             options = {}
@@ -252,7 +267,8 @@ class ConflictAnalyzer:
                 options["official_only"] = True
             hits = self.searcher.search(query, include_private=include_private, k=self.per_passage, **options)
             return [hit for hit in hits if hit.get("source_kind", "official_html") == "official_html"
-                    and not is_pdf_regulation(hit.get("regulation_id", ""))]
+                    and not is_pdf_regulation(hit.get("regulation_id", ""))
+                    and not any(audience.search(hit["title"]) for audience in excluded_audiences)]
 
         queries = _topic_queries(passage)
         if not queries:
