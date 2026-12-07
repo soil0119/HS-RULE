@@ -21,6 +21,13 @@ SUFFIXES = ("에서는", "으로는", "에게는", "입니까", "인가요", "�
             "로", "과", "와", "도", "만", "인", "란", "나요", "요", "죠")
 STOPWORDS = {"어떻게", "무엇", "뭐", "언제", "어디", "있나요", "되나요", "알려줘", "알려주세요", "대해", "관련", "규정", "학칙"}
 MAX_LEXICAL_QUERY_CHARS = 1024
+REQUIREMENTS_QUERY = re.compile(
+    r"요건|조건|자격|무엇을\s*갖(?:추|춰)|\b(?:requirements?|eligibility|conditions?)\b"
+    r"|\bwhat\b.{0,80}\b(?:need to|must)\b", re.I)
+REQUIREMENTS_SUBSET = re.compile(
+    r"(?:요건|조건|자격)\s*중|\b(?:gpa|grades?|credits?|deadlines?|documents?)\s+(?:requirements?|conditions?)\b", re.I)
+NUMBERED_ITEM = re.compile(r"(?m)^[ \t]*(\d{1,2})\.[ \t]+\S")
+PARAGRAPH_MARK = re.compile(r"(?m)^[ \t]*[①-⑳]")
 
 
 def query_terms(query: str) -> list[str]:
@@ -191,7 +198,7 @@ class HybridRetriever:
 
     def search(self, query: str, *, include_private: bool = False, regulation_ids=None, revision_ids=None,
                k: int | None = None, timeout_ms: int | None = None, official_only: bool = False,
-               time_left=None) -> list[dict]:
+               time_left=None, include_numbered_continuation: bool = False) -> list[dict]:
         """공개 질의에서는 각 검색 단계 전에 연결과 남은 시간을 다시 확인한다."""
         expansion_scope = {"include_private": include_private, "timeout_ms": timeout_ms}
         if official_only:
@@ -246,10 +253,38 @@ class HybridRetriever:
             preferred = self._academic_evidence(academic_rule, topic, expansion_scope, step_scope)
             preferred_ids = {row["id"] for row in preferred}
             hits = (preferred + [hit for hit in hits if hit["id"] not in preferred_ids])[:limit]
+        ranked_count = min(len(hits), 3)
         if self.expand_references:
             hits += self._referenced(hits, expansion_scope, limit, step_scope)
         if self.expand_addenda:
             hits += self._amending_addenda(hits, expansion_scope, limit, step_scope)
+        if include_numbered_continuation and REQUIREMENTS_QUERY.search(query) and not REQUIREMENTS_SUBSET.search(query):
+            hits = self._with_numbered_continuation(hits, ranked_count, step_scope({
+                "include_private": include_private, "revision_ids": revision_ids, "timeout_ms": timeout_ms,
+            }))
+        return hits
+
+    def _with_numbered_continuation(self, hits: list[dict], ranked_count: int, scope: dict) -> list[dict]:
+        """분할된 요건 목록은 원래 근거 옆에서 공식 조문의 다음 번호까지 읽는다."""
+        anchors = {}
+        for index, hit in enumerate(hits[:ranked_count]):
+            if hit.get("kind") != "article" or hit.get("source_kind") != "official_html":
+                continue
+            numbers = NUMBERED_ITEM.findall(PARAGRAPH_MARK.split(hit["content"])[-1])
+            if numbers:
+                anchors[hit["id"]] = (index, int(numbers[-1]) + 1)
+        if not anchors:
+            return hits
+
+        following = self.repository.following_article_chunks(list(anchors), **scope)
+        have = {hit["id"] for hit in hits}
+        for anchor_id, (index, number) in anchors.items():
+            row = following.get(anchor_id)
+            if row and row["id"] not in have:
+                head = PARAGRAPH_MARK.split(row["content"], maxsplit=1)[0]
+                if str(number) in NUMBERED_ITEM.findall(head):
+                    extra = dict(row, found_by=["continuation"], scores={}, fused_score=0.0, cosine=None)
+                    return hits[:index + 1] + [extra] + hits[index + 1:]
         return hits
 
     def _academic_evidence(self, regulation_id, topic, scope, step_scope) -> list[dict]:
