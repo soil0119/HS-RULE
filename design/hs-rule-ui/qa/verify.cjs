@@ -416,6 +416,22 @@ async function checkRetrievalEvaluation() {
     panel.textContent.includes('Index run 2') &&
     panel.textContent.includes('Rank 1'), 'result shows the tested snapshot, setting version and rank');
 }
+async function checkRateLimitFeedback() {
+  const view = environment();
+  view.boot();
+  view.$('#question-input').value = '조기졸업 요건 확인';
+  view.responses.push(new Response(JSON.stringify({ code: 'rag_rate_limited', request_id: 'quota-test' }), {
+    status: 503, headers: { 'Content-Type': 'application/json', 'Retry-After': '405' }
+  }));
+  await view.$('#question-form').emit('submit'); await flush();
+  const answer = view.$('#conversation'), button = answer.querySelector('button');
+  ok(answer.textContent.includes('quota-test') && answer.textContent.includes('이후에 다시 시도'), 'rate limit shows the request ID and retry time');
+  ok(button.disabled && !view.stepTimer(404000), 'retry stays disabled before the provider window');
+  ok(view.stepTimer(406000) && !button.disabled, 'retry becomes available after the provider window');
+  view.responses.push(json({ answer: '근거 없음', found: false, sources: [] }));
+  await button.click();
+  ok(JSON.parse(view.fetchCalls.at(-1).body).question === '조기졸업 요건 확인', 'retry preserves the original question');
+}
 (async()=>{
   if(process.argv.includes('--localized-navigation-only')){await checkLocalizedNavigation();console.log(`Localized navigation: ${checks} assertions passed.`);return;}
   if(process.argv.includes('--official-only')){await checkOfficialSources();console.log(`Official sources: ${checks} assertions passed.`);return;}
@@ -423,6 +439,7 @@ async function checkRetrievalEvaluation() {
   if(process.argv.includes('--rag-settings-only')){await checkRagSettings();console.log(`RAG settings: ${checks} assertions passed.`);return;}
   if(process.argv.includes('--navigation-only')){await checkFooterNavigation();console.log('Footer navigation: PASS');return;}
   await checkFooterNavigation();
+  await checkRateLimitFeedback();
   if(process.argv.includes('--animation-only')){await checkAnimatedExamples();console.log('Animated examples: PASS');return;}
   await checkLanguageSwitch();await checkLocalizedNavigation();await checkAnimatedExamples();
   if(process.argv.includes('--feedback-only')){console.log('Language switch and animated examples: PASS');return;}

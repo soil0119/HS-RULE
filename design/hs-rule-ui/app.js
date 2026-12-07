@@ -51,8 +51,24 @@
   }
   function errorBlock(error, scope, retry) {
     const key = errorKey(error, scope), block = stateBlock(t(key), key === 'errorRag' ? t('errorRagBody') : '', { error: true });
-    if (error?.requestId) $('div', block).append(node('p', '', t('requestId', { id: error.requestId })));
-    if (retry) $('div', block).append(button(t('retry'), 'button', retry)); return block;
+    const copy = $('div', block);
+    if (error?.requestId) copy.append(node('p', '', t('requestId', { id: error.requestId })));
+    if (retry) {
+      const control = button(t('retry'), 'button', () => { if (!control.disabled) return retry(); });
+      const wait = (error?.retryAt ?? 0) - Date.now();
+      if (wait > 0) {
+        const time = new Date(error.retryAt).toLocaleTimeString(I.language, { hour: 'numeric', minute: '2-digit', second: '2-digit' });
+        const hint = node('p', '', t('retryAfterTime', { time }));
+        control.disabled = true;
+        copy.append(hint);
+        setTimeout(() => {
+          control.disabled = false;
+          hint.textContent = t('retryReady');
+        }, wait);
+      }
+      copy.append(control);
+    }
+    return block;
   }
   function pageLabel(source) { return source.page_start ? t(source.page_end > source.page_start ? 'pageRange' : 'pageOne', { start: source.page_start, end: source.page_end }) : t('pageMissing'); }
   const regulationPath = id => typeof id === 'string' && /^[1-9][0-9]{0,9}$/.test(id) ? `/official/regulations/${id}` : '';

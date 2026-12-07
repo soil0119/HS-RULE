@@ -10,7 +10,8 @@ import re
 from langchain_core.messages import AIMessage, HumanMessage
 from pydantic import BaseModel, Field, ValidationError
 
-from hsrule.chains import RegulationChain, is_generation_failure, is_rate_limited, is_timeout_error
+from hsrule.chains import (RegulationChain, is_generation_failure, is_rate_limited, is_timeout_error,
+                           provider_retry_after)
 from hsrule.conditions import (DEFAULT_QUESTIONS, GROUNDING_NOTICE, attach_questions, check_grounding, clarification,
                                detect_conditions, format_conditions, has_admission_credit_branches)
 from hsrule.official_retrieval import query_articles
@@ -52,10 +53,16 @@ class RagError(RuntimeError):
     원문·비밀값이 섞여 들어갈 수 있기 때문이다.
     """
 
-    def __init__(self, code: str, message: str, reason: str = ""):
+    def __init__(self, code: str, message: str, reason: str = "", *, retry_after: float | None = None):
         super().__init__(message)
         self.code = code
         self.reason = reason or code
+        self.retry_after = retry_after
+
+    @classmethod
+    def rate_limited(cls, error):
+        return cls("rag_backend_error", "모델 호출 한도를 넘었습니다.", "rate_limit",
+                   retry_after=provider_retry_after(error))
 
 
 class ModelAnswer(BaseModel):
@@ -175,8 +182,7 @@ class CitedAnswerer:
                 raise RagError("rag_backend_error", "검색 또는 질문 재작성이 시간 안에 끝나지 않았습니다.",
                                "timeout") from exc
             if is_rate_limited(exc):
-                raise RagError("rag_backend_error", "모델 호출 한도를 넘었습니다. 잠시 뒤 다시 시도하세요.",
-                               "rate_limit") from exc
+                raise RagError.rate_limited(exc) from exc
             if is_generation_failure(exc):
                 raise RagError("rag_invalid_response", "질문 재작성 모델의 출력 형식 오류가 반복됐습니다.", "json") from exc
             raise RagError("rag_backend_error", "검색 단계에서 오류가 발생했습니다.", "provider") from exc
@@ -269,8 +275,7 @@ class CitedAnswerer:
                 if is_timeout_error(exc):
                     raise RagError("rag_backend_error", "답변 모델이 시간 안에 응답하지 않았습니다.", "timeout") from exc
                 if is_rate_limited(exc):
-                    raise RagError("rag_backend_error", "모델 호출 한도를 넘었습니다. 잠시 뒤 다시 시도하세요.",
-                                   "rate_limit") from exc
+                    raise RagError.rate_limited(exc) from exc
                 if is_generation_failure(exc):
                     raise RagError("rag_invalid_response", "답변 모델의 출력 형식 오류가 반복됐습니다.", "json") from exc
                 # provider 예외 본문에는 원문이나 키가 섞일 수 있으므로 메시지에 담지 않는다.

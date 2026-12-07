@@ -1,4 +1,5 @@
 """LangChain Retriever·Runnable·대화 이력·한영 답변 체인 (#27)."""
+import math
 import re
 import time
 from typing import Any, Callable
@@ -317,14 +318,17 @@ def is_retryable_error(exc) -> bool:
     return any("connect" in type(item).__name__.lower() for item in _error_chain(exc))
 
 
-def _retry_after(exc) -> float | None:
+def provider_retry_after(exc) -> float | None:
     for item in _error_chain(exc):
         headers = getattr(getattr(item, "response", None), "headers", None)
         try:
             value = headers.get("retry-after") if headers is not None else None
-            return float(value) if value is not None else None
+            if value is not None:
+                seconds = float(value)
+                if math.isfinite(seconds) and seconds >= 0:
+                    return seconds
         except (TypeError, ValueError, AttributeError):
-            return None
+            continue
     return None
 
 
@@ -352,7 +356,7 @@ def invoke_within(llm, messages, remaining, *, sleep=time.sleep, attempts: int =
         except Exception as exc:
             if attempt == attempts or not is_retryable_error(exc):
                 raise
-            wait = _retry_after(exc)  # provider가 알려 준 대기 시간은 줄이지 않는다(일찍 다시 보내면 또 거부된다).
+            wait = provider_retry_after(exc)  # provider가 알려 준 대기 시간을 지킨다.
             if wait is None:
                 wait = min(MAX_BACKOFF_SECONDS, 0.5 * 2 ** (attempt - 1))
             if remaining() - wait < MIN_CALL_SECONDS:

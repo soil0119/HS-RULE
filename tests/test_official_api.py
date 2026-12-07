@@ -540,7 +540,7 @@ class OfficialApiTests(unittest.TestCase):
         initial_failure = recognize_batches(0)
         self.assertEqual(initial_failure.status_code, 503)
         self.assertEqual(initial_failure.json()["code"], "rag_rate_limited")
-        self.assertEqual(initial_failure.headers["Retry-After"], "30")
+        self.assertEqual(initial_failure.headers["Retry-After"], "600")
 
         result = recognize_batches(1)
         self.assertEqual(result.status_code, 200, result.text)

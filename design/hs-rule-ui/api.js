@@ -12,8 +12,13 @@
   const clearToken = () => { try { localStorage.removeItem('hsu_token'); } catch { /* Storage may be unavailable. */ } };
   const validId = value => typeof value === 'string' && /^[a-zA-Z0-9_-]{32}$/.test(value);
   function documentPath(id) { if (!validId(id)) throw new ServiceError('invalid_document_id'); return `/documents/${encodeURIComponent(id)}/file`; }
-  function errorFrom(data, status, fallback = 'service_error', headerId = '') {
-    return new ServiceError(typeof data?.code === 'string' ? data.code : typeof data?.detail?.code === 'string' ? data.detail.code : fallback, status, data?.request_id || data?.detail?.request_id || headerId);
+  function errorFrom(data, status, fallback = 'service_error', headerId = '', retryAfter = null) {
+    const error = new ServiceError(typeof data?.code === 'string' ? data.code : typeof data?.detail?.code === 'string' ? data.detail.code : fallback, status, data?.request_id || data?.detail?.request_id || headerId);
+    if (error.code === 'rag_rate_limited' && /^\d+$/.test(retryAfter ?? '')) {
+      const seconds = Number(retryAfter);
+      if (seconds > 0 && seconds <= 2147483) error.retryAt = Date.now() + seconds * 1000;
+    }
+    return error;
   }
   async function validatePDF(file) {
     if (!file || typeof file.name !== 'string' || !/\.pdf$/i.test(file.name) || !file.size) throw new ServiceError('invalid_pdf');
@@ -41,7 +46,7 @@
       const response = await fetch(path, { method, headers, body: json !== undefined ? JSON.stringify(json) : body, credentials: 'same-origin', redirect: 'error', signal: controller.signal });
       if (!response.ok) {
         let data; try { data = await response.json(); } catch { data = {}; }
-        throw errorFrom(data, response.status, 'service_error', response.headers.get('x-request-id'));
+        throw errorFrom(data, response.status, 'service_error', response.headers.get('x-request-id'), response.headers.get('Retry-After'));
       }
       if (response.status === 204 && method === 'DELETE') return null;
       if (binary) return await validatedBinary(response, binary);
