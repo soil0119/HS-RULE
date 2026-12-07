@@ -16,6 +16,7 @@ from hsrule.answering import RagError, extract_json
 from hsrule.chains import (MIN_CALL_SECONDS, DeadlineReached, invoke_within, is_generation_failure, is_rate_limited,
                            is_timeout_error)
 from hsrule.conditions import detect_conditions
+from hsrule.faithfulness import language_matches
 from hsrule.official_repository import normalize_search_text
 from hsrule.official_retrieval import query_articles
 from hsrule.pdf_index import is_pdf_regulation
@@ -85,6 +86,18 @@ FORMAT = (
     "충돌이 없으면 conflicts는 빈 배열이다. passage와 candidate는 주어진 라벨만 쓴다.\n"
     "권고도 근거가 된 규정 후보 라벨(candidate)을 반드시 붙인다. 근거를 댈 수 없는 권고는 넣지 않는다."
 )
+DETAIL_LANGUAGE = {
+    "ko": "issue와 text에는 한국어 문장을 쓴다. 규정명과 등급 기호는 원문 표기를 허용한다.",
+    "en": "Write the issue and text fields in English. Keep regulation names and grade symbols as written.",
+}
+FINDING_FALLBACK = {
+    "ko": "검토 문단과 인용 조문의 기준을 비교해 충돌 가능성을 확인해 주세요.",
+    "en": "Review the document passage and the cited rule together to confirm the possible conflict.",
+}
+RECOMMENDATION_FALLBACK = {
+    "ko": "문서를 수정할 때 인용된 공식 규정의 기준을 확인해 주세요.",
+    "en": "Review the requirements in the cited official rule when revising this document.",
+}
 
 
 class Finding(BaseModel):
@@ -224,8 +237,12 @@ class ConflictAnalyzer:
             recommendations.extend(self._accept_recommendations(batch_result, evidence, scope))
         scope["characters_analyzed"] = sum(len(t) for _, t in passages[:scope["passages_analyzed"]])
         unique = {item["text"]: item for item in recommendations}
+        selected = list(unique.values())[:10]
+        for item in selected:
+            if not language_matches(item["text"], language):
+                item["text"] = RECOMMENDATION_FALLBACK[language]
         return {"filename": filename, "summary": self._summary(scope, conflicts, language),
-                "conflicts": conflicts, "recommendations": list(unique.values())[:10], "scope": scope}
+                "conflicts": conflicts, "recommendations": selected, "scope": scope}
 
     def _remaining(self, deadline) -> float:
         return deadline - self.clock()
@@ -258,7 +275,7 @@ class ConflictAnalyzer:
             for key, hit in candidates.items())
         assignments = "\n".join(
             f"P{n}: {', '.join(cand_labels[key] for key in keys) or '—'}" for n, keys in per_passage.items())
-        messages = [SystemMessage(SYSTEM[language] + FORMAT),
+        messages = [SystemMessage(SYSTEM[language] + FORMAT + "\n" + DETAIL_LANGUAGE[language]),
                     HumanMessage(f"[규정 후보]\n{cand_blocks}\n\n[문단별 후보 / Candidates by passage]\n"
                                  f"{assignments}\n\n[문서 문단]\n{passage_blocks}")]
         parsed = self._ask(messages, deadline)
@@ -385,8 +402,11 @@ class ConflictAnalyzer:
                     scope["excluded_findings"].append({"document_passage": passage_no if passage is not None else None,
                                                         "reason": reason})
                 continue
+            issue = finding.issue.strip()
+            if not language_matches(issue, language):
+                issue = FINDING_FALLBACK[language]
             accepted.append({
-                "regulation": candidate["title"], "article": candidate["article_id"], "issue": finding.issue.strip(),
+                "regulation": candidate["title"], "article": candidate["article_id"], "issue": issue,
                 "severity": SEVERITY[language][severity],
                 "evidence": dict(self._evidence_of(candidate), document_passage=f"P{number}",
                                  document_excerpt=_excerpt(passage))})
