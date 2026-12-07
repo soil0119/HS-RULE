@@ -58,8 +58,8 @@ python scripts/compare_eval.py eval/results/<전>.json eval/results/<후>.json -
 | 항목 | 값 | 형식·범위 | 반영 | 비고 |
 |---|---|---|---|---|
 | 프롬프트 버전 | `RAG_PROMPT_VERSION` | `hsrule.prompts.VERSIONS`의 이름 중 하나(목록 고정) | 서버 재시작 | 자유 입력이 아니라 선택. 문구 편집은 화면에서 하지 않는다(버전 기록이 깨진다) |
-| temperature | `RagSettings.temperature` | 0.0 고정 권장 | 서버 재시작 | 형식 실패 재시도 때만 내부에서 0.7로 바꾼다 |
-| 근거 수 k | `RAG_RETRIEVAL_K` | 1~12 | 서버 재시작 | `docs/rag-contract.md` 설정 표 |
+| temperature | 관리자 고급 설정 | 제공자가 지원하는 경우 0~1 | 저장 및 적용 | 운영 기본값 0.0 |
+| 근거 수 k | 관리자 검색 설정 | 정수 1~12 | 저장 및 적용 | [관리자 설정 계약](rag-contract.md#관리자-검색답변-설정-75) |
 
 시험 payload: `{"question": "한성대 학사운영규정에 조기졸업 요건이 어떻게 되어 있나요?", "language": "ko", "messages": []}`(규정명 불일치), `{"question": "졸업학점 130학점 규정은 언제부터 시행됐나요?", "language": "ko", "messages": []}`(시행일 부칙).
 
