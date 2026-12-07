@@ -115,6 +115,20 @@ class ConflictTests(unittest.TestCase):
             with self.subTest(passage=passage, heading=heading):
                 self.assertEqual(analysis._search(passage, False, heading=heading), expected)
 
+    def test_kmooc_recommendations_require_a_matching_audience(self):
+        kmooc = dict(HIT, id="286:1601:4", regulation_id="286", revision_id="286:1601",
+                     title="K-MOOC 운영 시행세칙", article_id="제3조")
+        payload = {"conflicts": [], "recommendations": [{"candidate": "C2", "text": "제3조 기준을 반영"}]}
+        cases = (
+            ("재수강 과목은 F 학점도 평점평균에 넣지 않는다.", []),
+            ("K-MOOC 성적 안내\n\n교과목 운영의 평가 기준을 추가한다.", ["286"]),
+            ("한국형 온라인 공개강좌의 운영 기준을 추가한다.", ["286"]),
+        )
+        for passage, expected_ids in cases:
+            with self.subTest(passage=passage):
+                result = analyzer(payload, searcher=Searcher(hits=(HIT, kmooc))).analyze(passage, "draft.pdf")
+                self.assertEqual([r["evidence"]["regulation_id"] for r in result["recommendations"]], expected_ids)
+
     def test_groq_conflict_allows_more_output_for_reasoning_and_findings(self):
         from hsrule.chains import OUTPUT_RESERVE_TOKENS
         from hsrule.rag_config import RagSettings, create_llm

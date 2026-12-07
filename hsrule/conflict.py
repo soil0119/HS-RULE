@@ -44,6 +44,7 @@ _SPECIALIZED_AUDIENCES = (
     re.compile(r"교환\s*학생|\b(?:exchange\s+students?|student\s+exchange)\b", re.I),
     re.compile(r"계약\s*학과|\bcontract\s+departments?\b", re.I),
     _SCOPED_PROGRAM,
+    re.compile(r"\bk\s*[-‐‑–]?\s*mooc\b|한국형\s*온라인\s*공개\s*강좌", re.I),
 )
 _HEADING_END = re.compile(r"(?:안내|지침|규정|세칙|요강|\bguide|\bpolicy|\bregulations?)(?:\s*\([^)]*\))?$", re.I)
 _GRADE_LABEL = re.compile(r"(?<![a-z])[a-d]\+(?!\+)")
