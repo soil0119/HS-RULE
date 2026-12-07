@@ -208,15 +208,19 @@ class CitedAnswerer:
         state["provided_conditions"] = provided
         parsed, messages_used = self._ask(state)
         kept, dropped = validate(parsed, docs, include_private=include_private)
-        if not parsed.found and parsed.needs_clarification and kept:
-            # 조건을 되물으면서 근거로 조건별 규정을 설명한 답은 근거가 있는 답이다(#76 시연에서 확인).
+        partial_answer = not parsed.found and parsed.needs_clarification and bool(kept)
+        if partial_answer:
+            # 조건 확인과 조문 설명이 함께 나온 답변은 근거 검사를 통과하면 사용할 수 있다.
             parsed = parsed.model_copy(update={"found": True})
         by_label = {doc.metadata["label"]: doc for doc in docs}
         grounding = {"checked": 0, "unsupported": [], "unsupported_articles": [], "verified": True, "repaired": False}
         if parsed.found:
             parsed, kept, dropped, grounding = self._ground(state, parsed, kept, dropped, by_label, user_texts,
                                                             messages_used, include_private)
-        asked = clarification(parsed.needs_clarification, parsed.clarifying_questions, parsed.missing_conditions,
+        if partial_answer and not grounding["verified"]:
+            parsed = parsed.model_copy(update={"found": False})
+        asked = clarification(parsed.needs_clarification, parsed.clarifying_questions if parsed.found else [],
+                              parsed.missing_conditions,
                               provided, language)
         if (parsed.found and not asked["needed"] and "admission_year" not in provided
                 and has_admission_credit_branches(interpreted_question, [
@@ -224,16 +228,16 @@ class CitedAnswerer:
                     and (include_private or doc.metadata["visibility"] == "public")
                 ], kept)):
             asked.update(needed=True, missing=["admission_year"], questions=[DEFAULT_QUESTIONS[language]["admission_year"]])
-        text = parsed.answer
+        text = parsed.answer if parsed.found else REFUSAL[language]
         if asked["needed"]:
             text = attach_questions(text, asked["questions"], language)
-        if not grounding["verified"]:
+        if parsed.found and not grounding["verified"]:
             text = text.rstrip() + "\n\n" + GROUNDING_NOTICE[language].format(values=", ".join(grounding["unsupported"]))
-        base = {"answer": text, "clarification": asked, "grounding": grounding, "usage": dict(state["usage"]),
-                "followups": [f.strip() for f in parsed.followups if f.strip()][:3]}
+        base = {"answer": text, "clarification": asked, "grounding": grounding, "usage": dict(state["usage"])}
         if not parsed.found:
-            return dict(base, found=False, sources=[])
-        return dict(base, found=True, sources=[source_of(by_label[l]) for l in kept], dropped_citations=dropped)
+            return dict(base, found=False, sources=[], followups=[])
+        return dict(base, found=True, sources=[source_of(by_label[l]) for l in kept], dropped_citations=dropped,
+                    followups=[f.strip() for f in parsed.followups if f.strip()][:3])
 
     def _ground(self, state, parsed, kept, dropped, by_label, user_texts, messages, include_private):
         """답변 수치를 인용 근거와 대조하고, 어긋나면 한 번만 고쳐 쓰게 한다(#78).
