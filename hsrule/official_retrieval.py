@@ -99,8 +99,8 @@ def _academic_topic(query: str) -> tuple[str, str] | None:
     text = normalize_search_text(query[:MAX_LEXICAL_QUERY_CHARS])
     compact = "".join(text.split())
     if re.search(r"대학원|학[·ㆍ.]?석사연계|편입|장학|교환학생|계약학과|생활관|미래플러스대학", compact) or re.search(
-        r"\b(?:graduate\s+(?:school|student|program)|(?:exchange|transfer)\s+student"
-        r"|contract\s+department|mirae\s+plus|combined\s+degree)\b", text
+        r"\b(?:graduate\s+(?:schools?|students?|programs?)|(?:exchange|transfer)\s+students?"
+        r"|contract\s+departments?|mirae\s+plus|combined\s+degrees?)\b", text
     ):
         return None
     if "조기졸업" in compact or re.search(r"\b(?:early graduation|graduate early)\b", text):

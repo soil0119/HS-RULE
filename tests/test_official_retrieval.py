@@ -36,6 +36,7 @@ class QueryParsingTests(unittest.TestCase):
             "What score earns an A+ at Mirae Plus College?": None,
             "입학정원은 어떤 별표를 참고하나요?": ("제3조", ""),
             "How many semesters are required for early graduation?": ("제40조", ""),
+            "What are the early graduation rules for graduate students?": None,
             "조기 졸업할 때 계절학기 수강 횟수에 제한이 있나요?": ("제40조", ""),
             "일반 학부생의 조기졸업 평점 기준은 무엇인가요?": ("제40조", ""),
             "학석사연계과정생의 조기졸업 평점 기준은 무엇인가요?": None,
