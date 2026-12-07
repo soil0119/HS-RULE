@@ -74,6 +74,8 @@ class RegulationRetriever(BaseRetriever):
             options["timeout_ms"] = self.timeout_ms  # 요청 마감에 맞춘 DB 질의 시간 상한(#51)
         if self.time_left is not None and accepts(self.searcher.search, "time_left"):
             options["time_left"] = self.time_left
+        if accepts(self.searcher.search, "include_numbered_continuation"):
+            options["include_numbered_continuation"] = True
         hits = self.searcher.search(query, include_private=self.include_private, k=self.k,
                                     regulation_ids=self.regulation_ids, revision_ids=self.revision_ids, **options)
         return [Document(page_content=hit["content"], metadata={
