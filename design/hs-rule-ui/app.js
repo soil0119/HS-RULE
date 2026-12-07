@@ -527,17 +527,16 @@
     const fileInput = $('#upload-files'), startUpload = $('#start-upload'), deleteDialog = $('#delete-dialog'), sourceDialog = $('#conflict-source-dialog');
     let verified = false, documentState = API.authenticated() ? 'idle' : 'locked', documentError = null, documents = [], queue = [], selecting = false, uploading = false, uploadError = null, uploadErrorFilename = '', conflictFile = null, conflictBusy = false, conflictState = 'idle', conflictError = null, conflictData = null, deleting = false, deleteItem = null, deleteError = null;
     const nav = $('#admin-nav'), adminSections = $$('[data-admin-section]', nav), overview = $('#admin-overview');
-    const ragSection = $('#rag-settings'), ragControls = $('#rag-settings-controls'), ragSave = $('#save-rag-settings');
+    const adminPanels = new Map(adminSections.map(link => [link.dataset.adminSection, document.getElementById(link.dataset.adminSection)]));
+    const ragControls = $('#rag-settings-controls'), ragSave = $('#save-rag-settings');
     const ragK = $('#rag-retrieval-k'), ragCosine = $('#rag-min-cosine'), ragTemperature = $('#rag-temperature');
     const ragStatus = $('#rag-settings-status'), ragRefresh = $('#refresh-rag-settings');
     const ragHistoryRefresh = $('#refresh-rag-history'), ragHistoryMore = $('#more-rag-history');
     const ragDefaults = { retrieval_k: 6, min_cosine: 0.25, temperature: 0 };
     const presetInputs = $$('[name="rag-preset"]', ragControls);
-    const presets = new Map(presetInputs.map(control => {
-      const { k, cosine } = control.dataset;
-      $('small', control.parentNode).textContent = `${k} · ${cosine}`;
-      return [control.value, [$('[data-i18n]', control.parentNode).dataset.i18n, Number(k), Number(cosine)]];
-    }));
+    const presets = new Map(presetInputs.map(control => [
+      control.value, [$('[data-i18n]', control.parentNode).dataset.i18n, Number(control.dataset.k), Number(control.dataset.cosine)],
+    ]));
     let ragSettings = null, ragLoading = false, ragSaving = false, ragError = null, ragStale = false;
     let ragHistory = null, ragHistoryLoading = false, ragHistoryError = null, ragHistoryDraft = null;
     let overviewLoading = false, overviewResult = null;
@@ -585,7 +584,10 @@
     }
     function renderPresets(draft, valid) {
       const selected = [...presets].find(([, [, k, cosine]]) => k === draft.retrieval_k && cosine === draft.min_cosine);
-      for (const control of presetInputs) control.checked = control.value === selected?.[0];
+      for (const control of presetInputs) {
+        control.checked = control.value === selected?.[0];
+        $('small', control.parentNode).textContent = t('ragPresetValues', control.dataset);
+      }
       const effective = ragSettings?.effective;
       const unchanged = effective && draft.retrieval_k === effective.retrieval_k && draft.min_cosine === effective.min_cosine;
       $('#rag-preset-preview').textContent = effective && valid ? t(unchanged ? 'ragPresetCurrent' : 'ragPresetPreview', {
@@ -595,7 +597,6 @@
       }) : '';
     }
     function renderRagSettings() {
-      ragSection.hidden = !verified || activeAdminSection() !== 'rag-settings';
       const draft = ragDraft(), base = ragBase();
       const ready = Boolean(ragSettings && !ragLoading && !ragSaving);
       const valid = validRagValues(draft, supportsTemperature());
@@ -618,7 +619,8 @@
       }
       if (ragError) ragStatus.textContent = errorText(ragError, 'rag-settings');
       else if (ragLoading || ragSaving) ragStatus.textContent = t(ragLoading ? 'ragLoading' : 'ragSaving');
-      else if (ragSettings) ragStatus.textContent = t(!valid ? 'ragInvalidValue' : ragSettings.pending ? 'ragSavedPending' : 'ragMatchesEffective');
+      else if (ragSettings && !valid) ragStatus.textContent = t('ragInvalidValue');
+      else if (ragSettings?.pending) ragStatus.textContent = t('ragSavedPending');
       else ragStatus.textContent = '';
       renderRagHistory();
     }
@@ -762,7 +764,6 @@
     collectionStart.addEventListener('click', () => loadCollectionJobs(true));
 
     function renderAdminOverview() {
-      overview.hidden = !verified || activeAdminSection() !== 'admin-overview';
       $('#refresh-overview').disabled = !verified || overviewLoading;
       const official = overviewResult?.official, snapshot = official?.snapshot;
       const scopeKey = official?.available === false ? 'officialListUnavailable' : !snapshot ? 'snapshotUnknown' :
@@ -849,6 +850,7 @@
     function updateAdminNavigation(focus = false) {
       const section = activeAdminSection();
       nav.hidden = !verified;
+      for (const [name, panel] of adminPanels) panel.hidden = !verified || name !== section;
       for (const link of adminSections) {
         if (link.dataset.adminSection === section) link.setAttribute('aria-current', 'location');
         else link.removeAttribute('aria-current');
@@ -856,7 +858,10 @@
       renderRagSettings(); renderAdminOverview(); renderEvaluation();
       if (section !== 'admin-overview') clearTimeout(collectionTimer);
       if (!verified) return;
-      if (focus && location.hash) $('#' + section).focus({ preventScroll: true });
+      if (focus) {
+        adminPanels.get(section).focus({ preventScroll: true });
+        window.scrollTo({ top: 0 });
+      }
       if (section === 'rag-settings' && !ragSettings && !ragError) return loadRagSettings();
       if (section === 'admin-overview' && !overviewResult) return loadAdminOverview();
       if (section === 'admin-overview' && focus) return loadCollectionJobs();
