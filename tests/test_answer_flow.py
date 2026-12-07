@@ -111,6 +111,24 @@ class AnswerFlowTests(unittest.TestCase):
         model = llm(*outputs)
         return CitedAnswerer(model, StubSearcher(list(hits))), model
 
+    def test_unverified_model_claim_is_omitted_but_a_valid_clarification_remains(self):
+        outputs = (
+            ("ko", "공식 규정에 따라 99학점이 필요합니다.", [], [], "찾"),
+            ("en", "The rules require 99 credits.", ["When were you admitted?"], ["admission_year"], "admitted"),
+        )
+        for language, claim, questions, missing, expected in outputs:
+            with self.subTest(language=language):
+                answerer, _ = self.answerer(reply(
+                    claim, [], found=False, needs=bool(questions), questions=questions, missing=missing,
+                    followups=["What other 99-credit options are there?"]))
+                result = answerer.answer("특별과정의 졸업 요건은 무엇인가요?", language=language)
+                self.assertFalse(result["found"])
+                self.assertEqual(result["sources"], [])
+                self.assertEqual(result["followups"], [])
+                self.assertIn(expected, result["answer"])
+                self.assertNotIn("99", result["answer"])
+                self.assertEqual(result["clarification"]["missing"], missing)
+
     def test_missing_admission_year_asks_and_keeps_general_rule(self):
         answerer, model = self.answerer(reply(
             "2016학년도 이후 입학생은 130학점(제34조), 2015학년도 이전 입학생은 140학점(부칙 제2조)입니다.",

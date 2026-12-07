@@ -224,16 +224,16 @@ class CitedAnswerer:
                     and (include_private or doc.metadata["visibility"] == "public")
                 ], kept)):
             asked.update(needed=True, missing=["admission_year"], questions=[DEFAULT_QUESTIONS[language]["admission_year"]])
-        text = parsed.answer
+        text = parsed.answer if parsed.found else REFUSAL[language]
         if asked["needed"]:
             text = attach_questions(text, asked["questions"], language)
         if not grounding["verified"]:
             text = text.rstrip() + "\n\n" + GROUNDING_NOTICE[language].format(values=", ".join(grounding["unsupported"]))
-        base = {"answer": text, "clarification": asked, "grounding": grounding, "usage": dict(state["usage"]),
-                "followups": [f.strip() for f in parsed.followups if f.strip()][:3]}
+        base = {"answer": text, "clarification": asked, "grounding": grounding, "usage": dict(state["usage"])}
         if not parsed.found:
-            return dict(base, found=False, sources=[])
-        return dict(base, found=True, sources=[source_of(by_label[l]) for l in kept], dropped_citations=dropped)
+            return dict(base, found=False, sources=[], followups=[])
+        return dict(base, found=True, sources=[source_of(by_label[l]) for l in kept], dropped_citations=dropped,
+                    followups=[f.strip() for f in parsed.followups if f.strip()][:3])
 
     def _ground(self, state, parsed, kept, dropped, by_label, user_texts, messages, include_private):
         """답변 수치를 인용 근거와 대조하고, 어긋나면 한 번만 고쳐 쓰게 한다(#78).
