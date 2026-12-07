@@ -290,15 +290,15 @@ class ConflictAnalyzer:
                     and not is_pdf_regulation(hit.get("regulation_id", ""))
                     and not any(audience.search(hit["title"]) for audience in excluded_audiences)]
 
-        query = passage[:500]
+        query = passage
         if heading != passage and any(audience.search(heading) for audience in _SPECIALIZED_AUDIENCES):
-            query = f"{heading[:100]} {query}"[:500]
+            query = f"{heading[:100]} {passage}"
         queries = _topic_queries(query)
         if not queries:
-            return search(query)
-        rankings = [search(query) for query in queries]
+            return search(query[:500])
+        rankings = [search(topic_query) for topic_query in queries]
         if not any(rankings):
-            return search(query)
+            return search(query[:500])
         if len(rankings) == 1:
             return rankings[0]
         # 한 주제의 하위 후보가 다른 주제의 상위 후보를 밀어내지 않도록 순위별로 합친다.

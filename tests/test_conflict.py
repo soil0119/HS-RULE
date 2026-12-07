@@ -211,6 +211,12 @@ class ConflictTests(unittest.TestCase):
         self.assertEqual(result["conflicts"], [])
         self.assertEqual(result["scope"]["passages_without_candidates"], len(passages))
 
+    def test_topic_at_end_of_passage_keeps_the_targeted_search(self):
+        searcher = Searcher(hits=())
+        passage = "학사 안내입니다. " * 51 + "5학기만에 조기졸업을 허용한다."
+        analyzer(searcher=searcher).analyze(passage, "초안.pdf")
+        self.assertEqual(searcher.queries[0][0], "조기졸업 이수 학기")
+
     def test_mixed_early_graduation_does_not_start_second_search_after_deadline(self):
         now = [0.0]
 
