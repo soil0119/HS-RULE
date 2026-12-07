@@ -35,6 +35,11 @@ _EARLY_GRADUATION = re.compile(r"조기\s*졸업|\b(?:graduat(?:e|ing)\s+early|e
 _APPLICATION = re.compile(r"신청서|기한|제출|\b(?:application forms?|submit\w*|deadlines?)\b", re.I)
 _ELIGIBILITY = re.compile(r"(?:\d+\s*(?:개\s*)?|이수\s*)학기|전\s*과정|평점|자격|\b(?:semesters?|eligib\w*|gpa)\b", re.I)
 _SCOPED_PROGRAM = re.compile(r"미래\s*플러스\s*대학|mirae\s*plus", re.I)
+_SCOPED_GRADUATION_EXCEPTION = re.compile(
+    rf"\(\s*(?:{_SCOPED_PROGRAM.pattern})[^()\n]*\)"
+    rf"|[ \t]*(?:단|다만)\s*,\s*(?:{_SCOPED_PROGRAM.pattern})[^.\n]*\.(?:[ \t]*\(\d[\d. ]*\))?",
+    re.I,
+)
 _SPECIALIZED_AUDIENCES = (
     re.compile(r"교환\s*학생|\b(?:exchange\s+students?|student\s+exchange)\b", re.I),
     re.compile(r"계약\s*학과|\bcontract\s+departments?\b", re.I),
@@ -56,13 +61,16 @@ SYSTEM = {
            "모호하거나 규정에 없는 내용은 충돌로 보지 않는다. 절차를 단순히 언급하지 않은 경우에는 "
            "그 절차의 보완을 권고한다. 문단이 문서에 없는 절차를 면제한다고 추정하지 말고, "
            "실제로 '만으로', '없이', '면제' 등으로 배제했거나 두 기준을 동시에 지킬 수 없을 때만 충돌로 표시한다. "
+           "문단에 지정된 후보만 비교하고, 특정 소속이나 과정에 한정된 예외는 그 대상의 문단에만 적용한다. "
            "충돌 사유에 문단에 있는 조건과 규정 조건을 구체적으로 적는다. 권고는 문단에 나온 기준과 직접 관련된 "
            "보완에 한정하고, 표지나 배경 설명에 규정상 절차를 덧붙이는 권고는 생략한다. 한국어로 쓴다."),
     "en": ("You review documents for compliance with university regulations. Judge only whether a [Document "
            "passage] clearly conflicts with a [Regulation candidate]. Do not flag vague or uncovered content. "
            "When a passage merely omits a procedure, recommend adding it. Do not infer that an unmentioned procedure "
            "is waived. Flag a conflict only if the passage expressly excludes the requirement, for example 'only', "
-           "'without' or 'waived', or if the two criteria cannot both be followed. Identify the specific condition "
+           "'without' or 'waived', or if the two criteria cannot both be followed. Compare each passage only with "
+           "its assigned candidates. Apply an exception for a college or program only to passages about that group. "
+           "Identify the specific condition "
            "in the passage and the rule it contradicts. Recommend changes only to requirements the passage actually "
            "discusses. Leave cover pages and background text without recommendations. Write in English."),
 }
@@ -225,29 +233,38 @@ class ConflictAnalyzer:
         candidates, per_passage, without = {}, {}, 0
         for number, passage in batch:
             hits = self._search(passage, include_private, deadline, heading=heading)
-            per_passage[number] = [hit["id"] for hit in hits]
+            per_passage[number] = []
             if not hits:
                 without += 1
+            scoped = _SCOPED_PROGRAM.search(passage) or _SCOPED_PROGRAM.search(heading)
             for hit in hits:
-                candidates.setdefault(hit["id"], hit)
+                content = hit["content"]
+                if not scoped and _EARLY_GRADUATION.search(content):
+                    content = _SCOPED_GRADUATION_EXCEPTION.sub("", content)
+                # 대상별 문맥을 분리하되 인용 검증에는 색인에 저장된 원문을 사용한다.
+                key = (hit["id"], content)
+                candidates.setdefault(key, hit)
+                per_passage[number].append(key)
         if not candidates:  # 비교할 후보가 없으면 모델 없이 끝난다(판단하지 않은 문단으로 남긴다).
             scope["passages_analyzed"] += len(batch)
             scope["passages_without_candidates"] += without
             return None
-        cand_labels = {hit_id: f"C{i}" for i, hit_id in enumerate(candidates, 1)}
-        by_cand = {cand_labels[i]: hit for i, hit in candidates.items()}
+        cand_labels = {key: f"C{i}" for i, key in enumerate(candidates, 1)}
         passage_blocks = "\n\n".join(f"[P{n}] {p}" for n, p in batch)
         cand_blocks = "\n\n".join(
-            f"[{label}] {hit['title']} {hit['article_id']} (개정 {hit['revision_id']})\n{hit['content']}"
-            for label, hit in by_cand.items())
+            f"[{cand_labels[key]}] {hit['title']} {hit['article_id']} (개정 {hit['revision_id']})\n{key[1]}"
+            for key, hit in candidates.items())
+        assignments = "\n".join(
+            f"P{n}: {', '.join(cand_labels[key] for key in keys) or '—'}" for n, keys in per_passage.items())
         messages = [SystemMessage(SYSTEM[language] + FORMAT),
-                    HumanMessage(f"[규정 후보]\n{cand_blocks}\n\n[문서 문단]\n{passage_blocks}")]
+                    HumanMessage(f"[규정 후보]\n{cand_blocks}\n\n[문단별 후보 / Candidates by passage]\n"
+                                 f"{assignments}\n\n[문서 문단]\n{passage_blocks}")]
         parsed = self._ask(messages, deadline)
         scope["passages_analyzed"] += len(batch)
         scope["passages_without_candidates"] += without
         scope["batches_analyzed"] += 1
-        evidence = {"passages": dict(batch), "candidates": by_cand,
-                    "pairs": {(f"P{n}", cand_labels[i]) for n, ids in per_passage.items() for i in ids}}
+        evidence = {"passages": dict(batch), "candidates": {cand_labels[key]: hit for key, hit in candidates.items()},
+                    "pairs": {(f"P{n}", cand_labels[key]) for n, keys in per_passage.items() for key in keys}}
         return parsed, evidence
 
     def _search(self, passage, include_private, deadline=None, *, heading=""):

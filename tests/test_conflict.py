@@ -40,6 +40,36 @@ FOUND = {"summary": "충돌 1건",
 
 
 class ConflictTests(unittest.TestCase):
+    def test_early_graduation_exceptions_follow_the_scope_of_each_passage(self):
+        cases = [json.loads(line) for line in
+                 (Path(__file__).resolve().parents[1] / "eval/conflict_cases.jsonl").read_text().splitlines()]
+        general = next(case["document"] for case in cases if case["id"] == "compliant-early-grad")
+        scoped = "미래플러스대학 소속 학생은 5학기만에 전 과정을 이수하면 조기졸업할 수 있다."
+        rules = (
+            dict(HIT, content="① 7학기만에 4학년 전과정을 이수하면 조기졸업을 할 수 있다. "
+                              "(2022.1.27.) 단, 미래플러스대학 소속 학생은 6학기 만에 조기졸업을 할 수 있다. "
+                              "(2022.1.27.)\n② 계절학기는 3회 이내로 수강한다."),
+            dict(HIT, id="104:1:3", regulation_id="104", revision_id="104:1", title="학사운영규정",
+                 article_id="제30조의2", content="② 조기졸업자는 7학기(미래플러스대학 소속 학생은 6학기 또는 "
+                                              "7학기) 만에 4학년 전 과정을 이수한다."),
+        )
+        for rule in rules:
+            with self.subTest(article=rule["article_id"]):
+                findings = [
+                    dict(FOUND["conflicts"][0], passage="P1", candidate="C2"),
+                    dict(FOUND["conflicts"][0], passage="P2", candidate="C2"),
+                ]
+                model = RecordingLLM(messages=iter([AIMessage(json.dumps({"conflicts": findings}))]))
+                model.seen = []
+                result = ConflictAnalyzer(model, Searcher([rule])).analyze(f"{general}\n\n{scoped}", "draft.pdf")
+                rendered = model.seen[0][1].content.split("[문서 문단]", 1)[0]
+                general_rule, scoped_rule = rendered.split("[C2]", 1)
+                self.assertIn("7학기", general_rule)
+                self.assertNotIn("미래플러스대학", general_rule)
+                self.assertIn("미래플러스대학", scoped_rule)
+                self.assertEqual([row["evidence"]["document_passage"] for row in result["conflicts"]], ["P2"])
+                self.assertEqual(result["scope"]["dropped_findings"], 1)
+
     def test_specialized_candidates_require_the_matching_audience(self):
         exchange = dict(HIT, id="117:1:5", regulation_id="117", title="교환학생제 시행세칙")
         contract = dict(HIT, id="133:1:13", regulation_id="133", title="계약학과운영규정")
