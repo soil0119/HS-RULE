@@ -9,6 +9,7 @@ from langchain_core.messages import AIMessage
 
 from hsrule.answering import RagError
 from hsrule.conflict import ConflictAnalyzer, split_passages
+from hsrule.faithfulness import language_matches
 from tests.test_answering import ErrorLLM
 from tests.test_chains import RecordingLLM
 
@@ -272,6 +273,22 @@ class ConflictTests(unittest.TestCase):
         self.assertTrue(all(q[1] for q in searcher.queries))
         self.assertEqual(result["conflicts"][0]["severity"], "high")
         self.assertIn("Reviewed 2 of 2", result["summary"])
+
+    def test_conflict_and_recommendation_keep_evidence_when_model_uses_other_language(self):
+        for language, issue, recommendation in (
+            ("ko", "The draft permits graduation in five semesters.", "Revise the minimum semester count."),
+            ("en", "초안은 다섯 학기만에 졸업을 허용합니다.", "최소 학기 수를 수정하세요."),
+        ):
+            with self.subTest(language=language):
+                payload = dict(FOUND, conflicts=[dict(FOUND["conflicts"][0], issue=issue)],
+                               recommendations=[dict(FOUND["recommendations"][0], text=recommendation)])
+                result = analyzer(payload).analyze(DOC, "draft.txt", language=language)
+                self.assertTrue(language_matches(result["summary"], language))
+                self.assertTrue(language_matches(result["conflicts"][0]["issue"], language))
+                self.assertTrue(language_matches(result["recommendations"][0]["text"], language))
+                self.assertEqual(result["conflicts"][0]["evidence"]["document_passage"], "P1")
+                self.assertEqual(result["recommendations"][0]["evidence"]["chunk_id"], "20:1:3")
+                self.assertEqual(result["scope"]["dropped_findings"], 0)
 
     def test_recommendations_without_evidence_are_dropped(self):
         payload = dict(FOUND, recommendations=[{"candidate": "C7", "text": "근거 없는 권고"},

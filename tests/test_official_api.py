@@ -504,7 +504,8 @@ class OfficialApiTests(unittest.TestCase):
         self.assertEqual(key_shape(expected), key_shape(body))
         # 영어 요청이면 권고 문자열도 영어 표기다.
         english = self.analyze(self.conflict_client([hit], FINDING), language="en").json()
-        self.assertTrue(english["recommendations"].startswith("- 7학기로 고친다 (basis: "))
+        self.assertTrue(english["recommendations"].startswith(
+            "- Review the requirements in the cited official rule when revising this document. (basis: "))
 
     def test_conflict_keeps_verified_results_when_a_later_batch_hits_model_quota(self):
         from groq import RateLimitError
