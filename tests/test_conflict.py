@@ -96,6 +96,25 @@ class ConflictTests(unittest.TestCase):
                 self.assertEqual([item["evidence"]["chunk_id"] for item in result["conflicts"]],
                                  [row["id"] for row in expected_findings])
 
+    def test_mirae_plus_regulation_requires_that_audience_in_the_passage_or_heading(self):
+        mirae = dict(HIT, id="137:1595:28", regulation_id="137", revision_id="137:1595",
+                     title="미래플러스대학 학사운영 규정", article_id="제18조")
+
+        class AudienceSearcher(Searcher):
+            def search(self, query, **kwargs):
+                hits = super().search(query, **kwargs)
+                return hits if "미래플러스대학" in query or "Mirae Plus" in query or "학점" in query else hits[:1]
+
+        analysis = analyzer(searcher=AudienceSearcher(hits=(HIT, mirae)))
+        cases = (
+            ("A+ 학점은 90점 이상에 부여한다.", "", [HIT]),
+            ("미래플러스대학 학생 A+ 평점은 4.3이다.", "", [HIT, mirae]),
+            ("A+ grade points are 4.3.", "Mirae Plus College Policy", [HIT, mirae]),
+        )
+        for passage, heading, expected in cases:
+            with self.subTest(passage=passage, heading=heading):
+                self.assertEqual(analysis._search(passage, False, heading=heading), expected)
+
     def test_groq_conflict_allows_more_output_for_reasoning_and_findings(self):
         from hsrule.chains import OUTPUT_RESERVE_TOKENS
         from hsrule.rag_config import RagSettings, create_llm
@@ -191,6 +210,12 @@ class ConflictTests(unittest.TestCase):
         self.assertEqual([query for query, _, _ in searcher.queries], passages)
         self.assertEqual(result["conflicts"], [])
         self.assertEqual(result["scope"]["passages_without_candidates"], len(passages))
+
+    def test_topic_at_end_of_passage_keeps_the_targeted_search(self):
+        searcher = Searcher(hits=())
+        passage = "학사 안내입니다. " * 51 + "5학기만에 조기졸업을 허용한다."
+        analyzer(searcher=searcher).analyze(passage, "초안.pdf")
+        self.assertEqual(searcher.queries[0][0], "조기졸업 이수 학기")
 
     def test_mixed_early_graduation_does_not_start_second_search_after_deadline(self):
         now = [0.0]
