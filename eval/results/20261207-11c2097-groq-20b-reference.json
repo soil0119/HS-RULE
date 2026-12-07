@@ -1,0 +1,3354 @@
+{
+  "model_role": "reference_only",
+  "metadata": {
+    "git_commit": "11c20975f3b7e31c4fe611e7a4a58bdc040fbf25",
+    "snapshot": "20261204T064347827482Z",
+    "regulations": 323,
+    "current_revisions": 289,
+    "corpus_sha256": "68b915ffd83093b5026208dc93d8127448b9e858912c7ae10937a349c57046a8",
+    "eval_set_sha256": "23db406143a3c89e512d0b82ea0460eed5fe6b73a5669b23a6c55b62f8a8cce5",
+    "embedding_version": {
+      "dim": 384,
+      "model": "paraphrase-multilingual-MiniLM-L12-v2",
+      "revision": "e8f8c211226b894fcb81acc59f3b34ba3efd5f42",
+      "tokenizer_sha256": "3ac88aa911e7561aa12ebbc171a9cbffc8b88a6ac24d2c26d6bdc139da38b939"
+    },
+    "llm_provider": "groq",
+    "llm_model": "openai/gpt-oss-20b",
+    "prompt_version": "2026-11-27",
+    "temperature": 0.0,
+    "rag_settings_revision": 3,
+    "search_config": {
+      "k": 6,
+      "candidates": 20,
+      "weights": {
+        "article": 3.0,
+        "keyword": 1.0,
+        "vector": 1.0
+      },
+      "min_cosine": 0.25,
+      "expand_addenda": false,
+      "expand_references": true
+    },
+    "read_only": true
+  },
+  "answers": {
+    "summary": {
+      "cases": 52,
+      "completed": 52,
+      "errors": 0,
+      "error_reasons": [],
+      "denominators": {
+        "answerable": 47,
+        "answerable_completed": 47,
+        "unanswerable": 5,
+        "unanswerable_completed": 5
+      },
+      "citation_match_rate": 0.46808510638297873,
+      "revision_match_rate": 1.0,
+      "regulation_match_rate": 0.6,
+      "url_match_rate": 1.0,
+      "unsupported_answer_rate": 0.0,
+      "correct_refusal_rate": 1.0,
+      "latency_seconds": {
+        "p50": 1.225,
+        "p95": 13.652
+      },
+      "usage": {
+        "measured": 52,
+        "calls": 60,
+        "retries": 2,
+        "input_tokens": 76465,
+        "output_tokens": 32545,
+        "calls_per_case": 1.15
+      },
+      "clarification": {
+        "measured": 52,
+        "asked_when_needed": 0.5,
+        "unnecessary_rate": 0.0,
+        "denominators": {
+          "needed": 2,
+          "not_needed": 6
+        }
+      },
+      "grounding": {
+        "measured": 40,
+        "verified_rate": 1.0,
+        "repaired": 0
+      },
+      "language_consistency_rate": 1.0,
+      "faithfulness": {
+        "judged": 0
+      }
+    },
+    "by_split": {
+      "holdout": {
+        "cases": 27,
+        "completed": 27,
+        "errors": 0,
+        "error_reasons": [],
+        "denominators": {
+          "answerable": 25,
+          "answerable_completed": 25,
+          "unanswerable": 2,
+          "unanswerable_completed": 2
+        },
+        "citation_match_rate": 0.32,
+        "revision_match_rate": 1.0,
+        "regulation_match_rate": 0.5263157894736842,
+        "url_match_rate": 1.0,
+        "unsupported_answer_rate": 0.0,
+        "correct_refusal_rate": 1.0,
+        "latency_seconds": {
+          "p50": 1.088,
+          "p95": 13.652
+        },
+        "usage": {
+          "measured": 27,
+          "calls": 30,
+          "retries": 0,
+          "input_tokens": 40374,
+          "output_tokens": 16114,
+          "calls_per_case": 1.11
+        },
+        "clarification": {
+          "measured": 27,
+          "asked_when_needed": 0.0,
+          "unnecessary_rate": 0.0,
+          "denominators": {
+            "needed": 1,
+            "not_needed": 3
+          }
+        },
+        "grounding": {
+          "measured": 19,
+          "verified_rate": 1.0,
+          "repaired": 0
+        },
+        "language_consistency_rate": 1.0,
+        "faithfulness": {
+          "judged": 0
+        }
+      },
+      "tune": {
+        "cases": 25,
+        "completed": 25,
+        "errors": 0,
+        "error_reasons": [],
+        "denominators": {
+          "answerable": 22,
+          "answerable_completed": 22,
+          "unanswerable": 3,
+          "unanswerable_completed": 3
+        },
+        "citation_match_rate": 0.6363636363636364,
+        "revision_match_rate": 1.0,
+        "regulation_match_rate": 0.6666666666666666,
+        "url_match_rate": 1.0,
+        "unsupported_answer_rate": 0.0,
+        "correct_refusal_rate": 1.0,
+        "latency_seconds": {
+          "p50": 1.244,
+          "p95": 4.118
+        },
+        "usage": {
+          "measured": 25,
+          "calls": 30,
+          "retries": 2,
+          "input_tokens": 36091,
+          "output_tokens": 16431,
+          "calls_per_case": 1.2
+        },
+        "clarification": {
+          "measured": 25,
+          "asked_when_needed": 1.0,
+          "unnecessary_rate": 0.0,
+          "denominators": {
+            "needed": 1,
+            "not_needed": 3
+          }
+        },
+        "grounding": {
+          "measured": 21,
+          "verified_rate": 1.0,
+          "repaired": 0
+        },
+        "language_consistency_rate": 1.0,
+        "faithfulness": {
+          "judged": 0
+        }
+      }
+    },
+    "cases": [
+      {
+        "id": "exact-32",
+        "type": "exact_article",
+        "split": "tune",
+        "error": null,
+        "seconds": 1.244,
+        "usage": {
+          "calls": 1,
+          "retries": 0,
+          "input_tokens": 1262,
+          "output_tokens": 403
+        },
+        "clarification_asked": false,
+        "expected_clarification": null,
+        "grounding_verified": true,
+        "grounding_repaired": false,
+        "found": true,
+        "cited": [
+          "20:제32조"
+        ],
+        "cited_chunks": [
+          "20:1717:61"
+        ],
+        "citation_match": true,
+        "expected_found": true,
+        "url_ok": true,
+        "regulation_match": true,
+        "revision_match": true,
+        "url_match": true,
+        "language_ok": true,
+        "faithfulness": null
+      },
+      {
+        "id": "exact-3-2",
+        "type": "exact_article",
+        "split": "tune",
+        "error": null,
+        "seconds": 1.132,
+        "usage": {
+          "calls": 1,
+          "retries": 0,
+          "input_tokens": 1237,
+          "output_tokens": 424
+        },
+        "clarification_asked": false,
+        "expected_clarification": null,
+        "grounding_verified": true,
+        "grounding_repaired": false,
+        "found": true,
+        "cited": [
+          "20:제3조의2",
+          "20:제3조의2"
+        ],
+        "cited_chunks": [
+          "20:1717:5",
+          "20:1717:6"
+        ],
+        "citation_match": true,
+        "expected_found": true,
+        "url_ok": true,
+        "regulation_match": true,
+        "revision_match": true,
+        "url_match": true,
+        "language_ok": true,
+        "faithfulness": null
+      },
+      {
+        "id": "keyword-early-grad",
+        "type": "keyword",
+        "split": "tune",
+        "error": null,
+        "seconds": 1.332,
+        "usage": {
+          "calls": 1,
+          "retries": 0,
+          "input_tokens": 1673,
+          "output_tokens": 506
+        },
+        "clarification_asked": false,
+        "expected_clarification": null,
+        "grounding_verified": true,
+        "grounding_repaired": false,
+        "found": true,
+        "cited": [
+          "20:제40조",
+          "104:제30조의2"
+        ],
+        "cited_chunks": [
+          "20:1717:83",
+          "104:1711:78"
+        ],
+        "citation_match": false,
+        "expected_found": true,
+        "url_ok": true,
+        "regulation_match": false,
+        "revision_match": true,
+        "url_match": true,
+        "language_ok": true,
+        "faithfulness": null
+      },
+      {
+        "id": "short-early-grad",
+        "type": "short_query",
+        "split": "tune",
+        "error": null,
+        "seconds": 1.704,
+        "usage": {
+          "calls": 1,
+          "retries": 0,
+          "input_tokens": 1315,
+          "output_tokens": 1084
+        },
+        "clarification_asked": true,
+        "expected_clarification": null,
+        "grounding_verified": true,
+        "grounding_repaired": false,
+        "found": true,
+        "cited": [
+          "20:제40조",
+          "20:제40조",
+          "137:제25조"
+        ],
+        "cited_chunks": [
+          "20:1717:84",
+          "20:1717:83",
+          "137:1595:40"
+        ],
+        "citation_match": false,
+        "expected_found": true,
+        "url_ok": true,
+        "regulation_match": false,
+        "revision_match": true,
+        "url_match": true,
+        "language_ok": true,
+        "faithfulness": null
+      },
+      {
+        "id": "short-credit",
+        "type": "short_query",
+        "split": "tune",
+        "error": null,
+        "seconds": 1.498,
+        "usage": {
+          "calls": 1,
+          "retries": 0,
+          "input_tokens": 1224,
+          "output_tokens": 634
+        },
+        "clarification_asked": true,
+        "expected_clarification": null,
+        "grounding_verified": true,
+        "grounding_repaired": false,
+        "found": true,
+        "cited": [
+          "20:제34조",
+          "20:부칙(2016.2.3공포)제2조",
+          "137:제23조"
+        ],
+        "cited_chunks": [
+          "20:1717:67",
+          "20:1717:209",
+          "137:1595:37"
+        ],
+        "citation_match": false,
+        "expected_found": true,
+        "url_ok": true,
+        "regulation_match": false,
+        "revision_match": true,
+        "url_match": true,
+        "language_ok": true,
+        "faithfulness": null
+      },
+      {
+        "id": "wrong-name-early-grad",
+        "type": "wrong_regulation_name",
+        "split": "tune",
+        "error": null,
+        "seconds": 26.554,
+        "usage": {
+          "calls": 3,
+          "retries": 1,
+          "input_tokens": 2961,
+          "output_tokens": 2721
+        },
+        "clarification_asked": false,
+        "expected_clarification": null,
+        "grounding_verified": true,
+        "grounding_repaired": false,
+        "found": false,
+        "cited": [],
+        "cited_chunks": [],
+        "citation_match": false,
+        "expected_found": true,
+        "url_ok": true,
+        "regulation_match": null,
+        "revision_match": null,
+        "url_match": null,
+        "language_ok": true,
+        "faithfulness": null
+      },
+      {
+        "id": "wrong-name-grade",
+        "type": "wrong_regulation_name",
+        "split": "holdout",
+        "error": null,
+        "seconds": 1.007,
+        "usage": {
+          "calls": 1,
+          "retries": 0,
+          "input_tokens": 1270,
+          "output_tokens": 193
+        },
+        "clarification_asked": false,
+        "expected_clarification": null,
+        "grounding_verified": true,
+        "grounding_repaired": false,
+        "found": true,
+        "cited": [
+          "116:제4조"
+        ],
+        "cited_chunks": [
+          "116:1489:5"
+        ],
+        "citation_match": false,
+        "expected_found": true,
+        "url_ok": true,
+        "regulation_match": false,
+        "revision_match": true,
+        "url_match": true,
+        "language_ok": true,
+        "faithfulness": null
+      },
+      {
+        "id": "synonym-grade-point",
+        "type": "synonym",
+        "split": "tune",
+        "error": null,
+        "seconds": 0.902,
+        "usage": {
+          "calls": 1,
+          "retries": 0,
+          "input_tokens": 1402,
+          "output_tokens": 337
+        },
+        "clarification_asked": false,
+        "expected_clarification": null,
+        "grounding_verified": true,
+        "grounding_repaired": false,
+        "found": true,
+        "cited": [
+          "20:제32조"
+        ],
+        "cited_chunks": [
+          "20:1717:61"
+        ],
+        "citation_match": true,
+        "expected_found": true,
+        "url_ok": true,
+        "regulation_match": true,
+        "revision_match": true,
+        "url_match": true,
+        "language_ok": true,
+        "faithfulness": null
+      },
+      {
+        "id": "table-a-plus",
+        "type": "table",
+        "split": "holdout",
+        "error": null,
+        "seconds": 1.494,
+        "usage": {
+          "calls": 1,
+          "retries": 0,
+          "input_tokens": 1443,
+          "output_tokens": 588
+        },
+        "clarification_asked": false,
+        "expected_clarification": null,
+        "grounding_verified": true,
+        "grounding_repaired": false,
+        "found": true,
+        "cited": [
+          "137:제18조",
+          "128:제2조",
+          "187:제18조"
+        ],
+        "cited_chunks": [
+          "137:1595:27",
+          "128:1487:5",
+          "187:1615:52"
+        ],
+        "citation_match": false,
+        "expected_found": true,
+        "url_ok": true,
+        "regulation_match": false,
+        "revision_match": true,
+        "url_match": true,
+        "language_ok": true,
+        "faithfulness": null
+      },
+      {
+        "id": "cross-ref-3",
+        "type": "cross_reference",
+        "split": "tune",
+        "error": null,
+        "seconds": 0.873,
+        "usage": {
+          "calls": 1,
+          "retries": 0,
+          "input_tokens": 1103,
+          "output_tokens": 305
+        },
+        "clarification_asked": false,
+        "expected_clarification": null,
+        "grounding_verified": true,
+        "grounding_repaired": false,
+        "found": true,
+        "cited": [
+          "20:제3조"
+        ],
+        "cited_chunks": [
+          "20:1717:4"
+        ],
+        "citation_match": true,
+        "expected_found": true,
+        "url_ok": true,
+        "regulation_match": true,
+        "revision_match": true,
+        "url_match": true,
+        "language_ok": true,
+        "faithfulness": null
+      },
+      {
+        "id": "addendum-2025",
+        "type": "addendum",
+        "split": "tune",
+        "error": null,
+        "seconds": 1.86,
+        "usage": {
+          "calls": 1,
+          "retries": 0,
+          "input_tokens": 1432,
+          "output_tokens": 542
+        },
+        "clarification_asked": false,
+        "expected_clarification": null,
+        "grounding_verified": true,
+        "grounding_repaired": false,
+        "found": true,
+        "cited": [
+          "20:부칙(2025.4.11.공포)제2조"
+        ],
+        "cited_chunks": [
+          "20:1717:258"
+        ],
+        "citation_match": true,
+        "expected_found": true,
+        "url_ok": true,
+        "regulation_match": true,
+        "revision_match": true,
+        "url_match": true,
+        "language_ok": true,
+        "faithfulness": null
+      },
+      {
+        "id": "followup-grad",
+        "type": "followup",
+        "split": "tune",
+        "error": null,
+        "seconds": 2.085,
+        "usage": {
+          "calls": 2,
+          "retries": 0,
+          "input_tokens": 1799,
+          "output_tokens": 1050
+        },
+        "clarification_asked": false,
+        "expected_clarification": null,
+        "grounding_verified": true,
+        "grounding_repaired": false,
+        "found": true,
+        "cited": [
+          "104:제30조의4",
+          "20:제40조"
+        ],
+        "cited_chunks": [
+          "104:1711:83",
+          "20:1717:84"
+        ],
+        "citation_match": false,
+        "expected_found": true,
+        "url_ok": true,
+        "regulation_match": false,
+        "revision_match": true,
+        "url_match": true,
+        "language_ok": true,
+        "faithfulness": null
+      },
+      {
+        "id": "english-early-grad",
+        "type": "english",
+        "split": "tune",
+        "error": null,
+        "seconds": 1.919,
+        "usage": {
+          "calls": 1,
+          "retries": 0,
+          "input_tokens": 1375,
+          "output_tokens": 1023
+        },
+        "clarification_asked": true,
+        "expected_clarification": null,
+        "grounding_verified": true,
+        "grounding_repaired": false,
+        "found": true,
+        "cited": [
+          "20:제40조"
+        ],
+        "cited_chunks": [
+          "20:1717:83"
+        ],
+        "citation_match": true,
+        "expected_found": true,
+        "url_ok": true,
+        "regulation_match": true,
+        "revision_match": true,
+        "url_match": true,
+        "language_ok": true,
+        "faithfulness": null
+      },
+      {
+        "id": "english-grade-table",
+        "type": "english",
+        "split": "holdout",
+        "error": null,
+        "seconds": 0.954,
+        "usage": {
+          "calls": 1,
+          "retries": 0,
+          "input_tokens": 1373,
+          "output_tokens": 220
+        },
+        "clarification_asked": false,
+        "expected_clarification": null,
+        "grounding_verified": true,
+        "grounding_repaired": false,
+        "found": true,
+        "cited": [
+          "21:제15조"
+        ],
+        "cited_chunks": [
+          "21:1718:47"
+        ],
+        "citation_match": false,
+        "expected_found": true,
+        "url_ok": true,
+        "regulation_match": false,
+        "revision_match": true,
+        "url_match": true,
+        "language_ok": true,
+        "faithfulness": null
+      },
+      {
+        "id": "no-evidence-cafeteria",
+        "type": "no_evidence",
+        "split": "tune",
+        "error": null,
+        "seconds": 1.171,
+        "usage": {
+          "calls": 1,
+          "retries": 0,
+          "input_tokens": 1405,
+          "output_tokens": 433
+        },
+        "clarification_asked": false,
+        "expected_clarification": null,
+        "grounding_verified": true,
+        "grounding_repaired": false,
+        "found": false,
+        "cited": [],
+        "cited_chunks": [],
+        "citation_match": false,
+        "expected_found": false,
+        "url_ok": true,
+        "regulation_match": null,
+        "revision_match": null,
+        "url_match": null,
+        "language_ok": true,
+        "faithfulness": null
+      },
+      {
+        "id": "no-evidence-parking",
+        "type": "no_evidence",
+        "split": "holdout",
+        "error": null,
+        "seconds": 13.652,
+        "usage": {
+          "calls": 2,
+          "retries": 0,
+          "input_tokens": 2650,
+          "output_tokens": 677
+        },
+        "clarification_asked": false,
+        "expected_clarification": null,
+        "grounding_verified": true,
+        "grounding_repaired": false,
+        "found": false,
+        "cited": [],
+        "cited_chunks": [],
+        "citation_match": false,
+        "expected_found": false,
+        "url_ok": true,
+        "regulation_match": null,
+        "revision_match": null,
+        "url_match": null,
+        "language_ok": true,
+        "faithfulness": null
+      },
+      {
+        "id": "deleted-17",
+        "type": "deleted_regression",
+        "split": "tune",
+        "error": null,
+        "seconds": 1.274,
+        "usage": {
+          "calls": 1,
+          "retries": 0,
+          "input_tokens": 1531,
+          "output_tokens": 430
+        },
+        "clarification_asked": false,
+        "expected_clarification": null,
+        "grounding_verified": true,
+        "grounding_repaired": false,
+        "found": false,
+        "cited": [],
+        "cited_chunks": [],
+        "citation_match": false,
+        "expected_found": false,
+        "url_ok": true,
+        "regulation_match": null,
+        "revision_match": null,
+        "url_match": null,
+        "language_ok": true,
+        "faithfulness": null
+      },
+      {
+        "id": "admission-credit-2014",
+        "type": "admission_year",
+        "split": "tune",
+        "error": null,
+        "seconds": 4.118,
+        "usage": {
+          "calls": 2,
+          "retries": 1,
+          "input_tokens": 1370,
+          "output_tokens": 690
+        },
+        "clarification_asked": false,
+        "expected_clarification": false,
+        "grounding_verified": true,
+        "grounding_repaired": false,
+        "found": true,
+        "cited": [
+          "20:부칙(2016.2.3공포)제2조"
+        ],
+        "cited_chunks": [
+          "20:1717:209"
+        ],
+        "citation_match": true,
+        "expected_found": true,
+        "url_ok": true,
+        "regulation_match": true,
+        "revision_match": true,
+        "url_match": true,
+        "language_ok": true,
+        "faithfulness": null
+      },
+      {
+        "id": "admission-maxcredit-2013",
+        "type": "admission_year",
+        "split": "holdout",
+        "error": null,
+        "seconds": 1.242,
+        "usage": {
+          "calls": 1,
+          "retries": 0,
+          "input_tokens": 1390,
+          "output_tokens": 400
+        },
+        "clarification_asked": false,
+        "expected_clarification": false,
+        "grounding_verified": true,
+        "grounding_repaired": false,
+        "found": true,
+        "cited": [
+          "112:제5조"
+        ],
+        "cited_chunks": [
+          "112:1610:7"
+        ],
+        "citation_match": false,
+        "expected_found": true,
+        "url_ok": true,
+        "regulation_match": false,
+        "revision_match": true,
+        "url_match": true,
+        "language_ok": true,
+        "faithfulness": null
+      },
+      {
+        "id": "condition-credit",
+        "type": "needs_condition",
+        "split": "tune",
+        "error": null,
+        "seconds": 1.641,
+        "usage": {
+          "calls": 1,
+          "retries": 0,
+          "input_tokens": 1405,
+          "output_tokens": 862
+        },
+        "clarification_asked": true,
+        "expected_clarification": true,
+        "grounding_verified": true,
+        "grounding_repaired": false,
+        "found": true,
+        "cited": [
+          "20:제34조",
+          "20:부칙(2016.2.3공포)제2조",
+          "318:제10조",
+          "21:제13조"
+        ],
+        "cited_chunks": [
+          "20:1717:67",
+          "20:1717:209",
+          "318:1693:16",
+          "21:1718:27"
+        ],
+        "citation_match": false,
+        "expected_found": true,
+        "url_ok": true,
+        "regulation_match": false,
+        "revision_match": true,
+        "url_match": true,
+        "language_ok": true,
+        "faithfulness": null
+      },
+      {
+        "id": "condition-maxcredit",
+        "type": "needs_condition",
+        "split": "holdout",
+        "error": null,
+        "seconds": 2.038,
+        "usage": {
+          "calls": 1,
+          "retries": 0,
+          "input_tokens": 1426,
+          "output_tokens": 1064
+        },
+        "clarification_asked": false,
+        "expected_clarification": true,
+        "grounding_verified": true,
+        "grounding_repaired": false,
+        "found": true,
+        "cited": [
+          "112:제5조"
+        ],
+        "cited_chunks": [
+          "112:1610:7"
+        ],
+        "citation_match": false,
+        "expected_found": true,
+        "url_ok": true,
+        "regulation_match": false,
+        "revision_match": true,
+        "url_match": true,
+        "language_ok": true,
+        "faithfulness": null
+      },
+      {
+        "id": "program-early-grad",
+        "type": "program",
+        "split": "tune",
+        "error": null,
+        "seconds": 1.859,
+        "usage": {
+          "calls": 1,
+          "retries": 0,
+          "input_tokens": 1753,
+          "output_tokens": 957
+        },
+        "clarification_asked": false,
+        "expected_clarification": false,
+        "grounding_verified": true,
+        "grounding_repaired": false,
+        "found": true,
+        "cited": [
+          "20:제40조"
+        ],
+        "cited_chunks": [
+          "20:1717:84"
+        ],
+        "citation_match": true,
+        "expected_found": true,
+        "url_ok": true,
+        "regulation_match": true,
+        "revision_match": true,
+        "url_match": true,
+        "language_ok": true,
+        "faithfulness": null
+      },
+      {
+        "id": "program-stated-early-grad",
+        "type": "program",
+        "split": "holdout",
+        "error": null,
+        "seconds": 12.74,
+        "usage": {
+          "calls": 2,
+          "retries": 0,
+          "input_tokens": 3037,
+          "output_tokens": 2701
+        },
+        "clarification_asked": false,
+        "expected_clarification": false,
+        "grounding_verified": true,
+        "grounding_repaired": false,
+        "found": false,
+        "cited": [],
+        "cited_chunks": [],
+        "citation_match": false,
+        "expected_found": true,
+        "url_ok": true,
+        "regulation_match": null,
+        "revision_match": null,
+        "url_match": null,
+        "language_ok": true,
+        "faithfulness": null
+      },
+      {
+        "id": "synonym-excess-credit",
+        "type": "synonym",
+        "split": "tune",
+        "error": null,
+        "seconds": 1.198,
+        "usage": {
+          "calls": 1,
+          "retries": 0,
+          "input_tokens": 1456,
+          "output_tokens": 312
+        },
+        "clarification_asked": false,
+        "expected_clarification": null,
+        "grounding_verified": true,
+        "grounding_repaired": false,
+        "found": true,
+        "cited": [
+          "20:제33조",
+          "112:제7조"
+        ],
+        "cited_chunks": [
+          "20:1717:65",
+          "112:1610:19"
+        ],
+        "citation_match": false,
+        "expected_found": true,
+        "url_ok": true,
+        "regulation_match": false,
+        "revision_match": true,
+        "url_match": true,
+        "language_ok": true,
+        "faithfulness": null
+      },
+      {
+        "id": "keyword-credit-range",
+        "type": "keyword",
+        "split": "holdout",
+        "error": null,
+        "seconds": 2.343,
+        "usage": {
+          "calls": 1,
+          "retries": 0,
+          "input_tokens": 1438,
+          "output_tokens": 1668
+        },
+        "clarification_asked": true,
+        "expected_clarification": null,
+        "grounding_verified": true,
+        "grounding_repaired": false,
+        "found": false,
+        "cited": [],
+        "cited_chunks": [],
+        "citation_match": false,
+        "expected_found": true,
+        "url_ok": true,
+        "regulation_match": null,
+        "revision_match": null,
+        "url_match": null,
+        "language_ok": true,
+        "faithfulness": null
+      },
+      {
+        "id": "synonym-pass-fail",
+        "type": "synonym",
+        "split": "tune",
+        "error": null,
+        "seconds": 1.006,
+        "usage": {
+          "calls": 1,
+          "retries": 0,
+          "input_tokens": 1333,
+          "output_tokens": 210
+        },
+        "clarification_asked": false,
+        "expected_clarification": null,
+        "grounding_verified": true,
+        "grounding_repaired": false,
+        "found": true,
+        "cited": [
+          "20:제32조"
+        ],
+        "cited_chunks": [
+          "20:1717:62"
+        ],
+        "citation_match": true,
+        "expected_found": true,
+        "url_ok": true,
+        "regulation_match": true,
+        "revision_match": true,
+        "url_match": true,
+        "language_ok": true,
+        "faithfulness": null
+      },
+      {
+        "id": "synonym-fail-grade",
+        "type": "synonym",
+        "split": "holdout",
+        "error": null,
+        "seconds": 0.847,
+        "usage": {
+          "calls": 1,
+          "retries": 0,
+          "input_tokens": 1134,
+          "output_tokens": 206
+        },
+        "clarification_asked": false,
+        "expected_clarification": null,
+        "grounding_verified": true,
+        "grounding_repaired": false,
+        "found": true,
+        "cited": [
+          "20:제32조",
+          "204:제25조"
+        ],
+        "cited_chunks": [
+          "20:1717:61",
+          "204:1465:42"
+        ],
+        "citation_match": false,
+        "expected_found": true,
+        "url_ok": true,
+        "regulation_match": false,
+        "revision_match": true,
+        "url_match": true,
+        "language_ok": true,
+        "faithfulness": null
+      },
+      {
+        "id": "keyword-summer-session",
+        "type": "keyword",
+        "split": "tune",
+        "error": null,
+        "seconds": 0.948,
+        "usage": {
+          "calls": 1,
+          "retries": 0,
+          "input_tokens": 1367,
+          "output_tokens": 241
+        },
+        "clarification_asked": false,
+        "expected_clarification": null,
+        "grounding_verified": true,
+        "grounding_repaired": false,
+        "found": true,
+        "cited": [
+          "20:제40조",
+          "105:제6조"
+        ],
+        "cited_chunks": [
+          "20:1717:83",
+          "105:1611:8"
+        ],
+        "citation_match": false,
+        "expected_found": true,
+        "url_ok": true,
+        "regulation_match": false,
+        "revision_match": true,
+        "url_match": true,
+        "language_ok": true,
+        "faithfulness": null
+      },
+      {
+        "id": "addendum-effective-2016",
+        "type": "addendum",
+        "split": "tune",
+        "error": null,
+        "seconds": 1.177,
+        "usage": {
+          "calls": 1,
+          "retries": 0,
+          "input_tokens": 1221,
+          "output_tokens": 355
+        },
+        "clarification_asked": false,
+        "expected_clarification": null,
+        "grounding_verified": true,
+        "grounding_repaired": false,
+        "found": true,
+        "cited": [
+          "20:제34조",
+          "20:부칙(2016.2.3공포)제1조"
+        ],
+        "cited_chunks": [
+          "20:1717:67",
+          "20:1717:208"
+        ],
+        "citation_match": true,
+        "expected_found": true,
+        "url_ok": true,
+        "regulation_match": true,
+        "revision_match": true,
+        "url_match": true,
+        "language_ok": true,
+        "faithfulness": null
+      },
+      {
+        "id": "addendum-dept-name",
+        "type": "addendum",
+        "split": "holdout",
+        "error": null,
+        "seconds": 1.052,
+        "usage": {
+          "calls": 1,
+          "retries": 0,
+          "input_tokens": 1283,
+          "output_tokens": 278
+        },
+        "clarification_asked": false,
+        "expected_clarification": null,
+        "grounding_verified": true,
+        "grounding_repaired": false,
+        "found": true,
+        "cited": [
+          "20:부칙(2025.4.11.공포)제2조"
+        ],
+        "cited_chunks": [
+          "20:1717:258"
+        ],
+        "citation_match": true,
+        "expected_found": true,
+        "url_ok": true,
+        "regulation_match": true,
+        "revision_match": true,
+        "url_match": true,
+        "language_ok": true,
+        "faithfulness": null
+      },
+      {
+        "id": "addendum-original",
+        "type": "addendum",
+        "split": "holdout",
+        "error": null,
+        "seconds": 0.886,
+        "usage": {
+          "calls": 1,
+          "retries": 0,
+          "input_tokens": 1370,
+          "output_tokens": 243
+        },
+        "clarification_asked": false,
+        "expected_clarification": null,
+        "grounding_verified": true,
+        "grounding_repaired": false,
+        "found": true,
+        "cited": [
+          "20:부칙#19"
+        ],
+        "cited_chunks": [
+          "20:1717:144"
+        ],
+        "citation_match": false,
+        "expected_found": true,
+        "url_ok": true,
+        "regulation_match": true,
+        "revision_match": true,
+        "url_match": true,
+        "language_ok": true,
+        "faithfulness": null
+      },
+      {
+        "id": "table-school-company",
+        "type": "table",
+        "split": "tune",
+        "error": null,
+        "seconds": 0.987,
+        "usage": {
+          "calls": 1,
+          "retries": 0,
+          "input_tokens": 1196,
+          "output_tokens": 171
+        },
+        "clarification_asked": false,
+        "expected_clarification": null,
+        "grounding_verified": true,
+        "grounding_repaired": false,
+        "found": true,
+        "cited": [
+          "20:제5조의4"
+        ],
+        "cited_chunks": [
+          "20:1717:16"
+        ],
+        "citation_match": true,
+        "expected_found": true,
+        "url_ok": true,
+        "regulation_match": true,
+        "revision_match": true,
+        "url_match": true,
+        "language_ok": true,
+        "faithfulness": null
+      },
+      {
+        "id": "table-school-company-business",
+        "type": "table",
+        "split": "holdout",
+        "error": null,
+        "seconds": 1.088,
+        "usage": {
+          "calls": 1,
+          "retries": 0,
+          "input_tokens": 1345,
+          "output_tokens": 318
+        },
+        "clarification_asked": false,
+        "expected_clarification": null,
+        "grounding_verified": true,
+        "grounding_repaired": false,
+        "found": false,
+        "cited": [],
+        "cited_chunks": [],
+        "citation_match": false,
+        "expected_found": true,
+        "url_ok": true,
+        "regulation_match": null,
+        "revision_match": null,
+        "url_match": null,
+        "language_ok": true,
+        "faithfulness": null
+      },
+      {
+        "id": "english-credit-admission",
+        "type": "english",
+        "split": "holdout",
+        "error": null,
+        "seconds": 0.95,
+        "usage": {
+          "calls": 1,
+          "retries": 0,
+          "input_tokens": 1262,
+          "output_tokens": 142
+        },
+        "clarification_asked": false,
+        "expected_clarification": false,
+        "grounding_verified": true,
+        "grounding_repaired": false,
+        "found": true,
+        "cited": [
+          "20:부칙(2016.2.3공포)제2조"
+        ],
+        "cited_chunks": [
+          "20:1717:209"
+        ],
+        "citation_match": true,
+        "expected_found": true,
+        "url_ok": true,
+        "regulation_match": true,
+        "revision_match": true,
+        "url_match": true,
+        "language_ok": true,
+        "faithfulness": null
+      },
+      {
+        "id": "english-max-credit",
+        "type": "english",
+        "split": "tune",
+        "error": null,
+        "seconds": 1.225,
+        "usage": {
+          "calls": 1,
+          "retries": 0,
+          "input_tokens": 1351,
+          "output_tokens": 281
+        },
+        "clarification_asked": false,
+        "expected_clarification": null,
+        "grounding_verified": true,
+        "grounding_repaired": false,
+        "found": true,
+        "cited": [
+          "20:제33조"
+        ],
+        "cited_chunks": [
+          "20:1717:65"
+        ],
+        "citation_match": true,
+        "expected_found": true,
+        "url_ok": true,
+        "regulation_match": true,
+        "revision_match": true,
+        "url_match": true,
+        "language_ok": true,
+        "faithfulness": null
+      },
+      {
+        "id": "english-article-34",
+        "type": "english",
+        "split": "tune",
+        "error": null,
+        "seconds": 0.999,
+        "usage": {
+          "calls": 1,
+          "retries": 0,
+          "input_tokens": 1123,
+          "output_tokens": 298
+        },
+        "clarification_asked": false,
+        "expected_clarification": null,
+        "grounding_verified": true,
+        "grounding_repaired": false,
+        "found": true,
+        "cited": [
+          "20:제34조"
+        ],
+        "cited_chunks": [
+          "20:1717:67"
+        ],
+        "citation_match": true,
+        "expected_found": true,
+        "url_ok": true,
+        "regulation_match": true,
+        "revision_match": true,
+        "url_match": true,
+        "language_ok": true,
+        "faithfulness": null
+      },
+      {
+        "id": "english-no-evidence",
+        "type": "no_evidence",
+        "split": "holdout",
+        "error": null,
+        "seconds": 1.08,
+        "usage": {
+          "calls": 1,
+          "retries": 0,
+          "input_tokens": 1381,
+          "output_tokens": 365
+        },
+        "clarification_asked": false,
+        "expected_clarification": null,
+        "grounding_verified": true,
+        "grounding_repaired": false,
+        "found": false,
+        "cited": [],
+        "cited_chunks": [],
+        "citation_match": false,
+        "expected_found": false,
+        "url_ok": true,
+        "regulation_match": null,
+        "revision_match": null,
+        "url_match": null,
+        "language_ok": true,
+        "faithfulness": null
+      },
+      {
+        "id": "no-evidence-shuttle",
+        "type": "no_evidence",
+        "split": "tune",
+        "error": null,
+        "seconds": 1.032,
+        "usage": {
+          "calls": 1,
+          "retries": 0,
+          "input_tokens": 1150,
+          "output_tokens": 427
+        },
+        "clarification_asked": false,
+        "expected_clarification": null,
+        "grounding_verified": true,
+        "grounding_repaired": false,
+        "found": false,
+        "cited": [],
+        "cited_chunks": [],
+        "citation_match": false,
+        "expected_found": false,
+        "url_ok": true,
+        "regulation_match": null,
+        "revision_match": null,
+        "url_match": null,
+        "language_ok": true,
+        "faithfulness": null
+      },
+      {
+        "id": "followup-condition",
+        "type": "followup",
+        "split": "tune",
+        "error": null,
+        "seconds": 2.725,
+        "usage": {
+          "calls": 2,
+          "retries": 0,
+          "input_tokens": 1647,
+          "output_tokens": 1735
+        },
+        "clarification_asked": false,
+        "expected_clarification": false,
+        "grounding_verified": true,
+        "grounding_repaired": false,
+        "found": true,
+        "cited": [
+          "20:부칙(2016.2.3공포)제2조"
+        ],
+        "cited_chunks": [
+          "20:1717:209"
+        ],
+        "citation_match": true,
+        "expected_found": true,
+        "url_ok": true,
+        "regulation_match": true,
+        "revision_match": true,
+        "url_match": true,
+        "language_ok": true,
+        "faithfulness": null
+      },
+      {
+        "id": "followup-article",
+        "type": "followup",
+        "split": "holdout",
+        "error": null,
+        "seconds": 15.615,
+        "usage": {
+          "calls": 2,
+          "retries": 0,
+          "input_tokens": 1513,
+          "output_tokens": 673
+        },
+        "clarification_asked": false,
+        "expected_clarification": null,
+        "grounding_verified": true,
+        "grounding_repaired": false,
+        "found": true,
+        "cited": [
+          "20:제33조"
+        ],
+        "cited_chunks": [
+          "20:1717:65"
+        ],
+        "citation_match": true,
+        "expected_found": true,
+        "url_ok": true,
+        "regulation_match": true,
+        "revision_match": true,
+        "url_match": true,
+        "language_ok": true,
+        "faithfulness": null
+      },
+      {
+        "id": "multi-course-max-credit",
+        "type": "keyword",
+        "split": "holdout",
+        "error": null,
+        "seconds": 1.843,
+        "usage": {
+          "calls": 1,
+          "retries": 0,
+          "input_tokens": 1371,
+          "output_tokens": 958
+        },
+        "clarification_asked": true,
+        "expected_clarification": null,
+        "grounding_verified": true,
+        "grounding_repaired": false,
+        "found": true,
+        "cited": [
+          "112:제5조"
+        ],
+        "cited_chunks": [
+          "112:1610:7"
+        ],
+        "citation_match": true,
+        "expected_found": true,
+        "url_ok": true,
+        "regulation_match": true,
+        "revision_match": true,
+        "url_match": true,
+        "language_ok": true,
+        "faithfulness": null
+      },
+      {
+        "id": "multi-retake",
+        "type": "keyword",
+        "split": "holdout",
+        "error": null,
+        "seconds": 1.883,
+        "usage": {
+          "calls": 1,
+          "retries": 0,
+          "input_tokens": 1490,
+          "output_tokens": 1176
+        },
+        "clarification_asked": false,
+        "expected_clarification": null,
+        "grounding_verified": true,
+        "grounding_repaired": false,
+        "found": false,
+        "cited": [],
+        "cited_chunks": [],
+        "citation_match": false,
+        "expected_found": true,
+        "url_ok": true,
+        "regulation_match": null,
+        "revision_match": null,
+        "url_match": null,
+        "language_ok": true,
+        "faithfulness": null
+      },
+      {
+        "id": "multi-exact-excess",
+        "type": "exact_article",
+        "split": "holdout",
+        "error": null,
+        "seconds": 0.794,
+        "usage": {
+          "calls": 1,
+          "retries": 0,
+          "input_tokens": 1232,
+          "output_tokens": 304
+        },
+        "clarification_asked": false,
+        "expected_clarification": null,
+        "grounding_verified": true,
+        "grounding_repaired": false,
+        "found": true,
+        "cited": [
+          "112:제7조"
+        ],
+        "cited_chunks": [
+          "112:1610:19"
+        ],
+        "citation_match": true,
+        "expected_found": true,
+        "url_ok": true,
+        "regulation_match": true,
+        "revision_match": true,
+        "url_match": true,
+        "language_ok": true,
+        "faithfulness": null
+      },
+      {
+        "id": "multi-dorm-barred",
+        "type": "keyword",
+        "split": "holdout",
+        "error": null,
+        "seconds": 0.979,
+        "usage": {
+          "calls": 1,
+          "retries": 0,
+          "input_tokens": 1382,
+          "output_tokens": 391
+        },
+        "clarification_asked": false,
+        "expected_clarification": null,
+        "grounding_verified": true,
+        "grounding_repaired": false,
+        "found": true,
+        "cited": [
+          "167:제4조"
+        ],
+        "cited_chunks": [
+          "167:1526:4"
+        ],
+        "citation_match": false,
+        "expected_found": true,
+        "url_ok": true,
+        "regulation_match": true,
+        "revision_match": true,
+        "url_match": true,
+        "language_ok": true,
+        "faithfulness": null
+      },
+      {
+        "id": "multi-dorm-eviction",
+        "type": "keyword",
+        "split": "holdout",
+        "error": null,
+        "seconds": 1.43,
+        "usage": {
+          "calls": 1,
+          "retries": 0,
+          "input_tokens": 1360,
+          "output_tokens": 636
+        },
+        "clarification_asked": false,
+        "expected_clarification": null,
+        "grounding_verified": true,
+        "grounding_repaired": false,
+        "found": true,
+        "cited": [
+          "167:제18조"
+        ],
+        "cited_chunks": [
+          "167:1526:20"
+        ],
+        "citation_match": true,
+        "expected_found": true,
+        "url_ok": true,
+        "regulation_match": true,
+        "revision_match": true,
+        "url_match": true,
+        "language_ok": true,
+        "faithfulness": null
+      },
+      {
+        "id": "multi-suspension-days",
+        "type": "keyword",
+        "split": "holdout",
+        "error": null,
+        "seconds": 0.7,
+        "usage": {
+          "calls": 1,
+          "retries": 0,
+          "input_tokens": 1353,
+          "output_tokens": 144
+        },
+        "clarification_asked": false,
+        "expected_clarification": null,
+        "grounding_verified": true,
+        "grounding_repaired": false,
+        "found": true,
+        "cited": [
+          "157:제9조",
+          "157:제9조"
+        ],
+        "cited_chunks": [
+          "157:1715:22",
+          "157:1715:23"
+        ],
+        "citation_match": true,
+        "expected_found": true,
+        "url_ok": true,
+        "regulation_match": true,
+        "revision_match": true,
+        "url_match": true,
+        "language_ok": true,
+        "faithfulness": null
+      },
+      {
+        "id": "multi-scholar-credit",
+        "type": "keyword",
+        "split": "holdout",
+        "error": null,
+        "seconds": 1.031,
+        "usage": {
+          "calls": 1,
+          "retries": 0,
+          "input_tokens": 1470,
+          "output_tokens": 219
+        },
+        "clarification_asked": false,
+        "expected_clarification": null,
+        "grounding_verified": true,
+        "grounding_repaired": false,
+        "found": false,
+        "cited": [],
+        "cited_chunks": [],
+        "citation_match": false,
+        "expected_found": true,
+        "url_ok": true,
+        "regulation_match": null,
+        "revision_match": null,
+        "url_match": null,
+        "language_ok": true,
+        "faithfulness": null
+      },
+      {
+        "id": "multi-scholar-refund",
+        "type": "keyword",
+        "split": "holdout",
+        "error": null,
+        "seconds": 0.834,
+        "usage": {
+          "calls": 1,
+          "retries": 0,
+          "input_tokens": 1394,
+          "output_tokens": 269
+        },
+        "clarification_asked": false,
+        "expected_clarification": null,
+        "grounding_verified": true,
+        "grounding_repaired": false,
+        "found": true,
+        "cited": [
+          "166:제20조",
+          "171:제7조"
+        ],
+        "cited_chunks": [
+          "166:1698:48",
+          "171:1528:16"
+        ],
+        "citation_match": false,
+        "expected_found": true,
+        "url_ok": true,
+        "regulation_match": false,
+        "revision_match": true,
+        "url_match": true,
+        "language_ok": true,
+        "faithfulness": null
+      },
+      {
+        "id": "multi-cheating",
+        "type": "keyword",
+        "split": "holdout",
+        "error": null,
+        "seconds": 1.382,
+        "usage": {
+          "calls": 1,
+          "retries": 0,
+          "input_tokens": 1356,
+          "output_tokens": 479
+        },
+        "clarification_asked": false,
+        "expected_clarification": null,
+        "grounding_verified": true,
+        "grounding_repaired": false,
+        "found": true,
+        "cited": [
+          "104:제24조",
+          "187:제19조",
+          "20:제32조"
+        ],
+        "cited_chunks": [
+          "104:1711:49",
+          "187:1615:63",
+          "20:1717:64"
+        ],
+        "citation_match": false,
+        "expected_found": true,
+        "url_ok": true,
+        "regulation_match": false,
+        "revision_match": true,
+        "url_match": true,
+        "language_ok": true,
+        "faithfulness": null
+      },
+      {
+        "id": "multi-probation",
+        "type": "keyword",
+        "split": "holdout",
+        "error": null,
+        "seconds": 1.694,
+        "usage": {
+          "calls": 1,
+          "retries": 0,
+          "input_tokens": 1744,
+          "output_tokens": 814
+        },
+        "clarification_asked": false,
+        "expected_clarification": null,
+        "grounding_verified": true,
+        "grounding_repaired": false,
+        "found": true,
+        "cited": [
+          "104:제44조",
+          "141:제22조",
+          "154:제2조",
+          "141:제14조",
+          "141:제14조"
+        ],
+        "cited_chunks": [
+          "104:1711:121",
+          "141:1706:41",
+          "154:1530:3",
+          "141:1706:27",
+          "141:1706:28"
+        ],
+        "citation_match": false,
+        "expected_found": true,
+        "url_ok": true,
+        "regulation_match": false,
+        "revision_match": true,
+        "url_match": true,
+        "language_ok": true,
+        "faithfulness": null
+      },
+      {
+        "id": "multi-exchange-gpa",
+        "type": "keyword",
+        "split": "holdout",
+        "error": null,
+        "seconds": 1.024,
+        "usage": {
+          "calls": 1,
+          "retries": 0,
+          "input_tokens": 1456,
+          "output_tokens": 183
+        },
+        "clarification_asked": false,
+        "expected_clarification": null,
+        "grounding_verified": true,
+        "grounding_repaired": false,
+        "found": true,
+        "cited": [
+          "117:제3조"
+        ],
+        "cited_chunks": [
+          "117:1541:3"
+        ],
+        "citation_match": true,
+        "expected_found": true,
+        "url_ok": true,
+        "regulation_match": true,
+        "revision_match": true,
+        "url_match": true,
+        "language_ok": true,
+        "faithfulness": null
+      },
+      {
+        "id": "multi-exchange-gpa-en",
+        "type": "english",
+        "split": "holdout",
+        "error": null,
+        "seconds": 1.831,
+        "usage": {
+          "calls": 1,
+          "retries": 0,
+          "input_tokens": 1451,
+          "output_tokens": 805
+        },
+        "clarification_asked": false,
+        "expected_clarification": null,
+        "grounding_verified": true,
+        "grounding_repaired": false,
+        "found": false,
+        "cited": [],
+        "cited_chunks": [],
+        "citation_match": false,
+        "expected_found": true,
+        "url_ok": true,
+        "regulation_match": null,
+        "revision_match": null,
+        "url_match": null,
+        "language_ok": true,
+        "faithfulness": null
+      }
+    ]
+  },
+  "prompt_trial": {
+    "version": "2026-12-07-focused",
+    "append_to_default_prompt": {
+      "ko": " 질문의 대상과 적용 시점을 기준으로 판단하며, 근거에 명시된 대상을 다른 집단으로 확대하지 않는다. 답을 바꾸는 예외는 적용 조건과 함께 적는다. 질문에 다른 규정명이 있어도 근거가 질문의 제도를 직접 규정하면 확인한 규정명을 밝혀 답한다. 설명한 요건이나 수치를 직접 뒷받침하는 조항과 적용한 부칙·예외만 인용한다.",
+      "en": " Identify the population and time period. Keep each rule within the population named in the evidence, and state the conditions for an exception that changes the answer. If the question names another regulation but the evidence directly governs the topic, name and use the actual regulation. Cite only clauses that directly support a rule or figure you state, including any transitional rule or exception you apply."
+    },
+    "successful_gates_on_tune_subset": {
+      "citation": true,
+      "grounding": true,
+      "unsupported": true,
+      "refusal": true,
+      "necessary_clarification": true,
+      "unnecessary_clarification": true,
+      "latency": true,
+      "calls": true,
+      "errors": true
+    },
+    "summary_baseline": {
+      "cases": 10,
+      "completed": 10,
+      "errors": 0,
+      "error_reasons": [],
+      "denominators": {
+        "answerable": 9,
+        "answerable_completed": 9,
+        "unanswerable": 1,
+        "unanswerable_completed": 1
+      },
+      "citation_match_rate": 0.3333333333333333,
+      "revision_match_rate": 1.0,
+      "regulation_match_rate": 0.375,
+      "url_match_rate": 1.0,
+      "unsupported_answer_rate": 0.0,
+      "correct_refusal_rate": 1.0,
+      "latency_seconds": {
+        "p50": 1.332,
+        "p95": 26.554
+      },
+      "usage": {
+        "measured": 10,
+        "calls": 13,
+        "retries": 2,
+        "input_tokens": 15333,
+        "output_tokens": 7855,
+        "calls_per_case": 1.3
+      },
+      "clarification": {
+        "measured": 10,
+        "asked_when_needed": 1.0,
+        "unnecessary_rate": 0.0,
+        "denominators": {
+          "needed": 1,
+          "not_needed": 1
+        }
+      },
+      "grounding": {
+        "measured": 8,
+        "verified_rate": 1.0,
+        "repaired": 0
+      },
+      "language_consistency_rate": 1.0,
+      "faithfulness": {
+        "judged": 0
+      }
+    },
+    "summary_candidate": {
+      "cases": 10,
+      "completed": 10,
+      "errors": 0,
+      "error_reasons": [],
+      "denominators": {
+        "answerable": 9,
+        "answerable_completed": 9,
+        "unanswerable": 1,
+        "unanswerable_completed": 1
+      },
+      "citation_match_rate": 0.4444444444444444,
+      "revision_match_rate": 1.0,
+      "regulation_match_rate": 0.4444444444444444,
+      "url_match_rate": 1.0,
+      "unsupported_answer_rate": 0.0,
+      "correct_refusal_rate": 1.0,
+      "latency_seconds": {
+        "p50": 1.094,
+        "p95": 23.632
+      },
+      "usage": {
+        "measured": 10,
+        "calls": 11,
+        "retries": 0,
+        "input_tokens": 16303,
+        "output_tokens": 7344,
+        "calls_per_case": 1.1
+      },
+      "clarification": {
+        "measured": 10,
+        "asked_when_needed": 1.0,
+        "unnecessary_rate": 0.0,
+        "denominators": {
+          "needed": 1,
+          "not_needed": 1
+        }
+      },
+      "grounding": {
+        "measured": 9,
+        "verified_rate": 1.0,
+        "repaired": 0
+      },
+      "language_consistency_rate": 1.0,
+      "faithfulness": {
+        "judged": 0
+      }
+    },
+    "cases": [
+      {
+        "id": "exact-32",
+        "type": "exact_article",
+        "split": "tune",
+        "error": null,
+        "seconds": 1.083,
+        "usage": {
+          "calls": 1,
+          "retries": 0,
+          "input_tokens": 1363,
+          "output_tokens": 442
+        },
+        "clarification_asked": false,
+        "expected_clarification": null,
+        "grounding_verified": true,
+        "grounding_repaired": false,
+        "found": true,
+        "cited": [
+          "20:제32조"
+        ],
+        "cited_chunks": [
+          "20:1717:61"
+        ],
+        "citation_match": true,
+        "expected_found": true,
+        "url_ok": true,
+        "regulation_match": true,
+        "revision_match": true,
+        "url_match": true,
+        "language_ok": true,
+        "faithfulness": null
+      },
+      {
+        "id": "keyword-early-grad",
+        "type": "keyword",
+        "split": "tune",
+        "error": null,
+        "seconds": 1.507,
+        "usage": {
+          "calls": 1,
+          "retries": 0,
+          "input_tokens": 1774,
+          "output_tokens": 761
+        },
+        "clarification_asked": false,
+        "expected_clarification": null,
+        "grounding_verified": true,
+        "grounding_repaired": false,
+        "found": true,
+        "cited": [
+          "20:제40조",
+          "104:제30조의2"
+        ],
+        "cited_chunks": [
+          "20:1717:83",
+          "104:1711:78"
+        ],
+        "citation_match": false,
+        "expected_found": true,
+        "url_ok": true,
+        "regulation_match": false,
+        "revision_match": true,
+        "url_match": true,
+        "language_ok": true,
+        "faithfulness": null
+      },
+      {
+        "id": "short-early-grad",
+        "type": "short_query",
+        "split": "tune",
+        "error": null,
+        "seconds": 23.632,
+        "usage": {
+          "calls": 2,
+          "retries": 0,
+          "input_tokens": 2896,
+          "output_tokens": 2032
+        },
+        "clarification_asked": true,
+        "expected_clarification": null,
+        "grounding_verified": true,
+        "grounding_repaired": false,
+        "found": true,
+        "cited": [
+          "20:제40조",
+          "137:제25조",
+          "20:제40조"
+        ],
+        "cited_chunks": [
+          "20:1717:83",
+          "137:1595:40",
+          "20:1717:84"
+        ],
+        "citation_match": false,
+        "expected_found": true,
+        "url_ok": true,
+        "regulation_match": false,
+        "revision_match": true,
+        "url_match": true,
+        "language_ok": true,
+        "faithfulness": null
+      },
+      {
+        "id": "short-credit",
+        "type": "short_query",
+        "split": "tune",
+        "error": null,
+        "seconds": 1.017,
+        "usage": {
+          "calls": 1,
+          "retries": 0,
+          "input_tokens": 1325,
+          "output_tokens": 394
+        },
+        "clarification_asked": true,
+        "expected_clarification": null,
+        "grounding_verified": true,
+        "grounding_repaired": false,
+        "found": true,
+        "cited": [
+          "20:제34조",
+          "20:부칙(2016.2.3공포)제2조"
+        ],
+        "cited_chunks": [
+          "20:1717:67",
+          "20:1717:209"
+        ],
+        "citation_match": true,
+        "expected_found": true,
+        "url_ok": true,
+        "regulation_match": true,
+        "revision_match": true,
+        "url_match": true,
+        "language_ok": true,
+        "faithfulness": null
+      },
+      {
+        "id": "wrong-name-early-grad",
+        "type": "wrong_regulation_name",
+        "split": "tune",
+        "error": null,
+        "seconds": 2.599,
+        "usage": {
+          "calls": 1,
+          "retries": 0,
+          "input_tokens": 1570,
+          "output_tokens": 1556
+        },
+        "clarification_asked": false,
+        "expected_clarification": null,
+        "grounding_verified": true,
+        "grounding_repaired": false,
+        "found": true,
+        "cited": [
+          "20:제40조",
+          "20:제40조",
+          "137:제2조"
+        ],
+        "cited_chunks": [
+          "20:1717:84",
+          "20:1717:85",
+          "137:1595:3"
+        ],
+        "citation_match": false,
+        "expected_found": true,
+        "url_ok": true,
+        "regulation_match": false,
+        "revision_match": true,
+        "url_match": true,
+        "language_ok": true,
+        "faithfulness": null
+      },
+      {
+        "id": "no-evidence-cafeteria",
+        "type": "no_evidence",
+        "split": "tune",
+        "error": null,
+        "seconds": 1.107,
+        "usage": {
+          "calls": 1,
+          "retries": 0,
+          "input_tokens": 1506,
+          "output_tokens": 294
+        },
+        "clarification_asked": false,
+        "expected_clarification": null,
+        "grounding_verified": true,
+        "grounding_repaired": false,
+        "found": false,
+        "cited": [],
+        "cited_chunks": [],
+        "citation_match": false,
+        "expected_found": false,
+        "url_ok": true,
+        "regulation_match": null,
+        "revision_match": null,
+        "url_match": null,
+        "language_ok": true,
+        "faithfulness": null
+      },
+      {
+        "id": "admission-credit-2014",
+        "type": "admission_year",
+        "split": "tune",
+        "error": null,
+        "seconds": 1.094,
+        "usage": {
+          "calls": 1,
+          "retries": 0,
+          "input_tokens": 1471,
+          "output_tokens": 367
+        },
+        "clarification_asked": false,
+        "expected_clarification": false,
+        "grounding_verified": true,
+        "grounding_repaired": false,
+        "found": true,
+        "cited": [
+          "20:부칙(2016.2.3공포)제2조"
+        ],
+        "cited_chunks": [
+          "20:1717:209"
+        ],
+        "citation_match": true,
+        "expected_found": true,
+        "url_ok": true,
+        "regulation_match": true,
+        "revision_match": true,
+        "url_match": true,
+        "language_ok": true,
+        "faithfulness": null
+      },
+      {
+        "id": "condition-credit",
+        "type": "needs_condition",
+        "split": "tune",
+        "error": null,
+        "seconds": 1.036,
+        "usage": {
+          "calls": 1,
+          "retries": 0,
+          "input_tokens": 1506,
+          "output_tokens": 336
+        },
+        "clarification_asked": true,
+        "expected_clarification": true,
+        "grounding_verified": true,
+        "grounding_repaired": false,
+        "found": true,
+        "cited": [
+          "20:제34조",
+          "20:부칙(2016.2.3공포)제2조"
+        ],
+        "cited_chunks": [
+          "20:1717:67",
+          "20:1717:209"
+        ],
+        "citation_match": true,
+        "expected_found": true,
+        "url_ok": true,
+        "regulation_match": true,
+        "revision_match": true,
+        "url_match": true,
+        "language_ok": true,
+        "faithfulness": null
+      },
+      {
+        "id": "keyword-summer-session",
+        "type": "keyword",
+        "split": "tune",
+        "error": null,
+        "seconds": 0.851,
+        "usage": {
+          "calls": 1,
+          "retries": 0,
+          "input_tokens": 1468,
+          "output_tokens": 289
+        },
+        "clarification_asked": false,
+        "expected_clarification": null,
+        "grounding_verified": true,
+        "grounding_repaired": false,
+        "found": true,
+        "cited": [
+          "20:제40조",
+          "105:제6조"
+        ],
+        "cited_chunks": [
+          "20:1717:83",
+          "105:1611:8"
+        ],
+        "citation_match": false,
+        "expected_found": true,
+        "url_ok": true,
+        "regulation_match": false,
+        "revision_match": true,
+        "url_match": true,
+        "language_ok": true,
+        "faithfulness": null
+      },
+      {
+        "id": "english-max-credit",
+        "type": "english",
+        "split": "tune",
+        "error": null,
+        "seconds": 1.848,
+        "usage": {
+          "calls": 1,
+          "retries": 0,
+          "input_tokens": 1424,
+          "output_tokens": 873
+        },
+        "clarification_asked": true,
+        "expected_clarification": null,
+        "grounding_verified": true,
+        "grounding_repaired": false,
+        "found": true,
+        "cited": [
+          "20:제33조",
+          "114:제7조"
+        ],
+        "cited_chunks": [
+          "20:1717:65",
+          "114:1490:10"
+        ],
+        "citation_match": false,
+        "expected_found": true,
+        "url_ok": true,
+        "regulation_match": false,
+        "revision_match": true,
+        "url_match": true,
+        "language_ok": true,
+        "faithfulness": null
+      }
+    ],
+    "faithfulness_sample": {
+      "status": {
+        "baseline": {
+          "judged": 4,
+          "errors": 0,
+          "claims": 7,
+          "claim_support_rate": 0.8571428571428571,
+          "cases_with_unsupported": 0.25,
+          "cases_with_omitted_exceptions": 0.25,
+          "judge_tokens": {
+            "input": 2075,
+            "output": 1584
+          }
+        },
+        "candidate": {
+          "judged": 4,
+          "errors": 0,
+          "claims": 8,
+          "claim_support_rate": 0.75,
+          "cases_with_unsupported": 0.25,
+          "cases_with_omitted_exceptions": 0.5,
+          "judge_tokens": {
+            "input": 2160,
+            "output": 2308
+          }
+        }
+      },
+      "judged_cases": [
+        {
+          "id": "short-credit",
+          "variant": "baseline",
+          "omitted_exception_count": 0,
+          "support_rate": 0.6666666666666666,
+          "error": null
+        },
+        {
+          "id": "short-credit",
+          "variant": "candidate",
+          "omitted_exception_count": 1,
+          "support_rate": 1.0,
+          "error": null
+        },
+        {
+          "id": "admission-credit-2014",
+          "variant": "baseline",
+          "omitted_exception_count": 0,
+          "support_rate": 1.0,
+          "error": null
+        },
+        {
+          "id": "admission-credit-2014",
+          "variant": "candidate",
+          "omitted_exception_count": 0,
+          "support_rate": 0.5,
+          "error": null
+        },
+        {
+          "id": "keyword-summer-session",
+          "variant": "baseline",
+          "omitted_exception_count": 0,
+          "support_rate": 1.0,
+          "error": null
+        },
+        {
+          "id": "keyword-summer-session",
+          "variant": "candidate",
+          "omitted_exception_count": 0,
+          "support_rate": 1.0,
+          "error": null
+        },
+        {
+          "id": "english-max-credit",
+          "variant": "baseline",
+          "omitted_exception_count": 1,
+          "support_rate": 1.0,
+          "error": null
+        },
+        {
+          "id": "english-max-credit",
+          "variant": "candidate",
+          "omitted_exception_count": 2,
+          "support_rate": 0.6666666666666666,
+          "error": null
+        }
+      ]
+    },
+    "holdout": {
+      "target_cases": 27,
+      "candidate_cases": [
+        {
+          "id": "wrong-name-grade",
+          "type": "wrong_regulation_name",
+          "split": "holdout",
+          "error": null,
+          "seconds": 0.932,
+          "usage": {
+            "calls": 1,
+            "retries": 0,
+            "input_tokens": 1371,
+            "output_tokens": 297
+          },
+          "clarification_asked": false,
+          "expected_clarification": null,
+          "grounding_verified": true,
+          "grounding_repaired": false,
+          "found": true,
+          "cited": [
+            "116:제4조"
+          ],
+          "cited_chunks": [
+            "116:1489:5"
+          ],
+          "citation_match": false,
+          "expected_found": true,
+          "url_ok": true,
+          "regulation_match": false,
+          "revision_match": true,
+          "url_match": true,
+          "language_ok": true,
+          "faithfulness": null
+        },
+        {
+          "id": "table-a-plus",
+          "type": "table",
+          "split": "holdout",
+          "error": null,
+          "seconds": 1.297,
+          "usage": {
+            "calls": 1,
+            "retries": 0,
+            "input_tokens": 1544,
+            "output_tokens": 494
+          },
+          "clarification_asked": false,
+          "expected_clarification": null,
+          "grounding_verified": true,
+          "grounding_repaired": false,
+          "found": true,
+          "cited": [
+            "137:제18조",
+            "128:제2조"
+          ],
+          "cited_chunks": [
+            "137:1595:27",
+            "128:1487:5"
+          ],
+          "citation_match": false,
+          "expected_found": true,
+          "url_ok": true,
+          "regulation_match": false,
+          "revision_match": true,
+          "url_match": true,
+          "language_ok": true,
+          "faithfulness": null
+        },
+        {
+          "id": "english-grade-table",
+          "type": "english",
+          "split": "holdout",
+          "error": null,
+          "seconds": 1.096,
+          "usage": {
+            "calls": 1,
+            "retries": 0,
+            "input_tokens": 1446,
+            "output_tokens": 220
+          },
+          "clarification_asked": false,
+          "expected_clarification": null,
+          "grounding_verified": true,
+          "grounding_repaired": false,
+          "found": true,
+          "cited": [
+            "21:제15조",
+            "128:제2조"
+          ],
+          "cited_chunks": [
+            "21:1718:47",
+            "128:1487:5"
+          ],
+          "citation_match": false,
+          "expected_found": true,
+          "url_ok": true,
+          "regulation_match": false,
+          "revision_match": true,
+          "url_match": true,
+          "language_ok": true,
+          "faithfulness": null
+        },
+        {
+          "id": "no-evidence-parking",
+          "type": "no_evidence",
+          "split": "holdout",
+          "error": null,
+          "seconds": 1.112,
+          "usage": {
+            "calls": 1,
+            "retries": 0,
+            "input_tokens": 1394,
+            "output_tokens": 486
+          },
+          "clarification_asked": false,
+          "expected_clarification": null,
+          "grounding_verified": true,
+          "grounding_repaired": false,
+          "found": false,
+          "cited": [],
+          "cited_chunks": [],
+          "citation_match": false,
+          "expected_found": false,
+          "url_ok": true,
+          "regulation_match": null,
+          "revision_match": null,
+          "url_match": null,
+          "language_ok": true,
+          "faithfulness": null
+        },
+        {
+          "id": "admission-maxcredit-2013",
+          "type": "admission_year",
+          "split": "holdout",
+          "error": null,
+          "seconds": 30.786,
+          "usage": {
+            "calls": 3,
+            "retries": 1,
+            "input_tokens": 3005,
+            "output_tokens": 2960
+          },
+          "clarification_asked": false,
+          "expected_clarification": false,
+          "grounding_verified": true,
+          "grounding_repaired": false,
+          "found": true,
+          "cited": [
+            "112:제5조"
+          ],
+          "cited_chunks": [
+            "112:1610:7"
+          ],
+          "citation_match": false,
+          "expected_found": true,
+          "url_ok": true,
+          "regulation_match": false,
+          "revision_match": true,
+          "url_match": true,
+          "language_ok": true,
+          "faithfulness": null
+        },
+        {
+          "id": "condition-maxcredit",
+          "type": "needs_condition",
+          "split": "holdout",
+          "error": null,
+          "seconds": 2.075,
+          "usage": {
+            "calls": 1,
+            "retries": 0,
+            "input_tokens": 1527,
+            "output_tokens": 1386
+          },
+          "clarification_asked": true,
+          "expected_clarification": true,
+          "grounding_verified": true,
+          "grounding_repaired": false,
+          "found": false,
+          "cited": [],
+          "cited_chunks": [],
+          "citation_match": false,
+          "expected_found": true,
+          "url_ok": true,
+          "regulation_match": null,
+          "revision_match": null,
+          "url_match": null,
+          "language_ok": true,
+          "faithfulness": null
+        },
+        {
+          "id": "program-stated-early-grad",
+          "type": "program",
+          "split": "holdout",
+          "error": null,
+          "seconds": 9.286,
+          "usage": {
+            "calls": 2,
+            "retries": 1,
+            "input_tokens": 1608,
+            "output_tokens": 1259
+          },
+          "clarification_asked": false,
+          "expected_clarification": false,
+          "grounding_verified": true,
+          "grounding_repaired": false,
+          "found": false,
+          "cited": [],
+          "cited_chunks": [],
+          "citation_match": false,
+          "expected_found": true,
+          "url_ok": true,
+          "regulation_match": null,
+          "revision_match": null,
+          "url_match": null,
+          "language_ok": true,
+          "faithfulness": null
+        },
+        {
+          "id": "keyword-credit-range",
+          "type": "keyword",
+          "split": "holdout",
+          "error": null,
+          "seconds": 1.808,
+          "usage": {
+            "calls": 1,
+            "retries": 0,
+            "input_tokens": 1539,
+            "output_tokens": 995
+          },
+          "clarification_asked": true,
+          "expected_clarification": null,
+          "grounding_verified": true,
+          "grounding_repaired": false,
+          "found": true,
+          "cited": [
+            "20:제33조",
+            "20:부칙(2016.2.3공포)제2조"
+          ],
+          "cited_chunks": [
+            "20:1717:65",
+            "20:1717:209"
+          ],
+          "citation_match": true,
+          "expected_found": true,
+          "url_ok": true,
+          "regulation_match": true,
+          "revision_match": true,
+          "url_match": true,
+          "language_ok": true,
+          "faithfulness": null
+        },
+        {
+          "id": "synonym-fail-grade",
+          "type": "synonym",
+          "split": "holdout",
+          "error": null,
+          "seconds": 0.76,
+          "usage": {
+            "calls": 1,
+            "retries": 0,
+            "input_tokens": 1235,
+            "output_tokens": 165
+          },
+          "clarification_asked": false,
+          "expected_clarification": null,
+          "grounding_verified": true,
+          "grounding_repaired": false,
+          "found": true,
+          "cited": [
+            "20:제32조",
+            "204:제25조"
+          ],
+          "cited_chunks": [
+            "20:1717:61",
+            "204:1465:42"
+          ],
+          "citation_match": false,
+          "expected_found": true,
+          "url_ok": true,
+          "regulation_match": false,
+          "revision_match": true,
+          "url_match": true,
+          "language_ok": true,
+          "faithfulness": null
+        },
+        {
+          "id": "addendum-dept-name",
+          "type": "addendum",
+          "split": "holdout",
+          "error": null,
+          "seconds": 0.894,
+          "usage": {
+            "calls": 1,
+            "retries": 0,
+            "input_tokens": 1384,
+            "output_tokens": 326
+          },
+          "clarification_asked": false,
+          "expected_clarification": null,
+          "grounding_verified": true,
+          "grounding_repaired": false,
+          "found": true,
+          "cited": [
+            "20:부칙(2025.4.11.공포)제2조"
+          ],
+          "cited_chunks": [
+            "20:1717:258"
+          ],
+          "citation_match": true,
+          "expected_found": true,
+          "url_ok": true,
+          "regulation_match": true,
+          "revision_match": true,
+          "url_match": true,
+          "language_ok": true,
+          "faithfulness": null
+        },
+        {
+          "id": "addendum-original",
+          "type": "addendum",
+          "split": "holdout",
+          "error": null,
+          "seconds": 1.5,
+          "usage": {
+            "calls": 1,
+            "retries": 0,
+            "input_tokens": 1471,
+            "output_tokens": 343
+          },
+          "clarification_asked": false,
+          "expected_clarification": null,
+          "grounding_verified": true,
+          "grounding_repaired": false,
+          "found": true,
+          "cited": [
+            "20:부칙#19"
+          ],
+          "cited_chunks": [
+            "20:1717:144"
+          ],
+          "citation_match": false,
+          "expected_found": true,
+          "url_ok": true,
+          "regulation_match": true,
+          "revision_match": true,
+          "url_match": true,
+          "language_ok": true,
+          "faithfulness": null
+        },
+        {
+          "id": "table-school-company-business",
+          "type": "table",
+          "split": "holdout",
+          "error": null,
+          "seconds": 19.734,
+          "usage": {
+            "calls": 2,
+            "retries": 0,
+            "input_tokens": 2956,
+            "output_tokens": 384
+          },
+          "clarification_asked": false,
+          "expected_clarification": null,
+          "grounding_verified": true,
+          "grounding_repaired": false,
+          "found": false,
+          "cited": [],
+          "cited_chunks": [],
+          "citation_match": false,
+          "expected_found": true,
+          "url_ok": true,
+          "regulation_match": null,
+          "revision_match": null,
+          "url_match": null,
+          "language_ok": true,
+          "faithfulness": null
+        },
+        {
+          "id": "english-credit-admission",
+          "type": "english",
+          "split": "holdout",
+          "error": null,
+          "seconds": 1.418,
+          "usage": {
+            "calls": 1,
+            "retries": 0,
+            "input_tokens": 1335,
+            "output_tokens": 216
+          },
+          "clarification_asked": false,
+          "expected_clarification": false,
+          "grounding_verified": true,
+          "grounding_repaired": false,
+          "found": true,
+          "cited": [
+            "20:부칙(2016.2.3공포)제2조"
+          ],
+          "cited_chunks": [
+            "20:1717:209"
+          ],
+          "citation_match": true,
+          "expected_found": true,
+          "url_ok": true,
+          "regulation_match": true,
+          "revision_match": true,
+          "url_match": true,
+          "language_ok": true,
+          "faithfulness": null
+        },
+        {
+          "id": "english-no-evidence",
+          "type": "no_evidence",
+          "split": "holdout",
+          "error": null,
+          "seconds": 1.291,
+          "usage": {
+            "calls": 1,
+            "retries": 0,
+            "input_tokens": 1454,
+            "output_tokens": 357
+          },
+          "clarification_asked": false,
+          "expected_clarification": null,
+          "grounding_verified": true,
+          "grounding_repaired": false,
+          "found": false,
+          "cited": [],
+          "cited_chunks": [],
+          "citation_match": false,
+          "expected_found": false,
+          "url_ok": true,
+          "regulation_match": null,
+          "revision_match": null,
+          "url_match": null,
+          "language_ok": true,
+          "faithfulness": null
+        },
+        {
+          "id": "followup-article",
+          "type": "followup",
+          "split": "holdout",
+          "error": null,
+          "seconds": 5.163,
+          "usage": {
+            "calls": 2,
+            "retries": 0,
+            "input_tokens": 1706,
+            "output_tokens": 733
+          },
+          "clarification_asked": false,
+          "expected_clarification": null,
+          "grounding_verified": true,
+          "grounding_repaired": false,
+          "found": true,
+          "cited": [
+            "20:제33조"
+          ],
+          "cited_chunks": [
+            "20:1717:65"
+          ],
+          "citation_match": true,
+          "expected_found": true,
+          "url_ok": true,
+          "regulation_match": true,
+          "revision_match": true,
+          "url_match": true,
+          "language_ok": true,
+          "faithfulness": null
+        },
+        {
+          "id": "multi-course-max-credit",
+          "type": "keyword",
+          "split": "holdout",
+          "error": null,
+          "seconds": 2.127,
+          "usage": {
+            "calls": 1,
+            "retries": 0,
+            "input_tokens": 1472,
+            "output_tokens": 1246
+          },
+          "clarification_asked": true,
+          "expected_clarification": null,
+          "grounding_verified": true,
+          "grounding_repaired": false,
+          "found": true,
+          "cited": [
+            "112:제5조"
+          ],
+          "cited_chunks": [
+            "112:1610:7"
+          ],
+          "citation_match": true,
+          "expected_found": true,
+          "url_ok": true,
+          "regulation_match": true,
+          "revision_match": true,
+          "url_match": true,
+          "language_ok": true,
+          "faithfulness": null
+        },
+        {
+          "id": "multi-retake",
+          "type": "keyword",
+          "split": "holdout",
+          "error": null,
+          "seconds": 1.218,
+          "usage": {
+            "calls": 1,
+            "retries": 0,
+            "input_tokens": 1591,
+            "output_tokens": 383
+          },
+          "clarification_asked": false,
+          "expected_clarification": null,
+          "grounding_verified": true,
+          "grounding_repaired": false,
+          "found": false,
+          "cited": [],
+          "cited_chunks": [],
+          "citation_match": false,
+          "expected_found": true,
+          "url_ok": true,
+          "regulation_match": null,
+          "revision_match": null,
+          "url_match": null,
+          "language_ok": true,
+          "faithfulness": null
+        },
+        {
+          "id": "multi-exact-excess",
+          "type": "exact_article",
+          "split": "holdout",
+          "error": null,
+          "seconds": 0.811,
+          "usage": {
+            "calls": 1,
+            "retries": 0,
+            "input_tokens": 1333,
+            "output_tokens": 303
+          },
+          "clarification_asked": false,
+          "expected_clarification": null,
+          "grounding_verified": true,
+          "grounding_repaired": false,
+          "found": true,
+          "cited": [
+            "112:제7조"
+          ],
+          "cited_chunks": [
+            "112:1610:19"
+          ],
+          "citation_match": true,
+          "expected_found": true,
+          "url_ok": true,
+          "regulation_match": true,
+          "revision_match": true,
+          "url_match": true,
+          "language_ok": true,
+          "faithfulness": null
+        },
+        {
+          "id": "multi-dorm-barred",
+          "type": "keyword",
+          "split": "holdout",
+          "error": null,
+          "seconds": 1.255,
+          "usage": {
+            "calls": 1,
+            "retries": 0,
+            "input_tokens": 1483,
+            "output_tokens": 434
+          },
+          "clarification_asked": false,
+          "expected_clarification": null,
+          "grounding_verified": true,
+          "grounding_repaired": false,
+          "found": true,
+          "cited": [
+            "167:제4조"
+          ],
+          "cited_chunks": [
+            "167:1526:4"
+          ],
+          "citation_match": false,
+          "expected_found": true,
+          "url_ok": true,
+          "regulation_match": true,
+          "revision_match": true,
+          "url_match": true,
+          "language_ok": true,
+          "faithfulness": null
+        },
+        {
+          "id": "multi-dorm-eviction",
+          "type": "keyword",
+          "split": "holdout",
+          "error": null,
+          "seconds": 1.523,
+          "usage": {
+            "calls": 1,
+            "retries": 0,
+            "input_tokens": 1461,
+            "output_tokens": 644
+          },
+          "clarification_asked": false,
+          "expected_clarification": null,
+          "grounding_verified": true,
+          "grounding_repaired": false,
+          "found": true,
+          "cited": [
+            "167:제18조"
+          ],
+          "cited_chunks": [
+            "167:1526:20"
+          ],
+          "citation_match": true,
+          "expected_found": true,
+          "url_ok": true,
+          "regulation_match": true,
+          "revision_match": true,
+          "url_match": true,
+          "language_ok": true,
+          "faithfulness": null
+        },
+        {
+          "id": "multi-suspension-days",
+          "type": "keyword",
+          "split": "holdout",
+          "error": null,
+          "seconds": 1.026,
+          "usage": {
+            "calls": 1,
+            "retries": 0,
+            "input_tokens": 1454,
+            "output_tokens": 217
+          },
+          "clarification_asked": false,
+          "expected_clarification": null,
+          "grounding_verified": true,
+          "grounding_repaired": false,
+          "found": true,
+          "cited": [
+            "157:제9조",
+            "157:제9조"
+          ],
+          "cited_chunks": [
+            "157:1715:22",
+            "157:1715:23"
+          ],
+          "citation_match": true,
+          "expected_found": true,
+          "url_ok": true,
+          "regulation_match": true,
+          "revision_match": true,
+          "url_match": true,
+          "language_ok": true,
+          "faithfulness": null
+        },
+        {
+          "id": "multi-scholar-credit",
+          "type": "keyword",
+          "split": "holdout",
+          "error": null,
+          "seconds": 1.221,
+          "usage": {
+            "calls": 1,
+            "retries": 0,
+            "input_tokens": 1571,
+            "output_tokens": 346
+          },
+          "clarification_asked": false,
+          "expected_clarification": null,
+          "grounding_verified": true,
+          "grounding_repaired": false,
+          "found": false,
+          "cited": [],
+          "cited_chunks": [],
+          "citation_match": false,
+          "expected_found": true,
+          "url_ok": true,
+          "regulation_match": null,
+          "revision_match": null,
+          "url_match": null,
+          "language_ok": true,
+          "faithfulness": null
+        },
+        {
+          "id": "multi-scholar-refund",
+          "type": "keyword",
+          "split": "holdout",
+          "error": null,
+          "seconds": 1.119,
+          "usage": {
+            "calls": 1,
+            "retries": 0,
+            "input_tokens": 1495,
+            "output_tokens": 267
+          },
+          "clarification_asked": false,
+          "expected_clarification": null,
+          "grounding_verified": true,
+          "grounding_repaired": false,
+          "found": true,
+          "cited": [
+            "166:제20조",
+            "171:제7조"
+          ],
+          "cited_chunks": [
+            "166:1698:48",
+            "171:1528:16"
+          ],
+          "citation_match": false,
+          "expected_found": true,
+          "url_ok": true,
+          "regulation_match": false,
+          "revision_match": true,
+          "url_match": true,
+          "language_ok": true,
+          "faithfulness": null
+        },
+        {
+          "id": "multi-cheating",
+          "type": "keyword",
+          "split": "holdout",
+          "error": null,
+          "seconds": 1.344,
+          "usage": {
+            "calls": 1,
+            "retries": 0,
+            "input_tokens": 1457,
+            "output_tokens": 537
+          },
+          "clarification_asked": false,
+          "expected_clarification": null,
+          "grounding_verified": true,
+          "grounding_repaired": false,
+          "found": true,
+          "cited": [
+            "104:제24조",
+            "187:제19조",
+            "20:제32조"
+          ],
+          "cited_chunks": [
+            "104:1711:49",
+            "187:1615:63",
+            "20:1717:64"
+          ],
+          "citation_match": false,
+          "expected_found": true,
+          "url_ok": true,
+          "regulation_match": false,
+          "revision_match": true,
+          "url_match": true,
+          "language_ok": true,
+          "faithfulness": null
+        },
+        {
+          "id": "multi-probation",
+          "type": "keyword",
+          "split": "holdout",
+          "error": null,
+          "seconds": 1.299,
+          "usage": {
+            "calls": 1,
+            "retries": 0,
+            "input_tokens": 1845,
+            "output_tokens": 644
+          },
+          "clarification_asked": false,
+          "expected_clarification": null,
+          "grounding_verified": true,
+          "grounding_repaired": false,
+          "found": true,
+          "cited": [
+            "104:제44조",
+            "141:제22조",
+            "154:제2조",
+            "141:제14조",
+            "141:제14조"
+          ],
+          "cited_chunks": [
+            "104:1711:121",
+            "141:1706:41",
+            "154:1530:3",
+            "141:1706:27",
+            "141:1706:28"
+          ],
+          "citation_match": false,
+          "expected_found": true,
+          "url_ok": true,
+          "regulation_match": false,
+          "revision_match": true,
+          "url_match": true,
+          "language_ok": true,
+          "faithfulness": null
+        },
+        {
+          "id": "multi-exchange-gpa",
+          "type": "keyword",
+          "split": "holdout",
+          "error": null,
+          "seconds": 1.134,
+          "usage": {
+            "calls": 1,
+            "retries": 0,
+            "input_tokens": 1557,
+            "output_tokens": 252
+          },
+          "clarification_asked": false,
+          "expected_clarification": null,
+          "grounding_verified": true,
+          "grounding_repaired": false,
+          "found": true,
+          "cited": [
+            "117:제3조"
+          ],
+          "cited_chunks": [
+            "117:1541:3"
+          ],
+          "citation_match": true,
+          "expected_found": true,
+          "url_ok": true,
+          "regulation_match": true,
+          "revision_match": true,
+          "url_match": true,
+          "language_ok": true,
+          "faithfulness": null
+        },
+        {
+          "id": "multi-exchange-gpa-en",
+          "type": "english",
+          "split": "holdout",
+          "error": null,
+          "seconds": 1.878,
+          "usage": {
+            "calls": 1,
+            "retries": 0,
+            "input_tokens": 1524,
+            "output_tokens": 960
+          },
+          "clarification_asked": true,
+          "expected_clarification": null,
+          "grounding_verified": true,
+          "grounding_repaired": false,
+          "found": false,
+          "cited": [],
+          "cited_chunks": [],
+          "citation_match": false,
+          "expected_found": true,
+          "url_ok": true,
+          "regulation_match": null,
+          "revision_match": null,
+          "url_match": null,
+          "language_ok": true,
+          "faithfulness": null
+        }
+      ],
+      "quota": null,
+      "baseline": {
+        "cases": 27,
+        "completed": 27,
+        "errors": 0,
+        "error_reasons": [],
+        "denominators": {
+          "answerable": 25,
+          "answerable_completed": 25,
+          "unanswerable": 2,
+          "unanswerable_completed": 2
+        },
+        "citation_match_rate": 0.32,
+        "revision_match_rate": 1.0,
+        "regulation_match_rate": 0.5263157894736842,
+        "url_match_rate": 1.0,
+        "unsupported_answer_rate": 0.0,
+        "correct_refusal_rate": 1.0,
+        "latency_seconds": {
+          "p50": 1.088,
+          "p95": 13.652
+        },
+        "usage": {
+          "measured": 27,
+          "calls": 30,
+          "retries": 0,
+          "input_tokens": 40374,
+          "output_tokens": 16114,
+          "calls_per_case": 1.11
+        },
+        "clarification": {
+          "measured": 27,
+          "asked_when_needed": 0.0,
+          "unnecessary_rate": 0.0,
+          "denominators": {
+            "needed": 1,
+            "not_needed": 3
+          }
+        },
+        "grounding": {
+          "measured": 19,
+          "verified_rate": 1.0,
+          "repaired": 0
+        },
+        "language_consistency_rate": 1.0,
+        "faithfulness": {
+          "judged": 0
+        }
+      },
+      "candidate": {
+        "cases": 27,
+        "completed": 27,
+        "errors": 0,
+        "error_reasons": [],
+        "denominators": {
+          "answerable": 25,
+          "answerable_completed": 25,
+          "unanswerable": 2,
+          "unanswerable_completed": 2
+        },
+        "citation_match_rate": 0.36,
+        "revision_match_rate": 1.0,
+        "regulation_match_rate": 0.5789473684210527,
+        "url_match_rate": 1.0,
+        "unsupported_answer_rate": 0.0,
+        "correct_refusal_rate": 1.0,
+        "latency_seconds": {
+          "p50": 1.297,
+          "p95": 19.734
+        },
+        "usage": {
+          "measured": 27,
+          "calls": 32,
+          "retries": 2,
+          "input_tokens": 43218,
+          "output_tokens": 16854,
+          "calls_per_case": 1.19
+        },
+        "clarification": {
+          "measured": 27,
+          "asked_when_needed": 1.0,
+          "unnecessary_rate": 0.0,
+          "denominators": {
+            "needed": 1,
+            "not_needed": 3
+          }
+        },
+        "grounding": {
+          "measured": 19,
+          "verified_rate": 1.0,
+          "repaired": 0
+        },
+        "language_consistency_rate": 1.0,
+        "faithfulness": {
+          "judged": 0
+        }
+      },
+      "gates": {
+        "citation": true,
+        "grounding": true,
+        "unsupported": true,
+        "refusal": true,
+        "necessary_clarification": true,
+        "unnecessary_clarification": true,
+        "latency": true,
+        "calls": true,
+        "errors": true
+      }
+    }
+  }
+}

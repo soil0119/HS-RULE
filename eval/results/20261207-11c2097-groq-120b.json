@@ -665,7 +665,8 @@
         "article": "제6조",
         "url": "/official/regulations/128/revisions/1487/articles/%EC%A0%9C6%EC%A1%B0"
       }
-    ]
+    ],
+    "sha256": "7297a2356f33c8f5c273ccbb5ceb4efe78ba44d49423d905c1836c5c25facdae"
   },
   "answers": {
     "required": 52,
@@ -794,6 +795,82 @@
       "used": 199630,
       "requested": 1659,
       "initial_retry_after_seconds": 557
+    },
+    "completed": 1,
+    "resume": {
+      "cases": [
+        {
+          "id": "exact-32",
+          "type": "exact_article",
+          "split": "tune",
+          "error": null,
+          "seconds": 1.723,
+          "usage": {
+            "calls": 1,
+            "retries": 0,
+            "input_tokens": 1262,
+            "output_tokens": 485
+          },
+          "clarification_asked": false,
+          "expected_clarification": null,
+          "grounding_verified": true,
+          "grounding_repaired": false,
+          "found": true,
+          "cited": [
+            "20:제32조"
+          ],
+          "cited_chunks": [
+            "20:1717:61"
+          ],
+          "citation_match": true,
+          "expected_found": true,
+          "url_ok": true,
+          "regulation_match": true,
+          "revision_match": true,
+          "url_match": true,
+          "language_ok": true,
+          "faithfulness": null
+        }
+      ],
+      "quota": {
+        "retry_after_seconds": "853",
+        "model": "openai/gpt-oss-120b"
+      }
+    },
+    "prompt_smoke": {
+      "prompt_version": "2026-12-07-focused",
+      "case": {
+        "id": "exact-32",
+        "type": "exact_article",
+        "split": "tune",
+        "error": null,
+        "seconds": 1.634,
+        "usage": {
+          "calls": 1,
+          "retries": 0,
+          "input_tokens": 1363,
+          "output_tokens": 311
+        },
+        "clarification_asked": false,
+        "expected_clarification": null,
+        "grounding_verified": true,
+        "grounding_repaired": false,
+        "found": true,
+        "cited": [
+          "20:제32조"
+        ],
+        "cited_chunks": [
+          "20:1717:61"
+        ],
+        "citation_match": true,
+        "expected_found": true,
+        "url_ok": true,
+        "regulation_match": true,
+        "revision_match": true,
+        "url_match": true,
+        "language_ok": true,
+        "faithfulness": null
+      }
     }
   }
 }
