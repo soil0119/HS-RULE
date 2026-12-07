@@ -198,6 +198,24 @@ def fake_result(prompt="2026-11-27", **summary):
 
 
 class CompareTests(unittest.TestCase):
+    def test_rejects_semantic_language_and_error_regressions_even_with_better_citations(self):
+        from scripts.compare_eval import compare
+
+        candidate = fake_result("2026-12-03", citation_match_rate=0.9, language_consistency_rate=0.8, errors=1,
+                                faithfulness={"claim_support_rate": 0.8, "cases_with_omitted_exceptions": 0.2})
+        report = compare(fake_result(), candidate)
+        self.assertIn("**판정: fail**", report)
+        for metric in ("주장 지지율(심사)", "예외 누락 사례 비율(심사)", "언어 일관성", "오류 사례 수"):
+            self.assertIn(f"{metric} 악화", report)
+
+    def test_rejects_comparison_when_same_cases_did_not_receive_meaningful_judgment(self):
+        from scripts.compare_eval import compare
+
+        before, after = fake_result(), fake_result("2026-12-03")
+        before["answers"]["cases"][0]["faithfulness"] = {"claims": 2}
+        after["answers"]["cases"][0]["faithfulness"] = {"error": "judge_failed"}
+        self.assertIn("같은 문항의 의미 심사 결과가 필요", compare(before, after))
+
     def test_pass_fail_and_case_changes(self):
         from scripts.compare_eval import compare
 

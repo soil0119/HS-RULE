@@ -50,6 +50,7 @@ python scripts/tune_retrieval.py --snapshot latest.json --split tune            
 - 인용 일치율과 수치 근거 통과율(`grounding.verified_rate`)이 낮아지지 않는다.
 - 근거 없음 사례의 무근거 답변률이 오르지 않고 올바른 거절률이 낮아지지 않는다.
 - 조건 되묻기: `asked_when_needed`가 낮아지지 않고 `unnecessary_rate`가 오르지 않는다.
+- 답변 언어 일관성과 오류 수를 비교한다. 의미 심사를 실행하면 기준과 후보의 같은 문항에 유효한 심사 결과가 모두 있어야 하며, 주장 지지율 하락과 예외 누락 증가는 회귀로 판정한다.
 - 답변 지연 p95가 기준선×1.5를 넘지 않고 질문당 모델 호출 수가 1.5회를 넘지 않는다(무료 한도).
 - 회귀(`regressions`)는 언제나 모두 통과해야 한다.
 
