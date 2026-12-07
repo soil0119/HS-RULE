@@ -1,0 +1,1734 @@
+{
+  "metadata": {
+    "git_commit": "11c20975f3b7e31c4fe611e7a4a58bdc040fbf25",
+    "snapshot": "20261204T064347827482Z",
+    "regulations": 323,
+    "current_revisions": 289,
+    "corpus_sha256": "68b915ffd83093b5026208dc93d8127448b9e858912c7ae10937a349c57046a8",
+    "eval_set_sha256": "23db406143a3c89e512d0b82ea0460eed5fe6b73a5669b23a6c55b62f8a8cce5",
+    "embedding_version": {
+      "dim": 384,
+      "model": "paraphrase-multilingual-MiniLM-L12-v2",
+      "revision": "e8f8c211226b894fcb81acc59f3b34ba3efd5f42",
+      "tokenizer_sha256": "3ac88aa911e7561aa12ebbc171a9cbffc8b88a6ac24d2c26d6bdc139da38b939"
+    },
+    "llm_provider": "groq",
+    "llm_model": "openai/gpt-oss-120b",
+    "prompt_version": "2026-11-27",
+    "temperature": 0.0,
+    "rag_settings_revision": 3,
+    "search_config": {
+      "k": 6,
+      "candidates": 20,
+      "weights": {
+        "article": 3.0,
+        "keyword": 1.0,
+        "vector": 1.0
+      },
+      "min_cosine": 0.25,
+      "expand_addenda": false,
+      "expand_references": true
+    },
+    "read_only": true
+  },
+  "criteria": "docs/rag-tuning.md#통과-기준-2026-12-03-확정-튜닝-시작-전",
+  "experiment": "일반 학칙의 한국어 조기졸업 질문에 영어와 같은 주제별 제40조 후보를 우선한다.",
+  "tune_variants": [
+    {
+      "variant": "baseline",
+      "split": "tune",
+      "cases": 22,
+      "recall": {
+        "@1": 0.7272727272727273,
+        "@3": 0.9545454545454546,
+        "@5": 1.0
+      },
+      "mrr": 0.8446969696969696,
+      "false_match_rate": 1.0,
+      "unanswerable_cases": 2,
+      "deleted_regressions": [],
+      "latency": {
+        "p50": 0.26312397979199886,
+        "p95": 0.34634125605225563,
+        "mean": 0.259674743488431
+      },
+      "expanded_cases": []
+    },
+    {
+      "variant": "k_4",
+      "split": "tune",
+      "cases": 22,
+      "recall": {
+        "@1": 0.7272727272727273,
+        "@3": 0.9545454545454546,
+        "@5": 1.0
+      },
+      "mrr": 0.8446969696969696,
+      "false_match_rate": 1.0,
+      "unanswerable_cases": 2,
+      "deleted_regressions": [],
+      "latency": {
+        "p50": 0.27490600757300854,
+        "p95": 0.3921125642955303,
+        "mean": 0.27397607125341894
+      },
+      "verdict": {
+        "verdict": "no_change",
+        "reasons": [
+          "MRR·R@1 변화 +0.000 < 0.01"
+        ]
+      },
+      "expanded_cases": []
+    },
+    {
+      "variant": "k_8",
+      "split": "tune",
+      "cases": 22,
+      "recall": {
+        "@1": 0.7272727272727273,
+        "@3": 0.9545454545454546,
+        "@5": 1.0
+      },
+      "mrr": 0.8446969696969696,
+      "false_match_rate": 1.0,
+      "unanswerable_cases": 2,
+      "deleted_regressions": [],
+      "latency": {
+        "p50": 0.2694775927811861,
+        "p95": 0.4101832453161478,
+        "mean": 0.272515079677105
+      },
+      "verdict": {
+        "verdict": "no_change",
+        "reasons": [
+          "MRR·R@1 변화 +0.000 < 0.01"
+        ]
+      },
+      "expanded_cases": []
+    },
+    {
+      "variant": "candidates_10",
+      "split": "tune",
+      "cases": 22,
+      "recall": {
+        "@1": 0.7272727272727273,
+        "@3": 1.0,
+        "@5": 1.0
+      },
+      "mrr": 0.8484848484848485,
+      "false_match_rate": 1.0,
+      "unanswerable_cases": 2,
+      "deleted_regressions": [],
+      "latency": {
+        "p50": 0.256317600607872,
+        "p95": 0.3598349653184414,
+        "mean": 0.2562388776242733
+      },
+      "verdict": {
+        "verdict": "no_change",
+        "reasons": [
+          "MRR·R@1 변화 +0.004 < 0.01"
+        ]
+      },
+      "expanded_cases": []
+    },
+    {
+      "variant": "candidates_40",
+      "split": "tune",
+      "cases": 22,
+      "recall": {
+        "@1": 0.7272727272727273,
+        "@3": 0.9545454545454546,
+        "@5": 1.0
+      },
+      "mrr": 0.8371212121212122,
+      "false_match_rate": 1.0,
+      "unanswerable_cases": 2,
+      "deleted_regressions": [],
+      "latency": {
+        "p50": 0.24007132463157177,
+        "p95": 0.3713053911924362,
+        "mean": 0.24615237466990947
+      },
+      "verdict": {
+        "verdict": "no_change",
+        "reasons": [
+          "MRR·R@1 변화 +0.000 < 0.01"
+        ]
+      },
+      "expanded_cases": []
+    },
+    {
+      "variant": "weights_vector_2",
+      "split": "tune",
+      "cases": 22,
+      "recall": {
+        "@1": 0.6363636363636364,
+        "@3": 0.9090909090909091,
+        "@5": 0.9090909090909091
+      },
+      "mrr": 0.7651515151515151,
+      "false_match_rate": 1.0,
+      "unanswerable_cases": 2,
+      "deleted_regressions": [],
+      "latency": {
+        "p50": 0.26770930737257004,
+        "p95": 0.3713137097656727,
+        "mean": 0.25896788120269776
+      },
+      "verdict": {
+        "verdict": "regressed",
+        "reasons": [
+          "Recall@5 1.000→0.909"
+        ]
+      },
+      "expanded_cases": []
+    },
+    {
+      "variant": "weights_keyword_2",
+      "split": "tune",
+      "cases": 22,
+      "recall": {
+        "@1": 0.6818181818181818,
+        "@3": 0.8636363636363636,
+        "@5": 0.8636363636363636
+      },
+      "mrr": 0.7727272727272727,
+      "false_match_rate": 1.0,
+      "unanswerable_cases": 2,
+      "deleted_regressions": [],
+      "latency": {
+        "p50": 0.25403679721057415,
+        "p95": 0.3535059876739979,
+        "mean": 0.2589134696125984
+      },
+      "verdict": {
+        "verdict": "regressed",
+        "reasons": [
+          "Recall@5 1.000→0.864"
+        ]
+      },
+      "expanded_cases": []
+    },
+    {
+      "variant": "weights_article_1",
+      "split": "tune",
+      "cases": 22,
+      "recall": {
+        "@1": 0.6818181818181818,
+        "@3": 0.9545454545454546,
+        "@5": 1.0
+      },
+      "mrr": 0.8219696969696969,
+      "false_match_rate": 1.0,
+      "unanswerable_cases": 2,
+      "deleted_regressions": [],
+      "latency": {
+        "p50": 0.2531681954860687,
+        "p95": 0.3496231399476528,
+        "mean": 0.2576574753969908
+      },
+      "verdict": {
+        "verdict": "no_change",
+        "reasons": [
+          "MRR·R@1 변화 -0.023 < 0.01"
+        ]
+      },
+      "expanded_cases": []
+    },
+    {
+      "variant": "min_cosine_0.20",
+      "split": "tune",
+      "cases": 22,
+      "recall": {
+        "@1": 0.7272727272727273,
+        "@3": 0.9545454545454546,
+        "@5": 1.0
+      },
+      "mrr": 0.8446969696969696,
+      "false_match_rate": 1.0,
+      "unanswerable_cases": 2,
+      "deleted_regressions": [],
+      "latency": {
+        "p50": 0.2467506993561983,
+        "p95": 0.3206637520343065,
+        "mean": 0.2366300593316555
+      },
+      "verdict": {
+        "verdict": "no_change",
+        "reasons": [
+          "MRR·R@1 변화 +0.000 < 0.01"
+        ]
+      },
+      "expanded_cases": []
+    },
+    {
+      "variant": "min_cosine_0.30",
+      "split": "tune",
+      "cases": 22,
+      "recall": {
+        "@1": 0.7272727272727273,
+        "@3": 0.9545454545454546,
+        "@5": 1.0
+      },
+      "mrr": 0.8446969696969696,
+      "false_match_rate": 1.0,
+      "unanswerable_cases": 2,
+      "deleted_regressions": [],
+      "latency": {
+        "p50": 0.26077185198664665,
+        "p95": 0.37619044072926044,
+        "mean": 0.26216955333948133
+      },
+      "verdict": {
+        "verdict": "no_change",
+        "reasons": [
+          "MRR·R@1 변화 +0.000 < 0.01"
+        ]
+      },
+      "expanded_cases": []
+    },
+    {
+      "variant": "min_cosine_0.35",
+      "split": "tune",
+      "cases": 22,
+      "recall": {
+        "@1": 0.7272727272727273,
+        "@3": 0.9545454545454546,
+        "@5": 1.0
+      },
+      "mrr": 0.8446969696969696,
+      "false_match_rate": 1.0,
+      "unanswerable_cases": 2,
+      "deleted_regressions": [],
+      "latency": {
+        "p50": 0.2569730803370476,
+        "p95": 0.35948392003774643,
+        "mean": 0.25731509692966936
+      },
+      "verdict": {
+        "verdict": "no_change",
+        "reasons": [
+          "MRR·R@1 변화 +0.000 < 0.01"
+        ]
+      },
+      "expanded_cases": []
+    },
+    {
+      "variant": "addenda_on",
+      "split": "tune",
+      "cases": 22,
+      "recall": {
+        "@1": 0.7272727272727273,
+        "@3": 0.9545454545454546,
+        "@5": 1.0
+      },
+      "mrr": 0.8446969696969696,
+      "false_match_rate": 1.0,
+      "unanswerable_cases": 2,
+      "deleted_regressions": [],
+      "latency": {
+        "p50": 0.3127374891191721,
+        "p95": 0.4252012725919485,
+        "mean": 0.3211100291460752
+      },
+      "verdict": {
+        "verdict": "no_change",
+        "reasons": [
+          "MRR·R@1 변화 +0.000 < 0.01"
+        ]
+      },
+      "expanded_cases": []
+    },
+    {
+      "variant": "references_off",
+      "split": "tune",
+      "cases": 22,
+      "recall": {
+        "@1": 0.7272727272727273,
+        "@3": 0.9545454545454546,
+        "@5": 1.0
+      },
+      "mrr": 0.8446969696969696,
+      "false_match_rate": 1.0,
+      "unanswerable_cases": 2,
+      "deleted_regressions": [],
+      "latency": {
+        "p50": 0.26111744716763496,
+        "p95": 0.36089892126619816,
+        "mean": 0.25848850309848787
+      },
+      "verdict": {
+        "verdict": "no_change",
+        "reasons": [
+          "MRR·R@1 변화 +0.000 < 0.01"
+        ]
+      },
+      "expanded_cases": []
+    },
+    {
+      "variant": "expand_early_graduation",
+      "split": "tune",
+      "cases": 22,
+      "recall": {
+        "@1": 0.7272727272727273,
+        "@3": 0.9545454545454546,
+        "@5": 1.0
+      },
+      "mrr": 0.8446969696969696,
+      "false_match_rate": 1.0,
+      "unanswerable_cases": 2,
+      "deleted_regressions": [],
+      "latency": {
+        "p50": 0.24486677162349224,
+        "p95": 0.3405915107578039,
+        "mean": 0.24108154229819775
+      },
+      "verdict": {
+        "verdict": "no_change",
+        "reasons": [
+          "MRR·R@1 변화 +0.000 < 0.01"
+        ]
+      },
+      "expanded_cases": [
+        "english-early-grad"
+      ]
+    },
+    {
+      "variant": "expand_grade_scale",
+      "split": "tune",
+      "cases": 22,
+      "recall": {
+        "@1": 0.7272727272727273,
+        "@3": 0.9090909090909091,
+        "@5": 0.9545454545454546
+      },
+      "mrr": 0.8295454545454546,
+      "false_match_rate": 1.0,
+      "unanswerable_cases": 2,
+      "deleted_regressions": [],
+      "latency": {
+        "p50": 0.26236312836408615,
+        "p95": 0.3366215452551842,
+        "mean": 0.24860536701977254
+      },
+      "verdict": {
+        "verdict": "regressed",
+        "reasons": [
+          "Recall@5 1.000→0.955"
+        ]
+      },
+      "expanded_cases": [
+        "synonym-grade-point",
+        "program-early-grad"
+      ]
+    },
+    {
+      "variant": "expand_admission_capacity",
+      "split": "tune",
+      "cases": 22,
+      "recall": {
+        "@1": 0.7272727272727273,
+        "@3": 0.9545454545454546,
+        "@5": 1.0
+      },
+      "mrr": 0.8446969696969696,
+      "false_match_rate": 1.0,
+      "unanswerable_cases": 2,
+      "deleted_regressions": [],
+      "latency": {
+        "p50": 0.2679011020809412,
+        "p95": 0.3495650924742222,
+        "mean": 0.255662117600441
+      },
+      "verdict": {
+        "verdict": "no_change",
+        "reasons": [
+          "MRR·R@1 변화 +0.000 < 0.01"
+        ]
+      },
+      "expanded_cases": [
+        "cross-ref-3"
+      ]
+    }
+  ],
+  "candidate": {
+    "tune": [
+      {
+        "variant": "baseline",
+        "split": "tune",
+        "cases": 22,
+        "recall": {
+          "@1": 0.7272727272727273,
+          "@3": 0.9545454545454546,
+          "@5": 1.0
+        },
+        "mrr": 0.8446969696969696,
+        "by_type": {
+          "addendum": {
+            "cases": 2,
+            "recall": {
+              "@1": 0.0,
+              "@3": 1.0,
+              "@5": 1.0
+            },
+            "mrr": 0.5
+          },
+          "admission_year": {
+            "cases": 1,
+            "recall": {
+              "@1": 0.0,
+              "@3": 1.0,
+              "@5": 1.0
+            },
+            "mrr": 0.5
+          },
+          "cross_reference": {
+            "cases": 1,
+            "recall": {
+              "@1": 1.0,
+              "@3": 1.0,
+              "@5": 1.0
+            },
+            "mrr": 1.0
+          },
+          "english": {
+            "cases": 3,
+            "recall": {
+              "@1": 1.0,
+              "@3": 1.0,
+              "@5": 1.0
+            },
+            "mrr": 1.0
+          },
+          "exact_article": {
+            "cases": 2,
+            "recall": {
+              "@1": 1.0,
+              "@3": 1.0,
+              "@5": 1.0
+            },
+            "mrr": 1.0
+          },
+          "followup": {
+            "cases": 2,
+            "recall": {
+              "@1": 0.5,
+              "@3": 1.0,
+              "@5": 1.0
+            },
+            "mrr": 0.75
+          },
+          "keyword": {
+            "cases": 2,
+            "recall": {
+              "@1": 0.5,
+              "@3": 0.5,
+              "@5": 1.0
+            },
+            "mrr": 0.625
+          },
+          "needs_condition": {
+            "cases": 1,
+            "recall": {
+              "@1": 1.0,
+              "@3": 1.0,
+              "@5": 1.0
+            },
+            "mrr": 1.0
+          },
+          "program": {
+            "cases": 1,
+            "recall": {
+              "@1": 0.0,
+              "@3": 1.0,
+              "@5": 1.0
+            },
+            "mrr": 0.3333333333333333
+          },
+          "short_query": {
+            "cases": 2,
+            "recall": {
+              "@1": 1.0,
+              "@3": 1.0,
+              "@5": 1.0
+            },
+            "mrr": 1.0
+          },
+          "synonym": {
+            "cases": 3,
+            "recall": {
+              "@1": 1.0,
+              "@3": 1.0,
+              "@5": 1.0
+            },
+            "mrr": 1.0
+          },
+          "table": {
+            "cases": 1,
+            "recall": {
+              "@1": 1.0,
+              "@3": 1.0,
+              "@5": 1.0
+            },
+            "mrr": 1.0
+          },
+          "wrong_regulation_name": {
+            "cases": 1,
+            "recall": {
+              "@1": 1.0,
+              "@3": 1.0,
+              "@5": 1.0
+            },
+            "mrr": 1.0
+          }
+        },
+        "false_match_rate": 1.0,
+        "unanswerable_cases": 2,
+        "deleted_regressions": [],
+        "misses": [],
+        "skipped": [],
+        "expanded_cases": [],
+        "per_case": [
+          {
+            "id": "exact-32",
+            "type": "exact_article",
+            "split": "tune",
+            "rank": 1
+          },
+          {
+            "id": "exact-3-2",
+            "type": "exact_article",
+            "split": "tune",
+            "rank": 1
+          },
+          {
+            "id": "keyword-early-grad",
+            "type": "keyword",
+            "split": "tune",
+            "rank": 1
+          },
+          {
+            "id": "short-early-grad",
+            "type": "short_query",
+            "split": "tune",
+            "rank": 1
+          },
+          {
+            "id": "short-credit",
+            "type": "short_query",
+            "split": "tune",
+            "rank": 1
+          },
+          {
+            "id": "wrong-name-early-grad",
+            "type": "wrong_regulation_name",
+            "split": "tune",
+            "rank": 1
+          },
+          {
+            "id": "synonym-grade-point",
+            "type": "synonym",
+            "split": "tune",
+            "rank": 1
+          },
+          {
+            "id": "cross-ref-3",
+            "type": "cross_reference",
+            "split": "tune",
+            "rank": 1
+          },
+          {
+            "id": "addendum-2025",
+            "type": "addendum",
+            "split": "tune",
+            "rank": 2
+          },
+          {
+            "id": "followup-grad",
+            "type": "followup",
+            "split": "tune",
+            "rank": 1
+          },
+          {
+            "id": "english-early-grad",
+            "type": "english",
+            "split": "tune",
+            "rank": 1
+          },
+          {
+            "id": "admission-credit-2014",
+            "type": "admission_year",
+            "split": "tune",
+            "rank": 2
+          },
+          {
+            "id": "condition-credit",
+            "type": "needs_condition",
+            "split": "tune",
+            "rank": 1
+          },
+          {
+            "id": "program-early-grad",
+            "type": "program",
+            "split": "tune",
+            "rank": 3
+          },
+          {
+            "id": "synonym-excess-credit",
+            "type": "synonym",
+            "split": "tune",
+            "rank": 1
+          },
+          {
+            "id": "synonym-pass-fail",
+            "type": "synonym",
+            "split": "tune",
+            "rank": 1
+          },
+          {
+            "id": "keyword-summer-session",
+            "type": "keyword",
+            "split": "tune",
+            "rank": 4
+          },
+          {
+            "id": "addendum-effective-2016",
+            "type": "addendum",
+            "split": "tune",
+            "rank": 2
+          },
+          {
+            "id": "table-school-company",
+            "type": "table",
+            "split": "tune",
+            "rank": 1
+          },
+          {
+            "id": "english-max-credit",
+            "type": "english",
+            "split": "tune",
+            "rank": 1
+          },
+          {
+            "id": "english-article-34",
+            "type": "english",
+            "split": "tune",
+            "rank": 1
+          },
+          {
+            "id": "followup-condition",
+            "type": "followup",
+            "split": "tune",
+            "rank": 2
+          }
+        ],
+        "latency": {
+          "p50": 0.23775462992489338,
+          "p95": 0.3147998880594969,
+          "mean": 0.23280481614172457
+        }
+      },
+      {
+        "variant": "academic_early_grad_ko",
+        "split": "tune",
+        "cases": 22,
+        "recall": {
+          "@1": 0.7727272727272727,
+          "@3": 1.0,
+          "@5": 1.0
+        },
+        "mrr": 0.8787878787878788,
+        "by_type": {
+          "addendum": {
+            "cases": 2,
+            "recall": {
+              "@1": 0.0,
+              "@3": 1.0,
+              "@5": 1.0
+            },
+            "mrr": 0.5
+          },
+          "admission_year": {
+            "cases": 1,
+            "recall": {
+              "@1": 0.0,
+              "@3": 1.0,
+              "@5": 1.0
+            },
+            "mrr": 0.5
+          },
+          "cross_reference": {
+            "cases": 1,
+            "recall": {
+              "@1": 1.0,
+              "@3": 1.0,
+              "@5": 1.0
+            },
+            "mrr": 1.0
+          },
+          "english": {
+            "cases": 3,
+            "recall": {
+              "@1": 1.0,
+              "@3": 1.0,
+              "@5": 1.0
+            },
+            "mrr": 1.0
+          },
+          "exact_article": {
+            "cases": 2,
+            "recall": {
+              "@1": 1.0,
+              "@3": 1.0,
+              "@5": 1.0
+            },
+            "mrr": 1.0
+          },
+          "followup": {
+            "cases": 2,
+            "recall": {
+              "@1": 0.5,
+              "@3": 1.0,
+              "@5": 1.0
+            },
+            "mrr": 0.75
+          },
+          "keyword": {
+            "cases": 2,
+            "recall": {
+              "@1": 1.0,
+              "@3": 1.0,
+              "@5": 1.0
+            },
+            "mrr": 1.0
+          },
+          "needs_condition": {
+            "cases": 1,
+            "recall": {
+              "@1": 1.0,
+              "@3": 1.0,
+              "@5": 1.0
+            },
+            "mrr": 1.0
+          },
+          "program": {
+            "cases": 1,
+            "recall": {
+              "@1": 0.0,
+              "@3": 1.0,
+              "@5": 1.0
+            },
+            "mrr": 0.3333333333333333
+          },
+          "short_query": {
+            "cases": 2,
+            "recall": {
+              "@1": 1.0,
+              "@3": 1.0,
+              "@5": 1.0
+            },
+            "mrr": 1.0
+          },
+          "synonym": {
+            "cases": 3,
+            "recall": {
+              "@1": 1.0,
+              "@3": 1.0,
+              "@5": 1.0
+            },
+            "mrr": 1.0
+          },
+          "table": {
+            "cases": 1,
+            "recall": {
+              "@1": 1.0,
+              "@3": 1.0,
+              "@5": 1.0
+            },
+            "mrr": 1.0
+          },
+          "wrong_regulation_name": {
+            "cases": 1,
+            "recall": {
+              "@1": 1.0,
+              "@3": 1.0,
+              "@5": 1.0
+            },
+            "mrr": 1.0
+          }
+        },
+        "false_match_rate": 1.0,
+        "unanswerable_cases": 2,
+        "deleted_regressions": [],
+        "misses": [],
+        "skipped": [],
+        "expanded_cases": [],
+        "per_case": [
+          {
+            "id": "exact-32",
+            "type": "exact_article",
+            "split": "tune",
+            "rank": 1
+          },
+          {
+            "id": "exact-3-2",
+            "type": "exact_article",
+            "split": "tune",
+            "rank": 1
+          },
+          {
+            "id": "keyword-early-grad",
+            "type": "keyword",
+            "split": "tune",
+            "rank": 1
+          },
+          {
+            "id": "short-early-grad",
+            "type": "short_query",
+            "split": "tune",
+            "rank": 1
+          },
+          {
+            "id": "short-credit",
+            "type": "short_query",
+            "split": "tune",
+            "rank": 1
+          },
+          {
+            "id": "wrong-name-early-grad",
+            "type": "wrong_regulation_name",
+            "split": "tune",
+            "rank": 1
+          },
+          {
+            "id": "synonym-grade-point",
+            "type": "synonym",
+            "split": "tune",
+            "rank": 1
+          },
+          {
+            "id": "cross-ref-3",
+            "type": "cross_reference",
+            "split": "tune",
+            "rank": 1
+          },
+          {
+            "id": "addendum-2025",
+            "type": "addendum",
+            "split": "tune",
+            "rank": 2
+          },
+          {
+            "id": "followup-grad",
+            "type": "followup",
+            "split": "tune",
+            "rank": 1
+          },
+          {
+            "id": "english-early-grad",
+            "type": "english",
+            "split": "tune",
+            "rank": 1
+          },
+          {
+            "id": "admission-credit-2014",
+            "type": "admission_year",
+            "split": "tune",
+            "rank": 2
+          },
+          {
+            "id": "condition-credit",
+            "type": "needs_condition",
+            "split": "tune",
+            "rank": 1
+          },
+          {
+            "id": "program-early-grad",
+            "type": "program",
+            "split": "tune",
+            "rank": 3
+          },
+          {
+            "id": "synonym-excess-credit",
+            "type": "synonym",
+            "split": "tune",
+            "rank": 1
+          },
+          {
+            "id": "synonym-pass-fail",
+            "type": "synonym",
+            "split": "tune",
+            "rank": 1
+          },
+          {
+            "id": "keyword-summer-session",
+            "type": "keyword",
+            "split": "tune",
+            "rank": 1
+          },
+          {
+            "id": "addendum-effective-2016",
+            "type": "addendum",
+            "split": "tune",
+            "rank": 2
+          },
+          {
+            "id": "table-school-company",
+            "type": "table",
+            "split": "tune",
+            "rank": 1
+          },
+          {
+            "id": "english-max-credit",
+            "type": "english",
+            "split": "tune",
+            "rank": 1
+          },
+          {
+            "id": "english-article-34",
+            "type": "english",
+            "split": "tune",
+            "rank": 1
+          },
+          {
+            "id": "followup-condition",
+            "type": "followup",
+            "split": "tune",
+            "rank": 2
+          }
+        ],
+        "latency": {
+          "p50": 0.26872966066002846,
+          "p95": 0.3801358789205551,
+          "mean": 0.2687808834016323
+        },
+        "verdict": {
+          "verdict": "improved",
+          "reasons": [
+            "MRR 0.845→0.879, R@1 0.727→0.773"
+          ]
+        }
+      }
+    ],
+    "holdout": [
+      {
+        "variant": "baseline",
+        "split": "holdout",
+        "cases": 25,
+        "recall": {
+          "@1": 0.36,
+          "@3": 0.64,
+          "@5": 0.64
+        },
+        "mrr": 0.48666666666666664,
+        "by_type": {
+          "addendum": {
+            "cases": 2,
+            "recall": {
+              "@1": 0.5,
+              "@3": 0.5,
+              "@5": 0.5
+            },
+            "mrr": 0.5
+          },
+          "admission_year": {
+            "cases": 1,
+            "recall": {
+              "@1": 0.0,
+              "@3": 1.0,
+              "@5": 1.0
+            },
+            "mrr": 0.5
+          },
+          "english": {
+            "cases": 3,
+            "recall": {
+              "@1": 0.0,
+              "@3": 0.3333333333333333,
+              "@5": 0.3333333333333333
+            },
+            "mrr": 0.16666666666666666
+          },
+          "exact_article": {
+            "cases": 1,
+            "recall": {
+              "@1": 1.0,
+              "@3": 1.0,
+              "@5": 1.0
+            },
+            "mrr": 1.0
+          },
+          "followup": {
+            "cases": 1,
+            "recall": {
+              "@1": 0.0,
+              "@3": 1.0,
+              "@5": 1.0
+            },
+            "mrr": 0.5
+          },
+          "keyword": {
+            "cases": 11,
+            "recall": {
+              "@1": 0.45454545454545453,
+              "@3": 0.7272727272727273,
+              "@5": 0.7272727272727273
+            },
+            "mrr": 0.5606060606060607
+          },
+          "needs_condition": {
+            "cases": 1,
+            "recall": {
+              "@1": 1.0,
+              "@3": 1.0,
+              "@5": 1.0
+            },
+            "mrr": 1.0
+          },
+          "program": {
+            "cases": 1,
+            "recall": {
+              "@1": 0.0,
+              "@3": 0.0,
+              "@5": 0.0
+            },
+            "mrr": 0.16666666666666666
+          },
+          "synonym": {
+            "cases": 1,
+            "recall": {
+              "@1": 0.0,
+              "@3": 1.0,
+              "@5": 1.0
+            },
+            "mrr": 0.3333333333333333
+          },
+          "table": {
+            "cases": 2,
+            "recall": {
+              "@1": 0.5,
+              "@3": 0.5,
+              "@5": 0.5
+            },
+            "mrr": 0.5
+          },
+          "wrong_regulation_name": {
+            "cases": 1,
+            "recall": {
+              "@1": 0.0,
+              "@3": 0.0,
+              "@5": 0.0
+            },
+            "mrr": 0.0
+          }
+        },
+        "false_match_rate": 1.0,
+        "unanswerable_cases": 2,
+        "deleted_regressions": [],
+        "misses": [
+          {
+            "id": "wrong-name-grade",
+            "type": "wrong_regulation_name",
+            "top": [
+              "116:제4조",
+              "128:",
+              "92:별표/서식"
+            ]
+          },
+          {
+            "id": "table-a-plus",
+            "type": "table",
+            "top": [
+              "137:제18조",
+              "151:제12조",
+              "128:제2조"
+            ]
+          },
+          {
+            "id": "english-grade-table",
+            "type": "english",
+            "top": [
+              "21:제15조",
+              "86:제10조",
+              "111:제15조"
+            ]
+          },
+          {
+            "id": "program-stated-early-grad",
+            "type": "program",
+            "top": [
+              "104:제30조의4",
+              "21:제28조",
+              "318:제10조"
+            ]
+          },
+          {
+            "id": "addendum-original",
+            "type": "addendum",
+            "top": [
+              "304:제5조",
+              "134:제5조",
+              "82:제8조"
+            ]
+          },
+          {
+            "id": "multi-retake",
+            "type": "keyword",
+            "top": [
+              "284:제6조",
+              "21:제13조",
+              "112:제13조"
+            ]
+          },
+          {
+            "id": "multi-dorm-barred",
+            "type": "keyword",
+            "top": [
+              "104:제36조",
+              "119:제5조",
+              "167:제4조"
+            ]
+          },
+          {
+            "id": "multi-scholar-credit",
+            "type": "keyword",
+            "top": [
+              "21:제42조",
+              "104:제9조의2",
+              "137:제24조"
+            ]
+          },
+          {
+            "id": "multi-exchange-gpa-en",
+            "type": "english",
+            "top": [
+              "128:부칙#18",
+              "22:제18조",
+              "22:제18조"
+            ]
+          }
+        ],
+        "skipped": [],
+        "expanded_cases": [],
+        "per_case": [
+          {
+            "id": "wrong-name-grade",
+            "type": "wrong_regulation_name",
+            "split": "holdout",
+            "rank": null
+          },
+          {
+            "id": "table-a-plus",
+            "type": "table",
+            "split": "holdout",
+            "rank": null
+          },
+          {
+            "id": "english-grade-table",
+            "type": "english",
+            "split": "holdout",
+            "rank": null
+          },
+          {
+            "id": "admission-maxcredit-2013",
+            "type": "admission_year",
+            "split": "holdout",
+            "rank": 2
+          },
+          {
+            "id": "condition-maxcredit",
+            "type": "needs_condition",
+            "split": "holdout",
+            "rank": 1
+          },
+          {
+            "id": "program-stated-early-grad",
+            "type": "program",
+            "split": "holdout",
+            "rank": 6
+          },
+          {
+            "id": "keyword-credit-range",
+            "type": "keyword",
+            "split": "holdout",
+            "rank": 1
+          },
+          {
+            "id": "synonym-fail-grade",
+            "type": "synonym",
+            "split": "holdout",
+            "rank": 3
+          },
+          {
+            "id": "addendum-dept-name",
+            "type": "addendum",
+            "split": "holdout",
+            "rank": 1
+          },
+          {
+            "id": "addendum-original",
+            "type": "addendum",
+            "split": "holdout",
+            "rank": null
+          },
+          {
+            "id": "table-school-company-business",
+            "type": "table",
+            "split": "holdout",
+            "rank": 1
+          },
+          {
+            "id": "english-credit-admission",
+            "type": "english",
+            "split": "holdout",
+            "rank": 2
+          },
+          {
+            "id": "followup-article",
+            "type": "followup",
+            "split": "holdout",
+            "rank": 2
+          },
+          {
+            "id": "multi-course-max-credit",
+            "type": "keyword",
+            "split": "holdout",
+            "rank": 3
+          },
+          {
+            "id": "multi-retake",
+            "type": "keyword",
+            "split": "holdout",
+            "rank": null
+          },
+          {
+            "id": "multi-exact-excess",
+            "type": "exact_article",
+            "split": "holdout",
+            "rank": 1
+          },
+          {
+            "id": "multi-dorm-barred",
+            "type": "keyword",
+            "split": "holdout",
+            "rank": null
+          },
+          {
+            "id": "multi-dorm-eviction",
+            "type": "keyword",
+            "split": "holdout",
+            "rank": 3
+          },
+          {
+            "id": "multi-suspension-days",
+            "type": "keyword",
+            "split": "holdout",
+            "rank": 1
+          },
+          {
+            "id": "multi-scholar-credit",
+            "type": "keyword",
+            "split": "holdout",
+            "rank": null
+          },
+          {
+            "id": "multi-scholar-refund",
+            "type": "keyword",
+            "split": "holdout",
+            "rank": 1
+          },
+          {
+            "id": "multi-cheating",
+            "type": "keyword",
+            "split": "holdout",
+            "rank": 1
+          },
+          {
+            "id": "multi-probation",
+            "type": "keyword",
+            "split": "holdout",
+            "rank": 2
+          },
+          {
+            "id": "multi-exchange-gpa",
+            "type": "keyword",
+            "split": "holdout",
+            "rank": 1
+          },
+          {
+            "id": "multi-exchange-gpa-en",
+            "type": "english",
+            "split": "holdout",
+            "rank": null
+          }
+        ],
+        "latency": {
+          "p50": 0.25786979123950005,
+          "p95": 0.4344687554985285,
+          "mean": 0.29838468382755917
+        }
+      },
+      {
+        "variant": "academic_early_grad_ko",
+        "split": "holdout",
+        "cases": 25,
+        "recall": {
+          "@1": 0.4,
+          "@3": 0.68,
+          "@5": 0.68
+        },
+        "mrr": 0.52,
+        "by_type": {
+          "addendum": {
+            "cases": 2,
+            "recall": {
+              "@1": 0.5,
+              "@3": 0.5,
+              "@5": 0.5
+            },
+            "mrr": 0.5
+          },
+          "admission_year": {
+            "cases": 1,
+            "recall": {
+              "@1": 0.0,
+              "@3": 1.0,
+              "@5": 1.0
+            },
+            "mrr": 0.5
+          },
+          "english": {
+            "cases": 3,
+            "recall": {
+              "@1": 0.0,
+              "@3": 0.3333333333333333,
+              "@5": 0.3333333333333333
+            },
+            "mrr": 0.16666666666666666
+          },
+          "exact_article": {
+            "cases": 1,
+            "recall": {
+              "@1": 1.0,
+              "@3": 1.0,
+              "@5": 1.0
+            },
+            "mrr": 1.0
+          },
+          "followup": {
+            "cases": 1,
+            "recall": {
+              "@1": 0.0,
+              "@3": 1.0,
+              "@5": 1.0
+            },
+            "mrr": 0.5
+          },
+          "keyword": {
+            "cases": 11,
+            "recall": {
+              "@1": 0.45454545454545453,
+              "@3": 0.7272727272727273,
+              "@5": 0.7272727272727273
+            },
+            "mrr": 0.5606060606060607
+          },
+          "needs_condition": {
+            "cases": 1,
+            "recall": {
+              "@1": 1.0,
+              "@3": 1.0,
+              "@5": 1.0
+            },
+            "mrr": 1.0
+          },
+          "program": {
+            "cases": 1,
+            "recall": {
+              "@1": 1.0,
+              "@3": 1.0,
+              "@5": 1.0
+            },
+            "mrr": 1.0
+          },
+          "synonym": {
+            "cases": 1,
+            "recall": {
+              "@1": 0.0,
+              "@3": 1.0,
+              "@5": 1.0
+            },
+            "mrr": 0.3333333333333333
+          },
+          "table": {
+            "cases": 2,
+            "recall": {
+              "@1": 0.5,
+              "@3": 0.5,
+              "@5": 0.5
+            },
+            "mrr": 0.5
+          },
+          "wrong_regulation_name": {
+            "cases": 1,
+            "recall": {
+              "@1": 0.0,
+              "@3": 0.0,
+              "@5": 0.0
+            },
+            "mrr": 0.0
+          }
+        },
+        "false_match_rate": 1.0,
+        "unanswerable_cases": 2,
+        "deleted_regressions": [],
+        "misses": [
+          {
+            "id": "wrong-name-grade",
+            "type": "wrong_regulation_name",
+            "top": [
+              "116:제4조",
+              "128:",
+              "92:별표/서식"
+            ]
+          },
+          {
+            "id": "table-a-plus",
+            "type": "table",
+            "top": [
+              "137:제18조",
+              "151:제12조",
+              "128:제2조"
+            ]
+          },
+          {
+            "id": "english-grade-table",
+            "type": "english",
+            "top": [
+              "21:제15조",
+              "86:제10조",
+              "111:제15조"
+            ]
+          },
+          {
+            "id": "addendum-original",
+            "type": "addendum",
+            "top": [
+              "304:제5조",
+              "134:제5조",
+              "82:제8조"
+            ]
+          },
+          {
+            "id": "multi-retake",
+            "type": "keyword",
+            "top": [
+              "284:제6조",
+              "21:제13조",
+              "112:제13조"
+            ]
+          },
+          {
+            "id": "multi-dorm-barred",
+            "type": "keyword",
+            "top": [
+              "104:제36조",
+              "119:제5조",
+              "167:제4조"
+            ]
+          },
+          {
+            "id": "multi-scholar-credit",
+            "type": "keyword",
+            "top": [
+              "21:제42조",
+              "104:제9조의2",
+              "137:제24조"
+            ]
+          },
+          {
+            "id": "multi-exchange-gpa-en",
+            "type": "english",
+            "top": [
+              "128:부칙#18",
+              "22:제18조",
+              "22:제18조"
+            ]
+          }
+        ],
+        "skipped": [],
+        "expanded_cases": [],
+        "per_case": [
+          {
+            "id": "wrong-name-grade",
+            "type": "wrong_regulation_name",
+            "split": "holdout",
+            "rank": null
+          },
+          {
+            "id": "table-a-plus",
+            "type": "table",
+            "split": "holdout",
+            "rank": null
+          },
+          {
+            "id": "english-grade-table",
+            "type": "english",
+            "split": "holdout",
+            "rank": null
+          },
+          {
+            "id": "admission-maxcredit-2013",
+            "type": "admission_year",
+            "split": "holdout",
+            "rank": 2
+          },
+          {
+            "id": "condition-maxcredit",
+            "type": "needs_condition",
+            "split": "holdout",
+            "rank": 1
+          },
+          {
+            "id": "program-stated-early-grad",
+            "type": "program",
+            "split": "holdout",
+            "rank": 1
+          },
+          {
+            "id": "keyword-credit-range",
+            "type": "keyword",
+            "split": "holdout",
+            "rank": 1
+          },
+          {
+            "id": "synonym-fail-grade",
+            "type": "synonym",
+            "split": "holdout",
+            "rank": 3
+          },
+          {
+            "id": "addendum-dept-name",
+            "type": "addendum",
+            "split": "holdout",
+            "rank": 1
+          },
+          {
+            "id": "addendum-original",
+            "type": "addendum",
+            "split": "holdout",
+            "rank": null
+          },
+          {
+            "id": "table-school-company-business",
+            "type": "table",
+            "split": "holdout",
+            "rank": 1
+          },
+          {
+            "id": "english-credit-admission",
+            "type": "english",
+            "split": "holdout",
+            "rank": 2
+          },
+          {
+            "id": "followup-article",
+            "type": "followup",
+            "split": "holdout",
+            "rank": 2
+          },
+          {
+            "id": "multi-course-max-credit",
+            "type": "keyword",
+            "split": "holdout",
+            "rank": 3
+          },
+          {
+            "id": "multi-retake",
+            "type": "keyword",
+            "split": "holdout",
+            "rank": null
+          },
+          {
+            "id": "multi-exact-excess",
+            "type": "exact_article",
+            "split": "holdout",
+            "rank": 1
+          },
+          {
+            "id": "multi-dorm-barred",
+            "type": "keyword",
+            "split": "holdout",
+            "rank": null
+          },
+          {
+            "id": "multi-dorm-eviction",
+            "type": "keyword",
+            "split": "holdout",
+            "rank": 3
+          },
+          {
+            "id": "multi-suspension-days",
+            "type": "keyword",
+            "split": "holdout",
+            "rank": 1
+          },
+          {
+            "id": "multi-scholar-credit",
+            "type": "keyword",
+            "split": "holdout",
+            "rank": null
+          },
+          {
+            "id": "multi-scholar-refund",
+            "type": "keyword",
+            "split": "holdout",
+            "rank": 1
+          },
+          {
+            "id": "multi-cheating",
+            "type": "keyword",
+            "split": "holdout",
+            "rank": 1
+          },
+          {
+            "id": "multi-probation",
+            "type": "keyword",
+            "split": "holdout",
+            "rank": 2
+          },
+          {
+            "id": "multi-exchange-gpa",
+            "type": "keyword",
+            "split": "holdout",
+            "rank": 1
+          },
+          {
+            "id": "multi-exchange-gpa-en",
+            "type": "english",
+            "split": "holdout",
+            "rank": null
+          }
+        ],
+        "latency": {
+          "p50": 0.2521371766924858,
+          "p95": 0.42399193346500397,
+          "mean": 0.2627444531492613
+        },
+        "verdict": {
+          "verdict": "improved",
+          "reasons": [
+            "MRR 0.487→0.520, R@1 0.360→0.400"
+          ]
+        }
+      }
+    ]
+  },
+  "implemented_rank_verification": {
+    "expected_cases": 47,
+    "identical_ranks": true,
+    "unanswerable_cases": 4,
+    "false_match_rate": 1.0
+  }
+}
