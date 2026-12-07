@@ -64,39 +64,54 @@
         </section>
         <fieldset id="rag-settings-controls" disabled>
             <legend class="sr-only" data-i18n="ragSettingsTitle">검색·답변 설정</legend>
-            <div class="rag-settings-grid">
-                <div class="rag-setting-item">
-                    <div class="rag-setting-label">
-                        <label for="rag-retrieval-k"><span data-i18n="ragRetrievalLabel">검색 근거 수</span><small data-i18n="ragRetrievalTerm">검색 K</small></label>
-                        <output id="rag-retrieval-k-value" for="rag-retrieval-k">6</output>
-                    </div>
-                    <input type="range" id="rag-retrieval-k" min="1" max="12" step="1" value="6" aria-describedby="rag-retrieval-k-hint">
-                    <p id="rag-retrieval-k-hint" data-i18n="ragRetrievalHint">답변에 참고할 규정 근거의 개수입니다.</p>
-                    <div class="rag-setting-meta"><span data-i18n="ragRetrievalDefault">기본값 6</span><span class="rag-modified" id="rag-retrieval-k-modified" hidden data-i18n="ragModified">변경됨</span></div>
+            <fieldset class="rag-presets" aria-describedby="rag-preset-description">
+                <legend data-i18n="ragPresetTitle">검색 범위 프리셋</legend>
+                <p id="rag-preset-description" class="form-hint" data-i18n="ragPresetDescription">근거의 개수와 벡터 검색 기준을 함께 조정합니다.</p>
+                <div class="rag-preset-options">
+                    <label class="rag-preset"><input type="radio" name="rag-preset" value="strict" data-k="4" data-cosine="0.35"><span data-i18n="ragPresetStrict">가장 좁게</span><small></small></label>
+                    <label class="rag-preset"><input type="radio" name="rag-preset" value="narrow" data-k="5" data-cosine="0.30"><span data-i18n="ragPresetNarrow">좁게</span><small></small></label>
+                    <label class="rag-preset"><input type="radio" name="rag-preset" value="balanced" data-k="6" data-cosine="0.25"><span data-i18n="ragPresetBalanced">기본</span><small></small></label>
+                    <label class="rag-preset"><input type="radio" name="rag-preset" value="broad" data-k="8" data-cosine="0.20"><span data-i18n="ragPresetBroad">넓게</span><small></small></label>
+                    <label class="rag-preset"><input type="radio" name="rag-preset" value="broadest" data-k="10" data-cosine="0.15"><span data-i18n="ragPresetBroadest">가장 넓게</span><small></small></label>
                 </div>
-                <div class="rag-setting-item">
-                    <div class="rag-setting-label">
-                        <label for="rag-min-cosine"><span data-i18n="ragSimilarityLabel">최소 검색 유사도</span><small data-i18n="ragCosineTerm">최소 코사인</small></label>
-                        <output id="rag-min-cosine-value" for="rag-min-cosine">0.25</output>
+                <p class="rag-preset-preview" id="rag-preset-preview" role="status"></p>
+            </fieldset>
+            <details class="rag-advanced">
+                <summary data-i18n="ragAdvanced">고급 설정</summary>
+                <div class="rag-settings-grid">
+                    <div class="rag-setting-item">
+                        <div class="rag-setting-label">
+                            <label for="rag-retrieval-k"><span data-i18n="ragRetrievalLabel">검색 근거 수</span><small data-i18n="ragRetrievalTerm">검색 K</small></label>
+                            <output id="rag-retrieval-k-value" for="rag-retrieval-k">6</output>
+                        </div>
+                        <input type="range" id="rag-retrieval-k" min="1" max="12" step="1" value="6" aria-describedby="rag-retrieval-k-hint">
+                        <p id="rag-retrieval-k-hint" data-i18n="ragRetrievalHint">답변에 참고할 규정 근거의 개수입니다.</p>
+                        <div class="rag-setting-meta"><span data-i18n="ragRetrievalDefault">기본값 6</span><span class="rag-modified" id="rag-retrieval-k-modified" hidden data-i18n="ragModified">변경됨</span></div>
                     </div>
-                    <input type="range" id="rag-min-cosine" min="0" max="1" step="any" value="0.25" aria-describedby="rag-min-cosine-hint">
-                    <p id="rag-min-cosine-hint" data-i18n="ragSimilarityHint">검색 후보에 적용할 최소 유사도입니다.</p>
-                    <div class="rag-setting-meta"><span data-i18n="ragSimilarityDefault">기본값 0.25</span><span class="rag-modified" id="rag-min-cosine-modified" hidden data-i18n="ragModified">변경됨</span></div>
-                </div>
-                <div class="rag-setting-item">
-                    <div class="rag-setting-label">
-                        <label for="rag-temperature"><span data-i18n="ragTemperatureLabel">답변 다양성</span><small data-i18n="ragTemperatureTerm">모델 온도</small></label>
-                        <output class="sr-only" id="rag-temperature-value" for="rag-temperature">0.0</output>
+                    <div class="rag-setting-item">
+                        <div class="rag-setting-label">
+                            <label for="rag-min-cosine"><span data-i18n="ragSimilarityLabel">최소 검색 유사도</span><small data-i18n="ragCosineTerm">최소 코사인</small></label>
+                            <output id="rag-min-cosine-value" for="rag-min-cosine">0.25</output>
+                        </div>
+                        <input type="range" id="rag-min-cosine" min="0" max="1" step="any" value="0.25" aria-describedby="rag-min-cosine-hint">
+                        <p id="rag-min-cosine-hint" data-i18n="ragSimilarityHint">검색 후보에 적용할 최소 유사도입니다.</p>
+                        <div class="rag-setting-meta"><span data-i18n="ragSimilarityDefault">기본값 0.25</span><span class="rag-modified" id="rag-min-cosine-modified" hidden data-i18n="ragModified">변경됨</span></div>
                     </div>
-                    <input type="number" id="rag-temperature" min="0" max="1" step="any" value="0.0" aria-describedby="rag-temperature-hint">
-                    <p id="rag-temperature-hint" data-i18n="ragTemperatureHint">낮을수록 일관된 답변을 생성합니다.</p>
-                    <div class="rag-setting-meta"><span data-i18n="ragTemperatureDefault">기본값 0.0</span><span class="rag-modified" id="rag-temperature-modified" hidden data-i18n="ragModified">변경됨</span></div>
+                    <div class="rag-setting-item">
+                        <div class="rag-setting-label">
+                            <label for="rag-temperature"><span data-i18n="ragTemperatureLabel">답변 다양성</span><small data-i18n="ragTemperatureTerm">모델 온도</small></label>
+                            <output class="sr-only" id="rag-temperature-value" for="rag-temperature">0.0</output>
+                        </div>
+                        <input type="number" id="rag-temperature" min="0" max="1" step="any" value="0.0" aria-describedby="rag-temperature-hint">
+                        <p id="rag-temperature-hint" data-i18n="ragTemperatureHint">낮을수록 일관된 답변을 생성합니다.</p>
+                        <div class="rag-setting-meta"><span data-i18n="ragTemperatureDefault">기본값 0.0</span><span class="rag-modified" id="rag-temperature-modified" hidden data-i18n="ragModified">변경됨</span></div>
+                    </div>
                 </div>
-            </div>
+            </details>
             <div class="rag-settings-footer">
                 <div class="rag-settings-actions">
                     <button class="button button-quiet" id="reset-rag-settings" type="button" data-i18n="ragReset">기본값 복원</button>
-                    <button class="button button-primary" id="save-rag-settings" type="button" disabled data-i18n="ragSave">설정 저장</button>
+                    <button class="button button-primary" id="save-rag-settings" type="button" disabled data-i18n="ragSave">저장 및 적용</button>
                 </div>
             </div>
         </fieldset>

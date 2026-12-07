@@ -99,6 +99,38 @@ class AdminRagSettingsTests(unittest.TestCase):
         self.assertEqual(backend._searcher.min_cosine, 0.42)
         self.assertEqual(backend._answerer.chain.llm.temperature, 0.3)
 
+    def test_apply_updates_the_running_adapter_and_preserves_the_prepared_embeddings(self):
+        client, auth = self.build_client()
+        before = client.app.state.rag_backend
+        path = SETTINGS_PATH + "?apply_now=true"
+        response = client.put(path, headers=auth, json=REQUEST)
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertFalse(response.json()["pending"])
+        self.assertEqual(response.json()["effective_revision"], 1)
+        self.assertEqual(response.json()["effective"], response.json()["saved"])
+        after = client.app.state.rag_backend
+        self.assertIsNot(before, after)
+        self.assertIs(before._searcher.embeddings, after._searcher.embeddings)
+        self.assertEqual((after._searcher.k, after._searcher.min_cosine), (8, 0.42))
+        self.assertEqual(after._answerer.chain.llm.temperature, 0.3)
+        self.assertEqual(client.put(path, headers=auth, json=REQUEST).status_code, 409)
+        self.assertIs(client.app.state.rag_backend, after)
+        empty_answer = {"answer": "근거 없음", "sources": [], "found": False, "followups": []}
+        with patch.object(after, "answer", return_value=empty_answer) as answer:
+            result = client.post("/query", json={"question": "학칙 확인"})
+        self.assertEqual(result.json()["answer"], "근거 없음")
+        answer.assert_called_once()
+
+    def test_failed_apply_keeps_the_current_adapter_and_does_not_save(self):
+        client, auth = self.build_client()
+        before = client.app.state.rag_backend
+        with patch.object(before, "with_tuning", side_effect=ValueError("private provider detail")):
+            response = client.put(SETTINGS_PATH + "?apply_now=true", headers=auth, json=REQUEST)
+        self.assertEqual(response.status_code, 503)
+        self.assertNotIn("private provider detail", response.text)
+        self.assertIs(client.app.state.rag_backend, before)
+        self.assertEqual(client.get(SETTINGS_PATH, headers=auth).json()["revision"], 0)
+
     def test_concurrent_saves_do_not_overwrite_the_first_revision(self):
         client, auth = self.build_client()
         def save(k):

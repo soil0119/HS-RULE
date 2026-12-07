@@ -1,4 +1,6 @@
 """웹 API가 주입하는 RagBackend 어댑터 (#10). hsrule_web.contracts.RagBackend 계약을 따른다."""
+from dataclasses import replace
+
 from hsrule.answering import CitedAnswerer
 from hsrule.conflict import ConflictAnalyzer
 
@@ -7,10 +9,21 @@ ANSWER_KEYS = ("answer", "sources", "found", "followups")
 
 
 class RegulationAdapter:
-    def __init__(self, llm, searcher, *, k: int = 6, history_limit: int = 12, prompt_version: str | None = None):
+    def __init__(self, llm, searcher, *, k: int = 6, history_limit: int = 12, prompt_version: str | None = None, settings=None):
         self._answerer = CitedAnswerer(llm, searcher, k=k, history_limit=history_limit, prompt_version=prompt_version)
         self._conflicts = ConflictAnalyzer(llm, searcher)
         self._searcher, self._k, self._history_limit = searcher, k, history_limit
+        self._settings = settings
+
+    def with_tuning(self, *, retrieval_k: int, min_cosine: float, temperature: float | None):
+        """Reuse the prewarmed embedding model and build a new adapter for later requests."""
+        from hsrule.rag_config import RagConfigError
+
+        if self._settings is None:
+            raise RagConfigError("런타임 설정을 지원해야 합니다.")
+        settings = replace(self._settings, retrieval_k=retrieval_k, min_cosine=min_cosine,
+                           temperature=temperature if temperature is not None else 0.0)
+        return create_regulation_adapter(self._searcher.repository, self._searcher.embeddings, settings=settings)
 
     def answer_details(self, question, messages, include_private=False, *, language="ko", budget=None) -> dict:
         """웹 API와 같은 경로의 전체 결과. 로컬 시연·평가가 쓴다(#49·#76).
@@ -67,7 +80,8 @@ def create_regulation_adapter(repository, embeddings=None, settings=None, llm=No
                                 min_cosine=getattr(settings, "min_cosine", MIN_COSINE))
     return RegulationAdapter(llm or create_llm(settings), retriever,
                              k=settings.retrieval_k, history_limit=settings.history_limit,
-                             prompt_version=getattr(settings, "prompt_version", None))
+                             prompt_version=getattr(settings, "prompt_version", None),
+                             settings=settings if llm is None else None)
 
 
 def create_backend_from_env(database_url: str | None = None, env=None, *, settings=None) -> RegulationAdapter:
