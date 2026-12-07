@@ -15,6 +15,11 @@
   function button(label, className, callback, id = '') { const element = node('button', className, label); element.type = 'button'; element.setAttribute('data-od-id', id || `action-${++sequence}`); if (callback) element.addEventListener('click', callback); return element; }
   function safeURL(value) { if (typeof value !== 'string' || !value.trim()) return ''; try { const url = new URL(value, location.href); return ['https:', 'http:'].includes(url.protocol) && !url.username && !url.password ? url.href : ''; } catch { return ''; } }
   const storage = { get(key, fallback) { try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; } }, set(key, value) { try { localStorage.setItem(key, JSON.stringify(value)); return true; } catch { return false; } } };
+  const plainClick = event => !event.defaultPrevented && !event.button && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey;
+  function selectSavedQuestion(id = '', index = null) {
+    storage.set('hsu_active_v2', id);
+    storage.set('hsu_active_turn_v2', index);
+  }
   function route(name) { const files = /\.html$/.test(location.pathname) || location.protocol === 'file:'; return (files ? { chat: 'index.html', library: 'index.html#library', login: 'login.html', upload: 'upload.html' } : { chat: '/', library: '/#library', login: '/login-page', upload: '/upload' })[name] || '/'; }
   function errorKey(error, scope = '') {
     const code = error?.code || '';
@@ -83,6 +88,16 @@
     links.append(externalLink(source.url, t('officialOriginal')));
     return links;
   }
+  async function officialText(path) {
+    const data = await API.officialSource(path);
+    const [revision, article] = path.split('/articles/');
+    if (typeof data?.title !== 'string' || !data.title.trim() ||
+        typeof data.text !== 'string' || !data.text.trim() ||
+        data.revision?.api_url !== revision || (article && data.article?.api_url !== path)) {
+      throw new API.ServiceError('invalid_response', 502);
+    }
+    return data;
+  }
   function initOfficialReader() {
     const dialog = $('#official-source-dialog'), title = $('#official-source-title'), details = $('#official-source-details');
     const content = $('#official-source-text'), links = $('#official-source-links'), close = $('#close-official-source');
@@ -111,12 +126,8 @@
       if (!dialog.open) dialog.showModal();
       close.focus();
       try {
-        const data = await API.officialSource(path);
+        const data = await officialText(path);
         if (activeRequest !== request || !dialog.open) return;
-        if (typeof data?.title !== 'string' || !data.title.trim() ||
-            typeof data.text !== 'string' || !data.text.trim() ||
-            data.revision?.api_url !== path.split('/articles/')[0] ||
-            (article && data.article?.api_url !== path)) throw new API.ServiceError('invalid_response', 502);
         setTitle(data.title);
         details.textContent = revisionLabel(data.revision);
         content.replaceChildren(node('p', 'official-source-copy', data.text));
@@ -209,7 +220,7 @@
   }
   function normalizeAnswer(data) {
     if (!data || typeof data.answer !== 'string' || typeof data.found !== 'boolean' || !Array.isArray(data.sources) || (data.found && !data.answer.trim())) throw new API.ServiceError('invalid_response', 502);
-    return { answer: data.answer, found: data.found, sources: data.sources.filter(item => item && typeof item === 'object').map(normalizeSource).filter(Boolean), followups: Array.isArray(data.followups) ? data.followups.filter(item => typeof item === 'string' && item.trim()).slice(0, 4) : [] };
+    return { answer: data.answer, found: data.found, sources: data.sources.filter(item => item && typeof item === 'object').map(normalizeSource).filter(Boolean) };
   }
   function normalizeDocument(item, chapter = '') {
     if (item.kind === 'official') {
@@ -290,6 +301,7 @@
   }
   function setupShell() {
     $$('[data-route]').forEach(link => { link.href = route(link.dataset.route) + (link.dataset.next ? `?next=${encodeURIComponent(link.dataset.next)}` : ''); });
+    if (page !== 'workspace') $('.brand').addEventListener('click', event => { if (plainClick(event)) selectSavedQuestion(); });
     $$('[data-close-dialog]').forEach(control => control.addEventListener('click', () => control.closest('dialog').close()));
     const settings = $('#settings-dialog');
     $$('[data-open-settings]').forEach(control => control.addEventListener('click', () => { settings.showModal(); control.setAttribute('aria-expanded', 'true'); }));
@@ -308,6 +320,9 @@
     let current = history.find(item => item.id === storage.get('hsu_active_v2', '')) || null;
     const restoredTurns = items => items.filter(item => item && typeof item.question === 'string').slice(-20).flatMap(item => { try { return [{ question: item.question, status: 'answer', response: normalizeAnswer(item.response) }]; } catch { return []; } });
     let turns = current ? restoredTurns(current.turns) : [], busy = false, questionError = '';
+    const savedIndex = storage.get('hsu_active_turn_v2', null);
+    let activeIndex = Number.isInteger(savedIndex) && turns[savedIndex] ? savedIndex : turns.length - 1;
+    const articlePreviews = new Map();
     let libraryState = 'idle', libraryError = null, documents = [], chapters = [], selectedChapter = 'all', officialListing, uploadListing;
     let placeholderTimer, placeholderExamples = [], placeholderIndex = 0, placeholderLength = 0, placeholderDeleting = false, placeholderFocused = false;
     const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
@@ -335,14 +350,27 @@
     document.addEventListener('visibilitychange', restartPlaceholder);
 
     function persist() {
-      const saved = turns.filter(turn => turn.status === 'answer').map(turn => ({ question: turn.question, response: turn.response })); if (!saved.length) return;
+      turns = turns.filter(turn => turn.status === 'answer').slice(-20);
+      activeIndex = turns.length - 1;
+      const saved = turns.map(turn => ({ question: turn.question, response: turn.response }));
       current = { id: current?.id || crypto.randomUUID(), title: saved[0].question.slice(0, 90), turns: saved, updated: Date.now() };
-      history = [current, ...history.filter(item => item.id !== current.id)].slice(0, 20); if (!storage.set('hsu_conversations_v2', history)) showToast('storageUnavailable'); storage.set('hsu_active_v2', current.id); renderHistory();
+      history = [current, ...history.filter(item => item.id !== current.id)].slice(0, 20); if (!storage.set('hsu_conversations_v2', history)) showToast('storageUnavailable'); selectSavedQuestion(current.id); renderHistory();
     }
     function renderHistory() {
       const target = $('#history-list'); target.replaceChildren();
-      if (!history.length) { target.append(node('p', 'history-empty', t('historyEmpty'))); return; }
-      history.forEach(item => { const entry = button(text(item.title), 'history-entry', () => { if (busy) { showToast('historyBusy'); return; } current = item; turns = restoredTurns(item.turns); storage.set('hsu_active_v2', item.id); input.value = ''; updateQuestion(); location.hash = ''; showView(); renderChat(); $('#history-dialog').close(); }, `history-${item.id}`); if (Number.isFinite(item.updated)) entry.append(node('time', '', new Date(item.updated).toLocaleDateString(I.language === 'ko' ? 'ko-KR' : 'en-US', { month: 'short', day: 'numeric' }))); target.append(entry); });
+      const entries = history.flatMap(item => restoredTurns(item.turns).map((turn, index) => ({ item, turn, index })).reverse()).slice(0, 20);
+      if (!entries.length) { target.append(node('p', 'history-empty', t('historyEmpty'))); return; }
+      entries.forEach(({ item, turn, index }) => {
+        const entry = button(turn.question.slice(0, 90), 'history-entry', () => {
+          if (busy) { showToast('historyBusy'); return; }
+          current = item; turns = restoredTurns(item.turns); activeIndex = index;
+          selectSavedQuestion(item.id, index); input.value = ''; questionError = '';
+          location.hash = ''; showView(); updateQuestion(); renderChat(); $('#history-dialog').close();
+          $('#main-content').focus({ preventScroll: true }); window.scrollTo({ top: 0 });
+        }, `history-${item.id}-${index}`);
+        if (Number.isFinite(item.updated)) entry.append(node('time', '', new Date(item.updated).toLocaleDateString(I.language === 'ko' ? 'ko-KR' : 'en-US', { month: 'short', day: 'numeric' })));
+        target.append(entry);
+      });
     }
     function renderExamples() {
       const student = I.language === 'ko' ? [['학적', '휴학 신청에 관한 규정은 어디에서 확인하나요?'], ['장학', '장학금 관련 규정을 찾고 싶습니다.'], ['졸업', '졸업 요건을 확인할 수 있는 문서를 알려 주세요.'], ['수업', '수강 신청과 관련된 규정을 찾고 싶습니다.']] : [['Enrollment', 'Where can I find the regulations on taking a leave of absence?'], ['Scholarships', 'Help me find the regulations on scholarships.'], ['Graduation', 'Which documents describe the graduation requirements?'], ['Courses', 'Where can I find regulations on course registration?']];
@@ -352,29 +380,66 @@
     }
     function updateQuestion() { $('#question-counter').textContent = `${input.value.length.toLocaleString(I.language)} / 2,000`; $('#question-error').hidden = !questionError; $('#question-error').textContent = questionError ? t(questionError) : ''; }
     function fillQuestion(value) { if (busy) return; input.value = value.slice(0, 2000); questionError = ''; updateQuestion(); input.focus({ preventScroll: true }); }
-    function newQuestion() { if (busy) { showToast('historyBusy'); return; } turns = []; current = null; storage.set('hsu_active_v2', ''); input.value = ''; questionError = ''; location.hash = ''; showView(); updateQuestion(); renderChat(); input.focus({ preventScroll: true }); }
+    function newQuestion() {
+      turns = []; activeIndex = -1; current = null; selectSavedQuestion();
+      busy = false; submit.disabled = false; input.disabled = false; form.removeAttribute('aria-busy');
+      input.value = ''; questionError = ''; location.hash = ''; showView(); updateQuestion(); renderChat();
+      input.focus({ preventScroll: true }); window.scrollTo({ top: 0 });
+    }
+    function relatedArticles(data) {
+      const selected = new Map();
+      for (const source of data.sources) {
+        if (source.kind === 'official_html' && source.article && !selected.has(source.api_url)) selected.set(source.api_url, source);
+        if (selected.size === 3) break;
+      }
+      if (!data.found || !selected.size) return null;
+      const section = node('section', 'related-articles');
+      section.append(node('h3', '', t('relatedArticles')));
+      for (const [path, source] of selected) {
+        const item = node('div', 'related-article');
+        item.append(sourceControl(source, path, `${source.title} · ${source.article}`, 'related-article-link'));
+        section.append(item);
+        if (!articlePreviews.has(path)) {
+          articlePreviews.set(path, officialText(path).catch(() => { articlePreviews.delete(path); return null; }));
+        }
+        articlePreviews.get(path).then(detail => {
+          const offset = detail?.article?.start;
+          if (!item.isConnected || !Number.isSafeInteger(offset) || offset < 0) return;
+          const start = Math.max(0, source.start - offset), end = source.end - offset;
+          if (end <= start) return;
+          // Source positions count Unicode code points starting at the revision body.
+          const excerpt = Array.from(detail.text).slice(start, end).join('').replace(/\s+/g, ' ').trim();
+          const chars = Array.from(excerpt);
+          if (chars.length) item.append(node('blockquote', 'related-article-quote', chars.length > 160 ? chars.slice(0, 160).join('') + '…' : excerpt));
+        });
+      }
+      return section;
+    }
     function renderChat() {
-      const target = $('#conversation'); target.replaceChildren(); $('#examples').hidden = turns.length > 0;
-      turns.forEach((turn, index) => {
-        const question = node('div', 'question-turn'); question.setAttribute('data-od-id', `question-${index + 1}`); question.append(node('span', 'turn-label', t('yourQuestion')), node('p', '', turn.question)); target.append(question);
-        const answer = node('article', 'answer'); answer.setAttribute('data-od-id', `answer-${index + 1}`); const heading = node('div', 'answer-heading'); heading.append(node('h2', '', t('responseTitle'))); answer.append(heading);
-        if (turn.status === 'pending') { answer.setAttribute('aria-busy', 'true'); answer.append(stateBlock(t('pendingQuery'), t('pendingDescription'), { pending: true })); }
-        else if (turn.status === 'error') answer.append(errorBlock(turn.error, 'query', () => sendQuestion(turn.question, index)));
-        else {
-          const data = turn.response, evidence = data.found && data.sources.length > 0; heading.append(node('span', `status-label${evidence ? '' : ' warning'}`, t(evidence ? 'foundReferences' : 'noEvidence', { count: data.sources.length })));
-          const body = node('div', 'answer-text'); renderRichText(body, data.answer || t('noEvidenceBody')); answer.append(body); if (!evidence) answer.append(node('p', 'answer-note', t('noEvidenceNote')));
-          if (data.sources.length) { const citations = node('div', 'answer-citations'); data.sources.forEach((source, number) => {
-            const official = source.kind === 'official_html';
-            const label = `[${number + 1}] ${source.title} · ${official ? officialPosition(source) : pageLabel(source)}`;
-            if (official) citations.append(sourceControl(source, source.api_url, label, 'citation-button'));
-            else { const control = originalButton({ ...source, visibility: 'public' }, 'citation-button', 'openPdf', source.page_start); control.replaceChildren(document.createTextNode(label), icon('external')); citations.append(control); }
-          }); answer.append(citations); }
-          const actions = node('div', 'answer-actions'); actions.append(node('span', '', t('exportLabel')));
-          [['pdf', 'exportPdf'], ['docx', 'exportWord']].forEach(([format, key]) => { const control = button(t(key), 'button button-quiet', () => exportTurn(control, format, turn), `export-${format}-${index + 1}`); control.prepend(icon('download')); control.disabled = !evidence; if (!evidence) control.title = t('exportDisabled'); actions.append(control); }); answer.append(actions);
-          if (data.followups.length) { const block = node('section', 'followups'); block.append(node('h3', '', t('followups'))); data.followups.forEach((value, number) => { const control = button(value, 'followup-button', () => fillQuestion(value), `followup-${index}-${number}`); control.append(icon('arrow-up-right')); block.append(control); }); answer.append(block); }
-        } target.append(answer);
-      });
-      const last = turns.at(-1), hasAnswer = last?.status === 'answer'; $('#references').hidden = !hasAnswer; $('#ask-grid').classList.toggle('with-sources', hasAnswer); if (hasAnswer) renderReferences(last.response);
+      const target = $('#conversation'), turn = turns[activeIndex], hasAnswer = turn?.status === 'answer';
+      target.replaceChildren(); $('#examples').hidden = Boolean(turn);
+      $('#references').hidden = !hasAnswer;
+      $('#ask-grid').classList.toggle('with-sources', hasAnswer);
+      if (hasAnswer) renderReferences(turn.response);
+      else $('#references-content').replaceChildren();
+      if (!turn) return;
+      const question = node('div', 'question-turn'); question.setAttribute('data-od-id', 'question-1'); question.append(node('span', 'turn-label', t('yourQuestion')), node('p', '', turn.question)); target.append(question);
+      const answer = node('article', 'answer'); answer.setAttribute('data-od-id', 'answer-1'); const heading = node('div', 'answer-heading'); heading.append(node('h2', '', t('responseTitle'))); answer.append(heading);
+      if (turn.status === 'pending') { answer.setAttribute('aria-busy', 'true'); answer.append(stateBlock(t('pendingQuery'), t('pendingDescription'), { pending: true })); }
+      else if (turn.status === 'error') answer.append(errorBlock(turn.error, 'query', () => sendQuestion(turn.question, activeIndex)));
+      else {
+        const data = turn.response, evidence = data.found && data.sources.length > 0; heading.append(node('span', `status-label${evidence ? '' : ' warning'}`, t(evidence ? 'foundReferences' : 'noEvidence', { count: data.sources.length })));
+        const body = node('div', 'answer-text'); renderRichText(body, data.answer || t('noEvidenceBody')); answer.append(body); if (!evidence) answer.append(node('p', 'answer-note', t('noEvidenceNote')));
+        if (data.sources.length) { const citations = node('div', 'answer-citations'); data.sources.forEach((source, number) => {
+          const official = source.kind === 'official_html';
+          const label = `[${number + 1}] ${source.title} · ${official ? officialPosition(source) : pageLabel(source)}`;
+          if (official) citations.append(sourceControl(source, source.api_url, label, 'citation-button'));
+          else { const control = originalButton({ ...source, visibility: 'public' }, 'citation-button', 'openPdf', source.page_start); control.replaceChildren(document.createTextNode(label), icon('external')); citations.append(control); }
+        }); answer.append(citations); }
+        const actions = node('div', 'answer-actions'); actions.append(node('span', '', t('exportLabel')));
+        [['pdf', 'exportPdf'], ['docx', 'exportWord']].forEach(([format, key]) => { const control = button(t(key), 'button button-quiet', () => exportTurn(control, format, turn), `export-${format}-1`); control.prepend(icon('download')); control.disabled = !evidence; if (!evidence) control.title = t('exportDisabled'); actions.append(control); }); answer.append(actions);
+        const related = relatedArticles(data); if (related) answer.append(related);
+      } target.append(answer);
     }
     function renderReferences(data) {
       const target = $('#references-content'); target.replaceChildren(); $('#references-count').textContent = t('referencesCount', { count: data.sources.length });
@@ -390,12 +455,26 @@
     }
     async function sendQuestion(value, retryIndex = -1) {
       if (busy) return; const question = value.trim(); if (!question || question.length > 2000) { questionError = question ? 'questionTooLong' : 'queryRequired'; updateQuestion(); input.focus(); return; }
+      if (retryIndex < 0 && activeIndex < turns.length - 1) {
+        turns = turns.slice(0, activeIndex + 1);
+        current = null;
+      }
       const messages = turns.slice(0, retryIndex >= 0 ? retryIndex : turns.length).filter(turn => turn.status === 'answer').slice(-6).flatMap(turn => [{ role: 'user', content: turn.question }, { role: 'assistant', content: turn.response.answer }]);
       const turn = { question, status: 'pending' }, language = I.language; if (retryIndex >= 0) turns.splice(retryIndex, 1, turn); else turns.push(turn);
+      activeIndex = retryIndex >= 0 ? retryIndex : turns.length - 1;
       busy = true; submit.disabled = true; input.disabled = true; form.setAttribute('aria-busy', 'true'); questionError = ''; updateQuestion(); renderChat();
-      try { turn.response = normalizeAnswer(await API.query(question, messages, language)); turn.status = 'answer'; input.value = ''; persist(); }
+      window.scrollTo({ top: 0 });
+      try {
+        const response = await API.query(question, messages, language);
+        if (turns[activeIndex] !== turn) return;
+        turn.response = normalizeAnswer(response); turn.status = 'answer'; input.value = ''; persist();
+      }
       catch (error) { turn.status = 'error'; turn.error = error; }
-      finally { busy = false; submit.disabled = false; input.disabled = false; form.removeAttribute('aria-busy'); updateQuestion(); renderChat(); restartPlaceholder(); }
+      finally {
+        if (turns[activeIndex] === turn) {
+          busy = false; submit.disabled = false; input.disabled = false; form.removeAttribute('aria-busy'); updateQuestion(); renderChat(); restartPlaceholder();
+        }
+      }
     }
     async function exportTurn(control, format, turn) {
       control.disabled = true; control.textContent = t('exporting');
@@ -426,6 +505,7 @@
     form.addEventListener('submit', event => { event.preventDefault(); sendQuestion(input.value); }); input.addEventListener('input', () => { questionError = ''; updateQuestion(); restartPlaceholder(); });
     input.addEventListener('keydown', event => { if (event.key === 'Enter' && !event.shiftKey && !event.isComposing && event.keyCode !== 229 && (event.ctrlKey || event.metaKey || !coarsePointer.matches)) { event.preventDefault(); if (!busy) form.requestSubmit(); } });
     $('#new-question').addEventListener('click', newQuestion); $('#open-history').addEventListener('click', () => { renderHistory(); $('#history-dialog').showModal(); });
+    $('.brand').addEventListener('click', event => { if (plainClick(event)) { event.preventDefault(); newQuestion(); } });
     document.addEventListener('keydown', event => { if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k' && !$$('dialog').some(dialog => dialog.open)) { event.preventDefault(); newQuestion(); } });
     $('#library-search').addEventListener('input', renderLibrary); $('#chapter-filter').addEventListener('change', event => { selectedChapter = event.target.value; renderLibrary(); $('#chapter-filter').focus({ preventScroll: true }); }); $('#refresh-library').addEventListener('click', loadLibrary); window.addEventListener('hashchange', () => { showView(); $('#main-content').focus({ preventScroll: true }); window.scrollTo({ top: 0 }); });
     refreshPage = () => { updateKeyboardHint(); renderExamples(); updateQuestion(); renderHistory(); renderChat(); renderLibrary(); showView(); }; refreshPage();

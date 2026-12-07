@@ -63,16 +63,20 @@ async function checkOfficialSources() {
     const revision = { ...response.sources[0], article: null, start: 0, end: 9, api_url: response.sources[0].revision_api_url, revision_api_url: null };
     response.sources.push(pdfSource, revision);
     const view = environment('index.html', width, { hsu_language: language, hsu_token: 'test-only-session' });
-    view.boot(); view.$('#question-input').value = '학칙 확인'; view.responses.push(json(response));
-    await view.$('#question-form').emit('submit'); await flush();
-    const first = view.$('[data-od-id="reference-1"]'), citation = response.sources[0];
+    const citation = response.sources[0];
     const dialog = view.$('#official-source-dialog'), title = view.$('#official-source-title');
     const body = view.$('#official-source-text'), close = view.$('#close-official-source');
     const university = 'https://rule.hansung.ac.kr/lmxsrv/law/lawFullView.do?SEQ=20&SEQ_HISTORY=1647';
     const article = fixture('official_article');
     Object.assign(article.revision, { revision_id: '20:1647', history: 1647, effective_date: '2026-11-01', official_url: university, api_url: '/official/regulations/20/revisions/1647' });
-    Object.assign(article.article, { label: '제1조', heading: '제1조 (목적)', api_url: '/official/regulations/20/revisions/1647/articles/%EC%A0%9C1%EC%A1%B0' });
+    Object.assign(article.article, { label: '제1조', heading: '제1조 (목적)', api_url: citation.api_url, start: citation.start - 1 });
     article.text = '<img src=x>조문 원문\n두 번째 줄';
+    const addendum = { ...article, article: { ...article.article, start: response.sources[1].start, api_url: response.sources[1].api_url }, text: '부칙 원문' };
+    view.boot(); view.$('#question-input').value = '학칙 확인'; view.responses.push(json(response), json(article), json(addendum));
+    await view.$('#question-form').emit('submit'); await flush();
+    const first = view.$('[data-od-id="reference-1"]');
+    ok(view.all('.related-article').length === 2 && !view.$('.related-articles img'), 'only official articles appear in the related section');
+    ok(view.$('.related-article-quote').textContent === 'img src=x>조문 원문 두 번째 줄', 'related excerpt uses the cited offset and stays plain text');
     ok(first.textContent.includes('제1조') && first.textContent.includes('20:1647') && !/쪽|Page/.test(first.textContent), 'official citation identifies the article and revision without pages');
     ok(view.$('[data-od-id="reference-3"]').textContent.includes(language === 'ko' ? '2–4쪽' : 'pp. 2–4'), 'PDF and official citations are distinguished');
 
@@ -132,7 +136,7 @@ async function checkOfficialSources() {
     ] };
     view.$('#question-input').value = '근거 다시 확인'; view.responses.push(json(unverified));
     await view.$('#question-form').emit('submit'); await flush();
-    ok(view.$('[data-od-id="export-pdf-2"]').disabled && !view.all('#references-content a').length, 'invalid official evidence has no unsafe links or download');
+    ok(view.$('[data-od-id="export-pdf-1"]').disabled && !view.all('#references-content a').length && !view.$('.related-articles'), 'invalid official evidence has no related articles, unsafe links or download');
 
     const library = fixture('official_rules');
     library.chapters.push({ chapter: '업로드 규정', rules: [metadata(idA, '규정.pdf', 'public')] });
@@ -271,6 +275,7 @@ async function checkFooterNavigation() {
     const view=environment(filename);view.boot();
     const header=view.$('.app-header'),footer=view.$('.site-footer');
     ok(footer,'every screen provides the shared bottom navigation');
+    ok(footer.querySelectorAll('.footer-links').length === 3 && footer.querySelector('.github-footer-icon use').getAttribute('href') === 'icons.svg#github', 'all three footer groups share link styling and vector GitHub mark');
     ok(!header.querySelector('[data-nav="library"]')&&!header.querySelector('[data-nav="upload"]'),'public top navigation separates regulation sources and document administration');
     ok(footer.querySelector('[data-route="library"]')?.href==='index.html#library','regulation sources remain reachable from the footer');
     ok(footer.querySelector('[data-admin-entry]')?.href==='login.html?next=upload','signed-out administrator entry returns through sign-in');
@@ -437,7 +442,24 @@ async function checkRetrievalEvaluation() {
   call=c.fetchCalls.at(-1);body=JSON.parse(call.body);ok(body.language==='en'&&body.messages.length===0&&body.question==='원본 언어 질문','query payload language and actual question');
   await c.$('[data-od-id="language-switch"]').click();ok(c.$('#references-content').textContent.includes('2–4쪽')&&c.$('#conversation').textContent.includes('실제 응답 검증용 원문'),'citations localize without translating answer');
   c.responses.push(pdfResponse());await c.$('[data-od-id="export-pdf-1"]').click();ok(c.fetchCalls.at(-1).path==='/export/pdf'&&JSON.parse(c.fetchCalls.at(-1).body).content.includes('실제 응답'),'export actual validated content');
-  await c.$('.followup-button').click();ok(c.$('#question-input').value==='원본 언어의 후속 질문','followups preserve server language');c.responses.push(json({answer:'근거 없는 실제 반환문',found:false,sources:[],followups:[]}));await c.$('#question-form').emit('submit');await flush();ok(c.$('#conversation').textContent.includes('확인된 근거 없음'),'no evidence status');ok(JSON.parse(c.fetchCalls.at(-1).body).messages.length===2,'prior turns only');
+  ok(!c.$('.related-articles') && !c.$('#conversation').textContent.includes('원본 언어의 후속 질문'),'generated follow-ups do not appear as official excerpts');
+  c.$('#question-input').value='두 번째 질문';c.responses.push(json({answer:'근거 없는 실제 반환문',found:false,sources:[]}));await c.$('#question-form').emit('submit');await flush();
+  ok(c.$('#conversation').textContent.includes('확인된 근거 없음') && !c.$('#conversation').textContent.includes('원본 언어 질문') && c.all('.question-turn').length === 1 && c.all('.answer').length === 1,'a new question replaces the visible pair and its evidence');
+  ok(JSON.parse(c.fetchCalls.at(-1).body).messages.length===2,'prior turns remain available for follow-up context');
+  await c.$('#open-history').click();
+  const earlier = c.all('.history-entry').find(entry => entry.textContent.includes('원본 언어 질문'));
+  ok(c.all('.history-entry').length === 2 && earlier,'each question is available in recent history');
+  await earlier.click();
+  ok(c.all('.question-turn').length === 1 && c.$('.question-turn').textContent.includes('원본 언어 질문'),'recent history opens only the selected pair');
+  const reopened = environment('index.html',1440,Object.fromEntries(c.memory)); reopened.boot();
+  ok(reopened.$('.question-turn').textContent.includes('원본 언어 질문'),'reloading restores the selected earlier question');
+  c.$('#question-input').value='작성 중';
+  await c.$('.brand').click();
+  ok(!c.$('.question-turn') && c.$('#references').hidden && !c.$('#question-input').value && !c.$('#examples').hidden && c.all('.history-entry').length===2,'brand clears the active view and draft while retaining history');
+  let delayed;
+  c.$('#question-input').value='응답 대기 중인 질문'; c.responses.push(() => new Promise(resolve => { delayed = resolve; }));
+  await c.$('#question-form').emit('submit'); await flush(); await c.$('.brand').click(); delayed(json(answer())); await flush();
+  ok(!c.$('.answer') && !c.$('#question-submit').disabled && c.all('.history-entry').length === 2,'a late reply cannot restore a question after brand reset');
   await c.$('#new-question').click();c.$('#question-input').value='연결 상태';c.responses.push(json({code:'rag_not_connected',detail:'private implementation detail',request_id:'req-1'},503));await c.$('#question-form').emit('submit');await flush();ok(c.$('#conversation').textContent.includes('아직 연결되지 않았습니다')&&!c.$('#conversation').textContent.includes('private implementation'),'RAG unavailable localized and internal detail hidden');
   await c.$('[data-od-id="language-switch"]').click();ok(c.$('#conversation').textContent.includes('answer service is not connected yet')&&c.$('#conversation').textContent.includes('Request ID: req-1'),'error and request ID translate live');
   c.responses.push(json({chapters:[{chapter:'원문 분류',rules:[metadata(idA,'규정 A.pdf','public'),metadata(idB,'규정 B.pdf','public')]}],total:999}));c.context.location.hash='#library';await c.windowEvent('hashchange');await flush();ok(!c.$('#library-view').hidden&&c.$('#library-count').textContent==='Showing 2 of 2','library usable after answer-service failure and actual counts');ok(c.$('#rules-list').textContent.includes('원본 제목')&&c.$('#rules-list').textContent.includes('Original stored'),'original titles and translated statuses');ok(c.$('#rules-list').textContent.includes('Answer search not connected'),'not_connected status accurate');
