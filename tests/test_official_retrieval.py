@@ -27,6 +27,8 @@ class QueryParsingTests(unittest.TestCase):
             "What grade points does an A⁺ earn?": ("제32조", ""),
             "C++ 시험 성적은 어디에 입력하나요?": None,
             "A+ 성적이면 교환학생 자격이 되나요?": None,
+            "미래 플러스 대학에서 A+ 성적은 몇 점인가요?": None,
+            "What score earns an A+ at Mirae Plus College?": None,
             "입학정원은 어떤 별표를 참고하나요?": ("제3조", ""),
             "How many semesters are required for early graduation?": ("제40조", ""),
             "조기 졸업할 때 계절학기 수강 횟수에 제한이 있나요?": ("제40조", ""),

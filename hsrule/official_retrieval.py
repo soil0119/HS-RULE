@@ -98,7 +98,8 @@ def _academic_topic(query: str) -> tuple[str, str] | None:
     """학교 공통 학칙의 주제와 질문에 필요한 부칙 종류를 고른다."""
     text = normalize_search_text(query[:MAX_LEXICAL_QUERY_CHARS])
     compact = "".join(text.split())
-    if re.search(r"대학원|학[·ㆍ]?석사연계|편입|장학|교환학생|생활관|graduate\s+(?:school|student|program)|exchange\s+student", text):
+    if re.search(r"대학원|학[·ㆍ]?석사연계|편입|장학|교환학생|생활관|미래\s*플러스\s*대학"
+                 r"|graduate\s+(?:school|student|program)|exchange\s+student|mirae\s+plus", text):
         return None
     if "조기졸업" in compact or re.search(r"\b(?:early graduation|graduate early)\b", text):
         return "제40조", ""
