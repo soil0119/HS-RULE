@@ -64,6 +64,7 @@ class RegulationRetriever(BaseRetriever):
     regulation_ids: list[str] | None = None
     revision_ids: list[str] | None = None
     k: int | None = None
+    focus_question: bool = True
 
     timeout_ms: int | None = None
     time_left: Callable[[], float] | None = None
@@ -76,6 +77,8 @@ class RegulationRetriever(BaseRetriever):
             options["time_left"] = self.time_left
         if accepts(self.searcher.search, "include_numbered_continuation"):
             options["include_numbered_continuation"] = True
+        if self.focus_question and accepts(self.searcher.search, "focus_question"):
+            options["focus_question"] = True
         hits = self.searcher.search(query, include_private=self.include_private, k=self.k,
                                     regulation_ids=self.regulation_ids, revision_ids=self.revision_ids, **options)
         return [Document(page_content=hit["content"], metadata={
@@ -425,6 +428,7 @@ class RegulationChain:
         budget = inputs.get("query_budget")
         retriever = RegulationRetriever(searcher=self.searcher, include_private=inputs["include_private"],
                                         k=self.k, timeout_ms=max(1, int(left * 1000)),
+                                        focus_question=not inputs["history"],
                                         time_left=budget.remaining if budget is not None else None)
         docs = label_documents(retriever.invoke(inputs["search_query"]))
         if budget is not None:

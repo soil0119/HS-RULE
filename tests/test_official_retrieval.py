@@ -129,6 +129,48 @@ class RetrievalTests(unittest.TestCase):
         self.assertEqual(hits[0]["official_url"], "https://rule.example/20")
         self.assertEqual(hits[0]["revision_id"], "20:1")
 
+    def test_single_topic_answers_use_the_applicable_official_article(self):
+        records = (
+            ("112", "수강신청에 관한 세칙", "제9조", "재수강 과목의 수강신청", "재수강은 3학점 이내, 성적은 C+ 이하이다."),
+            ("117", "교환학생제 시행세칙", "제3조", "지원자격", "교환학생 지원자격은 평점평균 2.5 이상이다."),
+            ("166", "장학금규정", "제20조", "장학금의 반환", "자퇴하면 별표 2에 따라 장학금을 반환한다."),
+            ("104", "학사운영규정", "제24조", "부정행위자의 처리", "시험 부정행위를 보고한다."),
+            ("104", "학사운영규정", "제44조", "학사경고자 관리", "학사경고를 받으면 상담을 받는다."),
+        )
+        for reg_id, title, article, heading, body in records[:3]:
+            record = reg(reg_id, f"{reg_id}:1", f"{article} ({heading})\n{body}\n")
+            index_regulation(record | {"title": title}, self.repo, self.emb)
+            self.addCleanup(self.repo.delete_revision, record["revision_id"])
+        affairs = reg("104", "104:1", "제14장 학사관리\n" + "\n".join(
+            f"{article} ({heading})\n{body}" for _, _, article, heading, body in records[3:]))
+        index_regulation(affairs | {"title": "학사운영규정"}, self.repo, self.emb)
+        self.addCleanup(self.repo.delete_revision, "104:1")
+        specialized = reg("171", "171:1", "제20조 (장학금의 반환)\n자퇴 시 국가고시합격자 장학금 전액을 반환한다.")
+        index_regulation(specialized | {"title": "국가고시합격자 장학금 지급에 관한 시행세칙"}, self.repo, self.emb)
+        self.addCleanup(self.repo.delete_revision, "171:1")
+
+        answer_retriever = RegulationRetriever(searcher=self.retriever)
+        cases = (
+            ("재수강은 몇 학점까지, 어떤 성적일 때 할 수 있나요?", "112", "제9조"),
+            ("What GPA do I need to apply for the exchange student program?", "117", "제3조"),
+            ("장학금을 받고 자퇴하면 장학금을 돌려줘야 하나요?", "166", "제20조"),
+            ("시험 중 부정행위를 하면 어떻게 처리되나요?", "104", "제24조"),
+            ("학사경고를 받으면 학교에서 어떤 상담과 관리를 하나요?", "104", "제44조"),
+        )
+        for question, regulation_id, article_id in cases:
+            with self.subTest(question=question):
+                self.assertEqual({(d.metadata["regulation_id"], d.metadata["article_id"])
+                                  for d in answer_retriever.invoke(question)}, {(regulation_id, article_id)})
+        specialized_docs = answer_retriever.invoke("국가고시합격자 장학금 지급에 관한 시행세칙 제20조 반환 절차는?")
+        self.assertEqual({d.metadata["regulation_id"] for d in specialized_docs}, {"171"})
+        for question in (
+            "국가고시합격자 장학금을 받고 자퇴하면 돌려줘야 하나요?",
+            "재수강 학점과 교환학생 지원 평점을 각각 알려 주세요.",
+        ):
+            with self.subTest(question=question):
+                self.assertNotIn("question_topic", {method for d in answer_retriever.invoke(question)
+                                                    for method in d.metadata["found_by"]})
+
     def test_named_article_finds_the_right_regulation_before_candidate_limit(self):
         other = reg("10", "10:1", "제 32 조 (직원 근무)\n직원 근무 성적분류 기준을 둔다.\n")
         other["title"] = "한성대학교 직원복무규정"
