@@ -216,7 +216,8 @@ class CitedAnswerer:
         if parsed.found:
             parsed, kept, dropped, grounding = self._ground(state, parsed, kept, dropped, by_label, user_texts,
                                                             messages_used, include_private)
-        asked = clarification(parsed.needs_clarification, parsed.clarifying_questions, parsed.missing_conditions,
+        asked = clarification(parsed.needs_clarification, parsed.clarifying_questions if parsed.found else [],
+                              parsed.missing_conditions,
                               provided, language)
         if (parsed.found and not asked["needed"] and "admission_year" not in provided
                 and has_admission_credit_branches(interpreted_question, [

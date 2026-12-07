@@ -114,7 +114,8 @@ class AnswerFlowTests(unittest.TestCase):
     def test_unverified_model_claim_is_omitted_but_a_valid_clarification_remains(self):
         outputs = (
             ("ko", "공식 규정에 따라 99학점이 필요합니다.", [], [], "찾"),
-            ("en", "The rules require 99 credits.", ["When were you admitted?"], ["admission_year"], "admitted"),
+            ("en", "The rules require 99 credits.", ["99 credits are required. When were you admitted?"],
+             ["admission_year"], "Which academic year were you admitted in?"),
         )
         for language, claim, questions, missing, expected in outputs:
             with self.subTest(language=language):
@@ -127,6 +128,7 @@ class AnswerFlowTests(unittest.TestCase):
                 self.assertEqual(result["followups"], [])
                 self.assertIn(expected, result["answer"])
                 self.assertNotIn("99", result["answer"])
+                self.assertNotIn("99", str(result["clarification"]["questions"]))
                 self.assertEqual(result["clarification"]["missing"], missing)
 
     def test_missing_admission_year_asks_and_keeps_general_rule(self):
