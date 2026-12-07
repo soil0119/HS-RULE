@@ -30,6 +30,8 @@ class QueryParsingTests(unittest.TestCase):
             "교환 학생의 A+ 성적은 몇 점인가요?": None,
             "계약학과 학생의 A+ 성적은 몇 점인가요?": None,
             "학·석사 연계과정 학생의 B+ 성적은 몇 점인가요?": None,
+            "석사과정 A+ 성적은 몇 점인가요?": None,
+            "What is the A+ score for a combined bachelor's-master's program?": None,
             "What is the A+ score for a transfer student?": None,
             "졸업에 필요한 학점은 몇 학점인가요? A+ 받은 교양도 포함되나요?": ("제34조", "경과조치"),
             "미래 플러스 대학에서 A+ 성적은 몇 점인가요?": None,

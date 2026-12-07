@@ -119,7 +119,8 @@ def _academic_topic(query: str) -> tuple[str, str] | None:
     if re.search(r"(?<![a-z0-9+])[a-d]\+(?![a-z0-9+])", text) and re.search(
         r"평점|성적|학점|등급|점수|\b(?:grades?|scores?)\b", text
     ):
-        return "제32조", ""
+        if not (set(detect_conditions([text]).get("program", ())) - {"학부"}):
+            return "제32조", ""
     return None
 
 
