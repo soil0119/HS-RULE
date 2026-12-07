@@ -1,6 +1,7 @@
 import os
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from hsrule.official_indexer import index_regulation
 from hsrule.official_repository import OfficialRepository
@@ -158,6 +159,28 @@ class RetrievalTests(unittest.TestCase):
         retriever = HybridRetriever(self.repo, self.emb, k=2)
         hits = retriever.search("조기졸업 학석사연계과정 요건")
         self.assertTrue(any(h["found_by"] == ["reference"] for h in hits) or "제40조" in self.ids(hits))
+
+    def test_requirement_search_keeps_the_next_numbered_items_from_the_same_article(self):
+        body = TEXT.replace(
+            "2. 대학원 제1학기 등록을 필한 자",
+            "2. 대학원 제1학기를 등록하고 대학원에서 요구하는 공통 연구 과목의 이수 기준을 충족하며 "
+            "이수한 학점과 등록 내역을 담당 부서에 제출하고 최종 확인을 받은 자",
+        )
+        revision = reg("650", "650:1", text=body)
+        index_regulation(revision, self.repo, self.emb)
+        self.addCleanup(self.repo.delete_revision, revision["revision_id"])
+        chunks = self.repo.article_candidates(["제40조"], regulation_ids=["650"])
+        anchor = next(row for row in chunks if "\n1. 대학원 과목" in row["content"])
+        self.assertNotIn("연구활동계획서", anchor["content"])
+        retriever = HybridRetriever(self.repo, self.emb, k=1, expand_references=False)
+        with patch.object(self.repo, "keyword_candidates", return_value=[anchor]), \
+                patch.object(self.repo, "vector_candidates", return_value=[]):
+            results = retriever.search("학석사연계과정생 조기졸업 인정 요건", regulation_ids=["650"])
+            specific = retriever.search("학석사연계과정생 조기졸업 평점은 몇 점인가요?", regulation_ids=["650"])
+        self.assertEqual([row["id"] for row in specific], [anchor["id"]])
+        self.assertEqual([row["article_id"] for row in results], ["제40조", "제40조"])
+        self.assertEqual(results[1]["revision_id"], anchor["revision_id"])
+        self.assertIn("연구활동계획서 2회", results[1]["content"])
 
     def test_private_and_deleted_are_filtered(self):
         self.assertNotIn("99", {h["regulation_id"] for h in self.retriever.search("비공개 인사 기준")})

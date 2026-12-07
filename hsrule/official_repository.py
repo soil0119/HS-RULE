@@ -395,6 +395,21 @@ class OfficialRepository:
             """, [*params, list(article_ids), max(0, min(limit, 100))])
             return [dict(row, score=None, score_kind="exact") for row in cursor.fetchall()]
 
+    def following_article_chunks(self, chunk_ids: list[str], *, include_private=False, revision_ids=None,
+                                 timeout_ms=None) -> dict[str, dict]:
+        """검색된 공식 조문의 바로 다음 청크. 개정, 조 번호와 공개 범위를 유지한다."""
+        where, params = self._scope(include_private, None, revision_ids, False, official_only=True)
+        with self._search_cursor(timeout_ms) as cursor:
+            cursor.execute(f"""
+                SELECT {self._CANDIDATE}, anchor.id AS anchor_id
+                FROM hs_reg_chunks c JOIN hs_reg_revisions r USING (revision_id)
+                JOIN hs_reg_chunks anchor ON anchor.revision_id = c.revision_id
+                    AND c.ordinal = anchor.ordinal + 1 AND c.article_id = anchor.article_id
+                    AND c.visibility = anchor.visibility
+                WHERE {where} AND c.kind = 'article' AND anchor.id = ANY(%s)
+            """, [*params, chunk_ids])
+            return {row["anchor_id"]: row for row in cursor.fetchall()}
+
     def addendum_candidates(self, regulation_id: str, revision_id: str, date: str, *, limit=4,
                             include_private=False, timeout_ms=None, official_only=False) -> list[dict]:
         """같은 개정에서 공포일이 date(예: 2016.2.3)인 부칙의 청크(#77). 라벨의 점·공백·'공포' 표기 차이는 무시한다."""
