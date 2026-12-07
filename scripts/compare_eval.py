@@ -49,9 +49,18 @@ def judge(before: dict, after: dict) -> dict:
             return False
         return new < old - TOLERANCE if higher_is_better else new > old + TOLERANCE
 
-    for name, path, higher in METRICS[:4] + METRICS[6:8]:
-        if worse(path, higher):
+    for name, path, higher in METRICS:
+        if path[0] not in {"latency_seconds", "usage"} and worse(path, higher):
             reasons.append(f"{name} 악화 {dig(a, path)} → {dig(b, path)}")
+    judgments = [
+        {case["id"]: case["faithfulness"] for case in result["answers"]["cases"]
+         if case.get("faithfulness") is not None}
+        for result in (before, after)
+    ]
+    if judgments[0].keys() != judgments[1].keys() or any(
+        not result.get("claims") or result.get("error") for batch in judgments for result in batch.values()
+    ):
+        reasons.append("같은 문항의 의미 심사 결과가 필요합니다.")
     old_p95, new_p95 = dig(a, ("latency_seconds", "p95")), dig(b, ("latency_seconds", "p95"))
     if old_p95 and new_p95 and new_p95 > old_p95 * 1.5:
         reasons.append(f"답변 지연 p95 {old_p95} → {new_p95}(1.5배 초과)")
