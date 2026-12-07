@@ -275,7 +275,7 @@ async function checkFooterNavigation() {
     const view=environment(filename);view.boot();
     const header=view.$('.app-header'),footer=view.$('.site-footer');
     ok(footer,'every screen provides the shared bottom navigation');
-    ok(footer.querySelectorAll('.footer-links').length === 3 && footer.querySelector('.github-footer-icon use').getAttribute('href') === 'icons.svg#github', 'all three footer groups share link styling and vector GitHub mark');
+    ok(footer.querySelectorAll('.footer-links').length === 4 && footer.querySelector('[aria-labelledby="footer-external-title"] .github-footer-icon use').getAttribute('href') === 'icons.svg#github', 'shared footer places its GitHub mark in the external links section');
     ok(!header.querySelector('[data-nav="library"]')&&!header.querySelector('[data-nav="upload"]'),'public top navigation separates regulation sources and document administration');
     ok(footer.querySelector('[data-route="library"]')?.href==='index.html#library','regulation sources remain reachable from the footer');
     ok(footer.querySelector('[data-admin-entry]')?.href==='login.html?next=upload','signed-out administrator entry returns through sign-in');
@@ -294,6 +294,33 @@ const ragSettings = (revision = 0, pending = false, temperature = true) => ({
   saved: revision ? { retrieval_k: 8, min_cosine: 0.25, temperature: temperature ? 0.4 : null } : null,
   pending, capabilities: { temperature }, updated_at: revision ? '2026-12-04T01:00:00+00:00' : null, updated_by: revision ? 'admin' : null
 });
+async function checkAdminPanels() {
+  const panels = ['admin-overview', 'upload-section', 'stored-documents', 'conflict-section', 'rag-settings'];
+  const visitor = environment('upload.html', 390);
+  visitor.context.location.hash = '#conflict-section'; visitor.boot();
+  ok(panels.every(id => visitor.$('#' + id).hidden) && !visitor.$('#auth-bar').hidden, 'deep links show only the sign-in panel before authentication');
+
+  const view = environment('upload.html', 390, { hsu_token: 'test-only-session' });
+  view.context.location.hash = '#conflict-section';
+  view.responses.push(json({ rules: [] })); view.boot(); await flush();
+  const assertPanel = active => {
+    ok(panels.filter(id => !view.$('#' + id).hidden).join(',') === active, 'only the selected work area is visible: ' + active);
+    ok(view.all('#admin-nav [aria-current]').length === 1 &&
+      view.$('#admin-nav [aria-current]').dataset.adminSection === active, 'active menu tracks the panel');
+  };
+  assertPanel('conflict-section');
+  for (const active of ['upload-section', 'stored-documents', 'admin-overview', 'rag-settings']) {
+    if (active === 'admin-overview') view.responses.push(json(fixture('official_rules')), json({ ok: true }), json({ worker_online: true, latest: null }));
+    if (active === 'rag-settings') view.responses.push(json(ragSettings()));
+    view.context.location.hash = '#' + active; await view.windowEvent('hashchange'); await flush();
+    assertPanel(active);
+    ok(view.document.activeElement === view.$('#' + active), 'focus moves to the selected work area');
+  }
+  ok(view.$('.page-heading [data-od-id="admin-back-to-ask"]')?.href === 'index.html' &&
+    !view.$('#admin-nav [data-route="chat"]'), 'back to questions is in the heading');
+  ok(view.$('#rag-settings .rag-settings-heading #refresh-rag-settings') &&
+    !view.$('#rag-settings-status').textContent, 'settings refresh is in the heading and normal status stays quiet');
+}
 async function checkRagSettings() {
   const locked = environment('upload.html'); locked.context.location.hash = '#rag-settings'; locked.boot();
   ok(locked.$('#rag-settings').hidden && locked.$('#rag-settings-controls').disabled && locked.fetchCalls.length === 0, 'settings and its API remain locked without a verified session');
@@ -443,6 +470,7 @@ async function checkRateLimitFeedback() {
   if(process.argv.includes('--animation-only')){await checkAnimatedExamples();console.log('Animated examples: PASS');return;}
   await checkLanguageSwitch();await checkLocalizedNavigation();await checkAnimatedExamples();
   if(process.argv.includes('--feedback-only')){console.log('Language switch and animated examples: PASS');return;}
+  await checkAdminPanels();
   await checkRagSettings();
   await checkRagPresets();await checkAdminOverview();await checkRetrievalEvaluation();await checkOfficialSources();await checkConflictEvidence();
   const e=environment(),api=e.context.HSRuleAPI;
