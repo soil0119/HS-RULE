@@ -181,6 +181,10 @@ class ConflictAnalyzer:
                  batch_chars: int = BATCH_CHARS, max_parse_attempts: int = 2,
                  max_total_seconds: float = MAX_TOTAL_SECONDS, clock=time.monotonic, sleep=time.sleep):
         self.llm = llm.bind(max_tokens=GROQ_CONFLICT_OUTPUT_TOKENS) if isinstance(llm, ChatGroq) else llm
+        self.json_retry_llm = self.llm
+        if isinstance(llm, ChatGroq) and llm.model_name in {"openai/gpt-oss-20b", "openai/gpt-oss-120b"}:
+            # 추론이 출력 예산을 소진한 응답은 같은 예산에서 JSON 본문에 여유를 주고 다시 요청한다.
+            self.json_retry_llm = llm.bind(max_tokens=GROQ_CONFLICT_OUTPUT_TOKENS, reasoning_effort="low")
         self.searcher = searcher
         self.per_passage, self.max_batches = per_passage, max_batches
         self.batch_chars, self.max_parse_attempts = batch_chars, max_parse_attempts
@@ -330,9 +334,10 @@ class ConflictAnalyzer:
     def _ask(self, messages, deadline) -> BatchResult:
         """모델 호출과 형식 재시도가 같은 마감을 공유한다. 마감으로 끝나면 _DeadlineExceeded로 부분 결과를 남긴다."""
         last = None
-        for _ in range(self.max_parse_attempts):
+        for attempt in range(self.max_parse_attempts):
             try:
-                text = invoke_within(self.llm, messages, lambda: self._remaining(deadline), sleep=self.sleep)
+                model = self.llm if attempt == 0 else self.json_retry_llm
+                text = invoke_within(model, messages, lambda: self._remaining(deadline), sleep=self.sleep)
             except DeadlineReached as exc:
                 raise _DeadlineExceeded() from exc
             except Exception as exc:

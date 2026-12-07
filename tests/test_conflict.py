@@ -142,6 +142,19 @@ class ConflictTests(unittest.TestCase):
         self.assertEqual(llm.max_tokens, OUTPUT_RESERVE_TOKENS)
         self.assertEqual(complete.call_args.kwargs["max_tokens"], 4096)
 
+    def test_gpt_oss_conflict_limits_reasoning_only_when_retrying_invalid_json(self):
+        from hsrule.rag_config import RagSettings, create_llm
+
+        llm = create_llm(RagSettings("groq", "offline-key", "openai/gpt-oss-20b"))
+        analysis = ConflictAnalyzer(llm, Searcher())
+        with patch("hsrule.conflict.invoke_within", side_effect=['{"conflicts":', json.dumps(FOUND)]) as invoke:
+            result = analysis.analyze(DOC, "draft.pdf")
+        first, retry = (call.args[0].kwargs for call in invoke.call_args_list)
+        self.assertNotIn("reasoning_effort", first)
+        self.assertEqual(retry["reasoning_effort"], "low")
+        self.assertEqual(retry["max_tokens"], first["max_tokens"])
+        self.assertEqual(result["conflicts"][0]["evidence"]["document_passage"], "P1")
+
     def test_approval_only_conflict_requires_exclusion_in_the_document(self):
         payload = {"conflicts": [{"passage": "P1", "candidate": "C1", "severity": "high",
                                   "issue": "초안은 담당교수 사전 승인만으로 추가시험을 허용함"}],
