@@ -100,7 +100,7 @@ def _academic_topic(query: str) -> tuple[str, str] | None:
     compact = "".join(text.split())
     if re.search(r"대학원|학[·ㆍ]?석사연계|편입|장학|교환학생|생활관|graduate\s+(?:school|student|program)|exchange\s+student", text):
         return None
-    if re.search(r"\b(?:early graduation|graduate early)\b", text):
+    if "조기졸업" in compact or re.search(r"\b(?:early graduation|graduate early)\b", text):
         return "제40조", ""
     if "입학정원" in compact and re.search(r"별표|참조|모집단위", compact):
         return "제3조", ""
