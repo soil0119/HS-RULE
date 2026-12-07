@@ -25,6 +25,7 @@ PASSAGE_CHARS = 600        # 문단 하나의 길이 상한
 BATCH_CHARS = 5000         # 한 번의 모델 호출에 넣는 문단 길이 합 상한
 MAX_BATCHES = 8            # 한 문서에 허용하는 모델 호출 수 상한
 MAX_TOTAL_SECONDS = 300    # 한 문서 분석에 허용하는 전체 시간
+MAX_EXCLUSION_DETAILS = 50  # 응답에 공개하는 제외 사유 수. 전체 제외 건수는 별도로 집계한다.
 GROQ_CONFLICT_OUTPUT_TOKENS = 4096  # 여러 문단의 추론과 JSON 결과가 같은 출력 예산을 쓴다.
 SEVERITY = {"ko": {"high": "높음", "medium": "보통", "low": "낮음"},
             "en": {"high": "high", "medium": "medium", "low": "low"}}
@@ -189,6 +190,7 @@ class ConflictAnalyzer:
         scope = {"characters_total": len(text), "passages_total": len(passages), "passages_analyzed": 0,
                  "passages_without_candidates": 0, "batches_total": len(batches), "batches_analyzed": 0,
                  "truncated": len(batches) > self.max_batches, "dropped_findings": 0,
+                 "excluded_findings": [],
                  "dropped_recommendations": 0, "stopped_for_time": False, "stopped_for_rate_limit": False,
                  "limits": self.limits | {"max_total_seconds": max(0.0, finish_by - started)}}
         conflicts, recommendations = [], []
@@ -341,18 +343,26 @@ class ConflictAnalyzer:
         for finding in result.conflicts:
             severity = SEVERITY_ALIASES.get(finding.severity.strip().lower())
             passage_no = finding.passage.strip().upper()
-            candidate = evidence["candidates"].get(finding.candidate.strip().upper())
-            number = int(passage_no[1:]) if re.fullmatch(r"P\d+", passage_no) else None
-            valid = (severity and candidate and number in evidence["passages"]
-                     and (passage_no, finding.candidate.strip().upper()) in evidence["pairs"])
-            if not valid:  # 존재하지 않는 라벨, 검색되지 않은 문단-규정 쌍, 알 수 없는 심각도는 버린다.
-                scope["dropped_findings"] += 1
-                continue
-            passage = evidence["passages"][number]
-            if ((_ONLY_PROCEDURE.search(finding.issue) or _MISSING_PROCEDURE.search(finding.issue))
-                    and not (_ONLY_PROCEDURE.search(passage) or _WAIVED_PROCEDURE.search(passage))):
+            candidate_label = finding.candidate.strip().upper()
+            candidate = evidence["candidates"].get(candidate_label)
+            number = int(passage_no[1:]) if re.fullmatch(r"P[1-9][0-9]{0,5}", passage_no) else None
+            passage = evidence["passages"].get(number)
+            reason = None
+            if passage is None:
+                reason = "unknown_passage"
+            elif not severity:
+                reason = "invalid_severity"
+            elif not candidate or (passage_no, candidate_label) not in evidence["pairs"]:
+                reason = "unmatched_regulation"
+            elif ((_ONLY_PROCEDURE.search(finding.issue) or _MISSING_PROCEDURE.search(finding.issue))
+                  and not (_ONLY_PROCEDURE.search(passage) or _WAIVED_PROCEDURE.search(passage))):
                 # 문단이 절차를 면제한다고 적지 않았으면 단순 누락을 충돌 지적으로 올리지 않는다.
+                reason = "procedure_not_excluded"
+            if reason:
                 scope["dropped_findings"] += 1
+                if len(scope["excluded_findings"]) < MAX_EXCLUSION_DETAILS:
+                    scope["excluded_findings"].append({"document_passage": passage_no if passage is not None else None,
+                                                        "reason": reason})
                 continue
             accepted.append({
                 "regulation": candidate["title"], "article": candidate["article_id"], "issue": finding.issue.strip(),

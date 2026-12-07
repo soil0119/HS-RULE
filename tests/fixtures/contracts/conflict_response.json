@@ -59,6 +59,7 @@
     "stopped_for_time": false,
     "stopped_for_rate_limit": false,
     "dropped_findings": 0,
+    "excluded_findings": [],
     "dropped_recommendations": 0,
     "limits": {
       "max_text_chars": 100000,

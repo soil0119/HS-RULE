@@ -572,6 +572,8 @@ class OfficialApiTests(unittest.TestCase):
         body = response.json()
         self.assertEqual(body["conflicts"], [])
         self.assertEqual(body["scope"]["dropped_findings"], 1)
+        self.assertEqual(body["scope"]["excluded_findings"],
+                         [{"document_passage": "P1", "reason": "unmatched_regulation"}])
         self.assertFalse(body["scope"]["complete"])
         self.assertIn("지적 1건", body["summary"])
 
@@ -764,7 +766,8 @@ class ConflictContractTests(unittest.TestCase):
                                     "truncated": True, "stopped_for_time": True, "dropped_findings": 2,
                                     "dropped_recommendations": 1}
         body = self.post(lambda p: p | {"scope": partial, "conflicts": [], "recommendation_details": []}).json()
-        self.assertEqual(body["scope"], partial | {"complete": False, "stopped_for_rate_limit": False})
+        self.assertEqual(body["scope"], partial | {"complete": False, "stopped_for_rate_limit": False,
+                                                  "excluded_findings": []})
         self.assertEqual((body["conflicts"], body["recommendations"]), ([], ""))
         complete = self.post(lambda p: p).json()["scope"]
         self.assertTrue(complete["complete"])
@@ -774,6 +777,17 @@ class ConflictContractTests(unittest.TestCase):
             with self.subTest(change=change):
                 scope = self.post(lambda p: p | {"scope": p["scope"] | change}).json()["scope"]
                 self.assertFalse(scope["complete"])
+
+    def test_exclusion_reason_is_returned_with_full_passage_progress(self):
+        detail = {"document_passage": "P6", "reason": "procedure_not_excluded", "issue": "unverified model text"}
+        scope = CONFLICT_SCOPE | {"passages_total": 6, "passages_analyzed": 6, "dropped_findings": 1,
+                                  "excluded_findings": [detail]}
+        response = self.post(lambda p: p | {"scope": scope})
+        self.assertEqual(response.status_code, 200, response.text)
+        result = response.json()["scope"]
+        self.assertEqual((result["passages_analyzed"], result["passages_total"], result["complete"]), (6, 6, False))
+        self.assertEqual(result["excluded_findings"], [{"document_passage": "P6", "reason": "procedure_not_excluded"}])
+        self.assertNotIn(detail["issue"], response.text)
 
     def test_malformed_adapter_output_is_rejected(self):
         def drop(key):
@@ -799,6 +813,9 @@ class ConflictContractTests(unittest.TestCase):
             "분석 문단 > 전체": scope(passages_analyzed=2), "후보 없음 > 분석": scope(passages_without_candidates=2),
             "분석 글자 > 전체": scope(characters_analyzed=6), "시간 중단인데 잘림 아님": scope(stopped_for_time=True),
             "음수": scope(dropped_findings=-1), "불리언 대신 문자열": scope(truncated="false"),
+            "제외 건수보다 많은 사유": scope(excluded_findings=[{"document_passage": "P1", "reason": "invalid_severity"}]),
+            "분석 범위 밖 문단": scope(dropped_findings=1, excluded_findings=[{"document_passage": "P9", "reason": "invalid_severity"}]),
+            "알 수 없는 제외 사유": scope(dropped_findings=1, excluded_findings=[{"document_passage": "P1", "reason": "other"}]),
             "숫자 대신 문자열": scope(passages_total="1"), "한도 없음": scope(limits=None),
             "지적 51개": lambda p: p | {"conflicts": p["conflicts"] * 51},
             "권고 11개": lambda p: p | {"recommendation_details": p["recommendation_details"] * 11},

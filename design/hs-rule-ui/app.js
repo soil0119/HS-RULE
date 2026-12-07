@@ -147,18 +147,40 @@
     if (![analyzed, total, withoutCandidates, findings, recommendations].every(count => Number.isSafeInteger(count) && count >= 0) || analyzed > total || withoutCandidates > analyzed) {
       section.append(node('p', '', t('conflictScopeUnknown'))); return section;
     }
-    const partial = scope.complete !== true || analyzed < total || withoutCandidates || findings || scope.truncated || scope.stopped_for_time || scope.stopped_for_rate_limit;
-    section.append(node('h3', '', t(partial ? 'conflictScopePartial' : 'conflictScopeComplete')),
-      node('p', '', t('conflictPassages', { analyzed: analyzed.toLocaleString(I.language), total: total.toLocaleString(I.language) })));
+    const reviewed = analyzed - withoutCandidates;
+    const partial = reviewed < total || scope.truncated || scope.stopped_for_time || scope.stopped_for_rate_limit ||
+      (scope.complete !== true && findings === 0);
+    section.append(node('h3', '', t('conflictPassages', { reviewed: reviewed.toLocaleString(I.language), total: total.toLocaleString(I.language) })));
+    if (partial) section.append(node('p', 'reference-note', t('conflictScopePartial')));
     const notes = node('ul');
     if (analyzed < total) notes.append(node('li', '', t('conflictUnreviewed', { count: (total - analyzed).toLocaleString(I.language) })));
     if (scope.stopped_for_time) notes.append(node('li', '', t('conflictStoppedForTime')));
     else if (scope.stopped_for_rate_limit) notes.append(node('li', '', t('conflictStoppedForRateLimit')));
     else if (scope.truncated) notes.append(node('li', '', t('conflictTruncated')));
-    for (const [count, key] of [[withoutCandidates, 'conflictWithoutCandidates'], [findings, 'conflictDroppedFindings'], [recommendations, 'conflictDroppedRecommendations']]) {
+    for (const [count, key] of [[withoutCandidates, 'conflictWithoutCandidates'], [recommendations, 'conflictDroppedRecommendations']]) {
       if (count) notes.append(node('li', '', t(key, { count: count.toLocaleString(I.language) })));
     }
     if (notes.children.length) section.append(notes);
+    if (findings) {
+      const details = node('details', 'conflict-exclusions');
+      details.append(node('summary', '', t(findings === 1 ? 'conflictDroppedFinding' : 'conflictDroppedFindings', {
+        count: findings.toLocaleString(I.language)
+      })));
+      const labels = { unknown_passage: 'conflictExclusionUnknownPassage', invalid_severity: 'conflictExclusionInvalidSeverity',
+        unmatched_regulation: 'conflictExclusionUnmatchedRegulation', procedure_not_excluded: 'conflictExclusionProcedure' };
+      const reasons = node('ul');
+      const entries = Array.isArray(scope.excluded_findings) ? scope.excluded_findings.slice(0, findings) : [];
+      for (const entry of entries) {
+        if (typeof entry?.reason !== 'string' || !Object.hasOwn(labels, entry.reason)) continue;
+        const passage = text(entry.document_passage);
+        const reason = t(labels[entry.reason]);
+        reasons.append(node('li', '', /^P[1-9][0-9]{0,5}$/.test(passage) ? t('conflictExclusionPassage', { passage, reason }) : reason));
+      }
+      const missing = findings - reasons.children.length;
+      if (missing) reasons.append(node('li', '', t('conflictExclusionUnavailable', { count: missing.toLocaleString(I.language) })));
+      details.append(reasons);
+      section.append(details);
+    }
     return section;
   }
   function normalizeSource(source) {
