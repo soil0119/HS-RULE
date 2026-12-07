@@ -106,6 +106,10 @@ def _academic_topic(query: str) -> tuple[str, str] | None:
         return "제3조", ""
     if re.search(r"(?:과목|성적|등급).{0,24}(?:평점|환산)|평점.{0,24}(?:과목점수|성적환산)", compact):
         return "제32조", ""
+    if re.search(r"(?<![a-z0-9+])[a-d]\+(?![a-z0-9+])", text) and re.search(
+        r"평점|성적|학점|등급|점수|\b(?:grades?|scores?)\b", text
+    ):
+        return "제32조", ""
     addendum_kind = "시행일" if re.search(r"언제부터|시행|\beffective\b", text) else "경과조치"
     if re.search(r"졸업.{0,16}학점|학점.{0,16}졸업", compact) or (
         "credits" in text and re.search(r"\bgraduat(?:e|ion)\b", text)

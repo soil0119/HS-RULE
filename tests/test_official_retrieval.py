@@ -23,6 +23,10 @@ class QueryParsingTests(unittest.TestCase):
         cases = {
             "과목 점수를 평점으로 어떻게 환산하나요?": ("제32조", ""),
             "평점이 3.5가 되려면 과목 점수가 몇 점이어야 해요?": ("제32조", ""),
+            "B＋ 성적은 점수로 몇 점부터인가요?": ("제32조", ""),
+            "What grade points does an A⁺ earn?": ("제32조", ""),
+            "C++ 시험 성적은 어디에 입력하나요?": None,
+            "A+ 성적이면 교환학생 자격이 되나요?": None,
             "입학정원은 어떤 별표를 참고하나요?": ("제3조", ""),
             "How many semesters are required for early graduation?": ("제40조", ""),
             "조기 졸업할 때 계절학기 수강 횟수에 제한이 있나요?": ("제40조", ""),
