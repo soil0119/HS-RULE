@@ -43,6 +43,7 @@ _SCOPED_GRADUATION_EXCEPTION = re.compile(
 _SPECIALIZED_AUDIENCES = (
     re.compile(r"교환\s*학생|\b(?:exchange\s+students?|student\s+exchange)\b", re.I),
     re.compile(r"계약\s*학과|\bcontract\s+departments?\b", re.I),
+    _SCOPED_PROGRAM,
 )
 _HEADING_END = re.compile(r"(?:안내|지침|규정|세칙|요강|\bguide|\bpolicy|\bregulations?)(?:\s*\([^)]*\))?$", re.I)
 _GRADE_LABEL = re.compile(r"(?<![a-z])[a-d]\+(?!\+)")
@@ -141,7 +142,7 @@ def _topic_queries(passage: str) -> tuple[str, ...]:
     grade = _GRADE_LABEL.search(normalize_search_text(passage))
     if not early and not (grade and _GRADE_SCALE.search(passage)):
         return ()
-    if (query_articles(passage) or _SCOPED_PROGRAM.search(passage)
+    if (query_articles(passage)
             or any(audience.search(passage) for audience in _SPECIALIZED_AUDIENCES)
             or set(detect_conditions([passage]).get("program", [])) - {"학부"}):
         return ()
