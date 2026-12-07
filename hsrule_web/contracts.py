@@ -367,6 +367,11 @@ class ConflictLimits(BaseModel):
     max_total_seconds: FiniteFloat = Field(ge=0)
 
 
+class ExcludedFinding(BaseModel):
+    document_passage: PassageLabel | None
+    reason: Literal["unknown_passage", "invalid_severity", "unmatched_regulation", "procedure_not_excluded"]
+
+
 class ConflictScope(BaseModel):
     """처리 범위와 검증에서 제외된 지적을 기록한다."""
     characters_total: Count
@@ -380,6 +385,7 @@ class ConflictScope(BaseModel):
     stopped_for_time: bool = Field(strict=True)
     stopped_for_rate_limit: bool = Field(default=False, strict=True)
     dropped_findings: Count
+    excluded_findings: list[ExcludedFinding] = Field(default_factory=list, max_length=50)
     dropped_recommendations: Count
     limits: ConflictLimits
 
@@ -391,6 +397,10 @@ class ConflictScope(BaseModel):
             raise ValueError("Inconsistent analysis scope")
         if (self.stopped_for_time or self.stopped_for_rate_limit) and not self.truncated:
             raise ValueError("Stopped analysis must be marked truncated")
+        if (len(self.excluded_findings) > self.dropped_findings
+                or any(item.document_passage and int(item.document_passage[1:]) > self.passages_analyzed
+                       for item in self.excluded_findings)):
+            raise ValueError("Inconsistent excluded findings")
         return self
 
     def is_complete(self) -> bool:

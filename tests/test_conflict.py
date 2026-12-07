@@ -88,6 +88,8 @@ class ConflictTests(unittest.TestCase):
                 result = analyzer(payload).analyze(clause, "sample.pdf")
                 self.assertEqual(len(result["conflicts"]), expected)
                 self.assertEqual(result["scope"]["dropped_findings"], 1 - expected)
+                details = [{"document_passage": "P1", "reason": "procedure_not_excluded"}]
+                self.assertEqual(result["scope"]["excluded_findings"], [] if expected else details)
                 self.assertEqual(len(result["recommendations"]), 1)
 
     def test_omitted_procedure_is_presented_to_model_as_recommendation(self):
@@ -257,6 +259,11 @@ class ConflictTests(unittest.TestCase):
         result = analyzer(payload).analyze(DOC, "a.txt")
         self.assertEqual(len(result["conflicts"]), 1)
         self.assertEqual(result["scope"]["dropped_findings"], 3)
+        self.assertEqual(result["scope"]["excluded_findings"], [
+            {"document_passage": None, "reason": "unknown_passage"},
+            {"document_passage": "P1", "reason": "unmatched_regulation"},
+            {"document_passage": "P1", "reason": "invalid_severity"},
+        ])
 
     def test_no_conflict_is_not_confused_with_unreviewed(self):
         clean = analyzer({"summary": "없음", "conflicts": [], "recommendations": []}).analyze(DOC, "a.txt")

@@ -165,7 +165,7 @@ async function checkConflictEvidence() {
     view.responses.push(json(result)); await view.$('#start-conflict').click();
     const panel = view.$('#conflict-results'), item = view.$('[data-od-id="conflict-result-1"]');
     const scope = view.$('#conflict-scope');
-    ok(scope?.textContent.includes(korean ? '문단 1개 중 1개' : '1 of 1 passages') && scope.textContent.includes(korean ? '검토 완료' : 'Review complete'), 'conflict scope shows completed passage counts');
+    ok(scope?.querySelector('h3').textContent === (korean ? '문단 1/1 검토' : '1/1 passages reviewed'), 'conflict scope shows passage progress in its heading');
     ok(item.textContent.includes('제1조') && item.textContent.includes('20:1647') && item.textContent.includes('P1') && item.textContent.includes('<img src=x>원문 기록') && !item.querySelector('img'), 'finding preserves original evidence and text-only excerpts');
     ok(panel.textContent.includes('7학기로 고친다') && !panel.textContent.includes(result.recommendations), 'structured recommendation replaces legacy copy containing duplicated evidence');
     const address = result.conflicts[0].evidence.api_url;
@@ -182,14 +182,26 @@ async function checkConflictEvidence() {
     }
     await view.$('#close-conflict-source').click();
 
+    const withExclusion = { ...result, scope: {
+      ...result.scope, passages_total: 6, passages_analyzed: 6, dropped_findings: 1, complete: false,
+      excluded_findings: [{ document_passage: 'P6', reason: 'procedure_not_excluded', issue: 'unverified model text' }]
+    } };
+    view.responses.push(json(withExclusion)); await view.$('#start-conflict').click();
+    const excludedScope = view.$('#conflict-scope'), exclusion = excludedScope.querySelector('details');
+    ok(excludedScope.querySelector('h3').textContent === (korean ? '문단 6/6 검토' : '6/6 passages reviewed') &&
+      !excludedScope.textContent.includes(korean ? '부분 검토' : 'Partial review'), 'excluded findings do not change passage progress');
+    ok(exclusion?.querySelector('summary')?.textContent.includes(korean ? '지적 1건 제외' : '1 finding excluded') &&
+      exclusion.textContent.includes('P6') && exclusion.textContent.includes(korean ? '절차 생략이 명시되지 않았습니다' : 'does not say the procedure can be skipped') &&
+      !exclusion.textContent.includes('unverified model text'), 'native disclosure shows the localized exclusion reason and actual paragraph');
+
     const partial = { ...result, conflicts: [], recommendation_details: [], recommendations: '', scope: {
       ...result.scope, passages_total: 5, passages_analyzed: 2, passages_without_candidates: 1, truncated: true, stopped_for_time: true,
       dropped_findings: 2, dropped_recommendations: 3, complete: false
     } };
     view.responses.push(json(partial)); await view.$('#start-conflict').click();
     const partialScope = view.$('#conflict-scope').textContent;
-    const messages = korean ? ['문단 5개 중 2개', '부분 검토', '미검토 문단 3개', '시간 한도', '비교 후보가 없는 문단 1개', '제외된 지적 2건', '제외된 권고 3건'] :
-      ['2 of 5 passages', 'Partial review', '3 unreviewed passages', 'time limit', '1 passage(s) without candidates', '2 excluded findings', '3 excluded recommendations'];
+    const messages = korean ? ['문단 1/5 검토', '부분 검토', '미검토 문단 3개', '시간 한도', '비교 후보가 없는 문단 1개', '지적 2건 제외', '제외된 권고 3건', '상세 사유를 확인할 수 없는 지적 2건'] :
+      ['1/5 passages reviewed', 'Partial review', '3 unreviewed passages', 'time limit', '1 passage(s) without candidates', '2 findings excluded', '3 excluded recommendations', 'Exclusion details unavailable (2)'];
     ok(messages.every(message => partialScope.includes(message)), 'partial review shows each relevant boundary and dropped result count');
     ok(panel.textContent.includes(korean ? '보장하는 결과는 아닙니다' : 'does not confirm'), 'partial empty review provides no assurance');
     view.responses.push(json({ ...partial, scope: { ...partial.scope, stopped_for_time: false } })); await view.$('#start-conflict').click();
