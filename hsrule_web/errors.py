@@ -1,5 +1,9 @@
+import logging
+
 from fastapi import HTTPException, Request
 from fastapi.responses import JSONResponse
+
+logger = logging.getLogger("hsrule.web")
 
 
 class APIError(HTTPException):
@@ -9,6 +13,9 @@ class APIError(HTTPException):
 
 
 def error_response(request: Request, error: APIError) -> JSONResponse:
+    if error.code == "rag_rate_limited":
+        logger.warning("RAG rate limit request_id=%s retry_after=%s",
+                       request.state.request_id, (error.headers or {}).get("Retry-After"))
     return JSONResponse(
         status_code=error.status_code,
         content={"detail": error.detail, "code": error.code, "request_id": request.state.request_id},

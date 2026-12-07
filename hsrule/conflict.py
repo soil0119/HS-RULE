@@ -320,8 +320,7 @@ class ConflictAnalyzer:
                     raise RagError("rag_backend_error", "충돌 분석 모델이 시간 안에 응답하지 않았습니다.",
                                    "timeout") from exc
                 if is_rate_limited(exc):
-                    raise RagError("rag_backend_error", "모델 호출 한도를 넘었습니다. 잠시 뒤 다시 시도하세요.",
-                                   "rate_limit") from exc
+                    raise RagError.rate_limited(exc) from exc
                 # provider 예외 본문에는 문서 원문이나 키가 섞일 수 있으므로 메시지에 담지 않는다.
                 if is_generation_failure(exc):
                     raise RagError("rag_invalid_response", "충돌 분석 모델의 출력 형식 오류가 반복됐습니다.", "json") from exc

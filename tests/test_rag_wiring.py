@@ -126,6 +126,26 @@ class RaisingBackend:
 
 
 class ErrorMappingTests(unittest.TestCase):
+    def test_provider_rate_limit_keeps_the_retry_time_and_request_id(self):
+        from hsrule.adapter import RegulationAdapter
+        from tests.test_chains import StubSearcher
+        from tests.test_langchain_review_fixes import FakeClock, StatusError, scripted
+        from test_web_api import OfficialFixture
+
+        provider = StatusError(429, retry_after=405.25)
+        provider.args = (f"internal provider detail {SECRET}",)
+        client = configured_client(
+            rag_backend=RegulationAdapter(scripted(FakeClock(), ("raise", provider, 0)), StubSearcher()),
+            official_source=OfficialFixture(),
+        )
+        with self.assertLogs("hsrule.web", logging.WARNING) as logs:
+            response = client.post("/query", json={"question": "조기졸업 요건 확인"})
+        self.assertEqual((response.status_code, response.headers["Retry-After"]), (503, "406"))
+        self.assertEqual(response.json()["code"], "rag_rate_limited")
+        log = "\n".join(logs.output)
+        self.assertIn(response.json()["request_id"], log)
+        self.assertNotIn(SECRET, response.text + log)
+
     def test_backend_failures_are_distinguished_without_leaking_details(self):
         from hsrule.answering import RagError
         from test_web_api import OfficialFixture

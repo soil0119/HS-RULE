@@ -1,4 +1,5 @@
 import logging
+import math
 import re
 from datetime import date, datetime
 from typing import Annotated, Any, Literal, Protocol, Self
@@ -514,7 +515,7 @@ def invalid_rag_response() -> APIError:
     return APIError(502, "rag_invalid_response", "검색 또는 분석 결과의 형식이 올바르지 않습니다.")
 
 
-RAG_RETRY_AFTER = "30"  # 초. 무료 등급 LLM 한도는 분 단위로 풀린다.
+RAG_RETRY_AFTER = "30"  # 공급자가 대기 시간을 보내지 않은 경우의 재시도 간격(초).
 
 
 def rag_error(error: Exception) -> APIError:
@@ -527,8 +528,10 @@ def rag_error(error: Exception) -> APIError:
     if reason == "timeout":
         return APIError(504, "rag_timeout", "검색 또는 분석이 제한 시간 안에 끝나지 않았습니다.")
     if reason == "rate_limit":
+        seconds = getattr(error, "retry_after", None)
+        retry_after = RAG_RETRY_AFTER if seconds is None else str(math.ceil(seconds))
         return APIError(503, "rag_rate_limited", "모델 호출 한도를 넘었습니다. 잠시 뒤 다시 시도해 주세요.",
-                        {"Retry-After": RAG_RETRY_AFTER})
+                        {"Retry-After": retry_after})
     if code == "rag_invalid_response":
         return invalid_rag_response()
     return APIError(502, "rag_backend_error", "검색 또는 분석 서비스에 문제가 발생했습니다.")
