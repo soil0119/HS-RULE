@@ -139,6 +139,41 @@ _ACADEMIC_HEADINGS = {
     "제40조": "조기졸업",
 }
 
+# 질문에서 주제와 조회 항목을 모두 확인한 경우에만 직접 적용되는 조문을 고른다.
+_QUESTION_TOPICS = (
+    ((r"재\s*수강|\bretak(?:e|es|ing)\b", r"학점|성적|등급|\b(?:credits?|grades?)\b"),
+     "수강신청에관한세칙", "제9조", "재수강과목의수강신청"),
+    ((r"교환\s*학생|\b(?:exchange students?|student exchange)\b",
+      r"평점|\bgpa\b|grade point average", r"지원|자격|\b(?:appl\w*|eligib\w*)\b"),
+     "교환학생제시행세칙", "제3조", "지원자격"),
+    ((r"장학금|\bscholarships?\b", r"자퇴|\bwithdraw\w*\b", r"반환|환불|돌려|repay|refund"),
+     "장학금규정", "제20조", "장학금의반환"),
+    ((r"시험|\b(?:exams?|examination)\b", r"부정\s*행위|\bcheat\w*\b"),
+     "학사운영규정", "제24조", "부정행위자의처리"),
+    ((r"학사\s*경고|\bacademic probation\b", r"상담|관리|\bcounsel\w*\b"),
+     "학사운영규정", "제44조", "학사경고자관리"),
+)
+_OTHER_QUESTION_SCOPE = re.compile(
+    r"비교|각각|차이|다른\s*규정|국가\s*고시|학점\s*은행제|미래\s*플러스|계약\s*학과|대학원|"
+    r"국내\s*(?:대학\s*)?교환|\b(?:compar\w*|versus|graduate students?|domestic exchange)\b", re.I)
+
+
+def _question_topic(query: str) -> tuple[str, str, str] | None:
+    text = normalize_search_text(query)
+    if len(text) > 200 or text.count("?") > 1 or _OTHER_QUESTION_SCOPE.search(text):
+        return None
+    matches = [
+        (title, article, heading) for patterns, title, article, heading in _QUESTION_TOPICS
+        if all(re.search(pattern, text, re.I) for pattern in patterns)
+    ]
+    return matches[0] if len(matches) == 1 else None
+
+
+def _mentions_other_regulation(query: str, catalog: dict[str, str], regulation_id: str) -> bool:
+    compact_query = "".join(normalize_search_text(query).split())
+    return any(rid != regulation_id and len(name) >= 4 and normalize_search_text(name) in compact_query
+               for name, rid in catalog.items())
+
 
 def fuse(rankings: list[tuple[str, float, list[dict]]], rrf_k: int = 60) -> list[dict]:
     """가중 RRF로 여러 검색 결과를 합친다.
@@ -198,7 +233,7 @@ class HybridRetriever:
 
     def search(self, query: str, *, include_private: bool = False, regulation_ids=None, revision_ids=None,
                k: int | None = None, timeout_ms: int | None = None, official_only: bool = False,
-               time_left=None, include_numbered_continuation: bool = False) -> list[dict]:
+               time_left=None, include_numbered_continuation: bool = False, focus_question: bool = False) -> list[dict]:
         """공개 질의에서는 각 검색 단계 전에 연결과 남은 시간을 다시 확인한다."""
         expansion_scope = {"include_private": include_private, "timeout_ms": timeout_ms}
         if official_only:
@@ -219,6 +254,10 @@ class HybridRetriever:
         limit = min(k or self.k, MAX_K)
         rankings = []
         articles = query_articles(query)
+        if focus_question and not articles and regulation_ids is None and revision_ids is None:
+            focused = _question_topic(query)
+            if focused and (hits := self._question_evidence(query, focused, expansion_scope, limit, step_scope)):
+                return hits
         topic = _academic_topic(query)
         if topic and articles and (articles != [topic[0]] or not topic[1] or (
             topic[1] != "시행일" and not detect_conditions([query]).get("admission_year")
@@ -234,9 +273,7 @@ class HybridRetriever:
             if topic:
                 catalog = title_catalog(titles)
                 academic_rule = catalog.get("한성대학교학칙")
-                compact_query = "".join(normalize_search_text(query).split())
-                if any(rid != academic_rule and len(name) >= 4 and normalize_search_text(name) in compact_query
-                       for name, rid in catalog.items()):
+                if academic_rule and _mentions_other_regulation(query, catalog, academic_rule):
                     academic_rule = None
         if articles:
             rankings.append(("article", self.weights["article"],
@@ -263,6 +300,24 @@ class HybridRetriever:
                 "include_private": include_private, "revision_ids": revision_ids, "timeout_ms": timeout_ms,
             }))
         return hits
+
+    def _question_evidence(self, query, topic, scope, limit, step_scope) -> list[dict]:
+        title, article, heading = topic
+        titles = self.repository.searchable_regulation_titles(**step_scope({
+            "include_private": scope["include_private"], "timeout_ms": scope["timeout_ms"],
+        }))
+        catalog = title_catalog(titles)
+        regulation_id = catalog.get(title)
+        if not regulation_id or _mentions_other_regulation(query, catalog, regulation_id):
+            return []
+        rows = self.repository.article_candidates(
+            [article], limit=limit, regulation_ids=[regulation_id], **step_scope(scope | {"official_only": True}))
+        # 개정에서 조 번호가 재배정됐으면 결합 검색을 계속한다.
+        if not rows or not any("".join(line.split()).startswith(f"{article}({heading})")
+                               for line in rows[0]["content"][:150].splitlines()):
+            return []
+        # 이 질문에 적용되는 조문 전체를 전달한다. 다른 규정의 유사 조건은 인용 후보에 넣지 않는다.
+        return fuse([("question_topic", 1.0, rows)])
 
     def _with_numbered_continuation(self, hits: list[dict], ranked_count: int, scope: dict) -> list[dict]:
         """분할된 요건 목록은 원래 근거 옆에서 공식 조문의 다음 번호까지 읽는다."""
